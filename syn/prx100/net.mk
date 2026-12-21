@@ -56,6 +56,7 @@ test-pair:
 	mkdir -p build
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Inet -I../z7lite/guest sim/pair_test.c -o build/pair_test
 	build/pair_test
+	PYTHONPATH=tools python3 sim/pair_host.py
 
 # 和 Z7 的联网版共用同一个 i486 内核, 根文件系统里换成板间校验程序.
 .PHONY: wire-linux run-pair

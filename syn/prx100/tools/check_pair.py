@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""核对两块板送回的结果. 也可以从保存的记录和数据块离线重跑."""
+import argparse
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import struct
+import subprocess
+import time
+
+from board import Board
+from wire import info
+
+
+def board_state(jtag, address):
+    # 单独走管理通道, 不让网页自己证明收发计数.
+    raw = subprocess.check_output(["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=8",
+                                   "--", address, "cat /dev/shm/ao486/status"], timeout=15)
+    return {"prx": info(jtag), "ps": json.loads(raw)}
+
+
+def get(port, route):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+    try:
+        conn.request("GET", route, headers={"Connection":"close"})
+        r = conn.getresponse()
+        data = r.read()
+        if r.status != 200:
+            raise RuntimeError(f"{route} 返回 HTTP {r.status}, {data[:100]!r}")
+        return data
+    finally:
+        conn.close()
+
+
+def verify_probe(row, seed, system):
+    value = seed
+    for i in range(1024):
+        x = value ^ (i*1777)
+        value = ((x << 7 | x >> 25) + 0x01048610) & 0xffffffff
+    for report, name in ((row, "Linux"), (row["peer"], system)):
+        if (report["system"] != name or report["vendor"] != "GeniuneAO486" or
+                report["machine"] != "i486" or report["answer"] != f"{value:08x}" or
+                report["seed"] != f"{seed:08x}" or report["ram_kib"] <= 0):
+            raise ValueError(f"机器信息或结果不符, {report}")
+    if row["peer"]["count"] != 1024 or row["peer"]["ok"] is not True:
+        raise ValueError("Z7 端口计数或结果不符")
+
+
+def verify_block(data, seed):
+    if len(data) != 65536:
+        raise ValueError(f"数据长度不符, 只收到 {len(data)} 字节")
+    for i, (v,) in enumerate(struct.iter_unpack("<I", data)):
+        a = (i*0x9e3779b9 ^ (i//2) ^ seed) & 0xffffffff
+        b = ((a << 11 | a >> 21) ^ (i*0x04860100 + 0x7010)) & 0xffffffff
+        if v != b:
+            raise ValueError(f"第 {i} 个字有误, 期望 {b:08x}, 实收 {v:08x}")
+
+
+def verify(record, data, system=None):
+    rows = record["probes"]
+    seeds = record["inputs"]
+    if len(rows) < 3 or len(rows) != len(seeds) or seeds[:2] != [0, 0xffffffff]:
+        raise ValueError("缺少边界或随机输入")
+    system = system or rows[0]["peer"]["system"]
+    if system not in ("Windows 95", "Linux"):
+        raise ValueError("未知客机系统")
+    for i, (row, seed) in enumerate(zip(rows, seeds)):
+        if not 0 <= seed < 2**32:
+            raise ValueError("输入超出 32 位")
+        verify_probe(row, seed, system)
+        if (row["request"] != rows[0]["request"]+i or
+                row["peer"]["request"] != rows[0]["peer"]["request"]+i or
+                row["errors"] != rows[0]["errors"]):
+            raise ValueError("两端请求序号中断或校验错误增加")
+    verify_block(data, seeds[-1])
+    before, after = record["before"], record["after"]
+    a, b = before["ps"], after["ps"]
+    count = b["exchanges"] - a["exchanges"]
+    if (a["pid"] != b["pid"] or not all(s["run"] and s["nic"] for s in (a,b)) or
+            count != 1024*len(rows) or b["rx"] <= a["rx"] or b["tx"] <= a["tx"] or
+            b["drops"] != a["drops"]):
+        raise ValueError("Z7 客机被重启, 端口计数不符或网卡丢包")
+    start, end = before["prx"], after["prx"]
+    # RTL 的计数只有 16 位. 发送环和中断都可能绕回零.
+    delta = {k: (end[k]-start[k]) & 65535 for k in ("rx", "tx", "irq_count")}
+    if (not all(s["present"] and s["enabled"] and s["link"] and s["calibrated"] for s in (start,end)) or
+            any(end[k] != start[k] for k in ("bad", "overrun", "missed", "mac", "phy")) or
+            not delta["irq_count"] or min(delta["rx"], delta["tx"]) < len(rows)+45):
+        raise ValueError(f"PRX100 链路, 中断或丢包计数异常, {delta}")
+    print(f"PRX100 Linux 和 Z7 {system} 共 {len(rows)} 轮, ARM 端口交换 {count} 次")
+    print(f"两端 64 KiB 的 16384 个字通过, 用时 {record['block_seconds']:.3f} 秒")
+    print(f"PRX100 收 {delta['rx']} 发 {delta['tx']} 中断 {delta['irq_count']}, "
+          f"Z7 收 {b['rx']-a['rx']} 发 {b['tx']-a['tx']}, 均无新增丢包")
+
+
+def acquire(args):
+    with Board(args.serial, 0) as jtag:
+        before = board_state(jtag, args.board)
+        page = get(args.port,"/")
+        if "双机联调".encode() not in page:
+            raise ValueError("首页不对")
+        inputs = [0, 0xffffffff] + [secrets.randbits(32) for _ in range(args.count-2)]
+        probes = []
+        for i, seed in enumerate(inputs):
+            row = json.loads(get(args.port,f"/probe/{seed:08x}"))
+            verify_probe(row,seed,args.system or row["peer"]["system"])
+            probes.append(row)
+            print(f"{i+1:4}  {seed:08x}  {row['answer']}  {row['peer']['system']}",flush=True)
+        start = time.monotonic()
+        data = get(args.port,f"/block/{inputs[-1]:08x}")
+        elapsed = time.monotonic()-start
+        time.sleep(.65)
+        after = board_state(jtag,args.board)
+    record = dict(before=before,after=after,inputs=inputs,probes=probes,block_seconds=elapsed)
+    args.out.mkdir(exist_ok=True,parents=True)
+    (args.out/"pair.json").write_text(json.dumps(record,indent=2)+"\n")
+    (args.out/"block.bin").write_bytes(data)
+    verify(record,data,args.system)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--serial",help="PRX100 下载器序列号")
+    p.add_argument("--board",default=os.getenv("Z7_BOARD"),help="Z7 的 SSH 目标")
+    p.add_argument("--count",type=int,default=5)
+    p.add_argument("--system",choices=["Windows 95","Linux"])
+    p.add_argument("--port",type=int,default=8048)
+    mode = p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--out",type=Path,help="把本次验收存到这里")
+    mode.add_argument("--replay",type=Path,help="离线重算指定目录的记录")
+    args = p.parse_args()
+    if args.replay:
+        verify(json.loads((args.replay/"pair.json").read_bytes()),
+               (args.replay/"block.bin").read_bytes(),args.system)
+    else:
+        if not args.board or not 3 <= args.count <= 2048 or not 1 <= args.port <= 65535:
+            p.error("请给出 --board 或设置 Z7_BOARD, 次数范围 3 到 2048, 端口 1 到 65535")
+        acquire(args)
+
+
+if __name__=="__main__":
+    main()
