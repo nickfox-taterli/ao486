@@ -8,5 +8,12 @@ report_utilization -file $dir/total.rpt
 report_utilization -hierarchical -file $dir/final.rpt
 report_route_status -file $dir/route.rpt
 report_drc -file $dir/drc.rpt
+# 报告都留着方便复盘. 任一方向时序没过, 就不生成可部署的文件.
+foreach mode {min max} {
+    set path [get_timing_paths -delay_type $mode -max_paths 1]
+    if {[llength $path] == 0 || [get_property SLACK $path] < 0} {
+        error "$mode 时序没过, 请看 $dir/timing.rpt"
+    }
+}
 set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
 write_bitstream -bin_file -force $dir/$kind.bit

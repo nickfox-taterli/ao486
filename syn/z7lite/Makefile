@@ -3,6 +3,7 @@ export TMPDIR := $(CURDIR)/build
 .PHONY: pc probe
 pc probe:
 	mkdir -p build
+	rm -f build/$@/$@.bin.swap build/$@/$@.bin build/$@/$@.bit
 	$(VIVADO) -mode batch -source build.tcl -tclargs $@
 	python3 tools/bin.py build/$@/$@.bin build/$@/$@.bin.swap
 
@@ -50,7 +51,7 @@ ARM_FLAGS := $(CXXFLAGS) -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard
 build/ao486: ps/main.cpp $(wildcard ps/*.h)
 	mkdir -p build
 	$(ARM_CXX) $(ARM_FLAGS) $< -o $@
-build/probe-arm: sim/test.cpp ps/memory.h ps/bus.h
+build/probe-arm: sim/test.cpp ps/memory.h ps/bus.h ps/history.h ps/timer.h
 	mkdir -p build
 	$(ARM_CXX) $(ARM_FLAGS) $< -o $@
 
@@ -65,14 +66,14 @@ linux:
 	$(MAKE) -C ../prx100 linux
 	$(MAKE) build/linux-$(RAM).az7
 
-build/initramfs.cpio.gz: ../prx100/linux/init ../prx100/linux/files
+build/initramfs.cpio.gz: ../prx100/linux/init ../prx100/linux/files $(LINUX)/busybox-1.37.0/busybox
 	mkdir -p build
 	sed 's/hostname prx100/hostname z7lite/' $< > build/init
 	sed 's@/init init @/init $(CURDIR)/build/init @' ../prx100/linux/files > build/files
 	cd $(LINUX) && linux-5.15.180/usr/gen_init_cpio $(CURDIR)/build/files > $(CURDIR)/build/initramfs.cpio
 	gzip -9nc build/initramfs.cpio > $@
 
-build/linux-%.az7: build/initramfs.cpio.gz tools/media.py $(LINUX)/bzImage ../prx100/build/linux.img
+build/linux-%.az7: build/initramfs.cpio.gz tools/media.py $(LINUX)/bzImage ../prx100/build/linux.img ../prx100/tools/bzboot.py
 	python3 tools/media.py $@ --ram $* --kernel $(LINUX)/bzImage --initrd $<
 
 MINGW_CC ?= i686-w64-mingw32-gcc
