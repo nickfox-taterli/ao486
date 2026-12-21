@@ -160,6 +160,13 @@ test-host-port:
 .PHONY: linux-loader
 linux-loader: build/linux.img
 
+build/bench.img: boot/bench.S
+	mkdir -p build
+	as --32 -o build/bench.o $<
+	ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ build/bench.o
+	test "$$(stat -c %s $@)" = 2048
+	truncate -s 516096 $@
+
 build/%.img: boot/%.S
 	mkdir -p build
 	as --32 -o build/$*.o $<
