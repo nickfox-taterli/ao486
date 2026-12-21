@@ -32,7 +32,8 @@ module prx_mdio (
     assign eth_mdio = drive ? value : 1'bz;
     reg ack;
     reg [14:0] shift;
-    always @(posedge clk) if (active && timer[4:0] == 5'd23) begin
+    // PHY 在 MDC 上升沿之后就可以送下一位. 在这次上升沿之前的低电平末端采样.
+    always @(posedge clk) if (active && timer[4:0] == 5'd12) begin
         if (step == 47) ack <= !eth_mdio;
         shift <= {shift[13:0], eth_mdio};
         if (step == 63) begin

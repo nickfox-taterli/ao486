@@ -27,7 +27,9 @@ module mdio_tb;
             endcase
         end
     end
-    always @(negedge mdc) begin
+    always @(posedge mdc) begin
+        // 真板上 PHY 在上升沿之后就开始换下一位, 不能一直等到下降沿.
+        #50;
         drive = reads < 3 && pos >= 46 && pos < 63;
         bit_out = pos == 46 ? 1'b0 : data[62-pos];
         if (pos == 63) reads = reads + 1;
