@@ -43,3 +43,33 @@ build/devices: sim/devices.cpp $(wildcard ps/*.h)
 
 build/sim-pc: ps/main.cpp build/model/Vz7_pc__ALL.a $(wildcard ps/*.h)
 	$(CXX) $(MODEL_CXX) $(filter-out %.h,$^) build/model/libverilated.a -o $@
+
+ARM_CXX ?= arm-linux-gnueabihf-g++
+ARM_FLAGS := $(CXXFLAGS) -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard
+build/ao486: ps/main.cpp $(wildcard ps/*.h)
+	mkdir -p build
+	$(ARM_CXX) $(ARM_FLAGS) $< -o $@
+build/probe-arm: sim/test.cpp ps/memory.h ps/bus.h
+	mkdir -p build
+	$(ARM_CXX) $(ARM_FLAGS) $< -o $@
+
+build/scratch.img: tools/media.py
+	mkdir -p build
+	python3 $< $@
+
+RAM ?= 32
+LINUX := ../prx100/build/linux
+.PHONY: linux
+linux:
+	$(MAKE) -C ../prx100 linux
+	$(MAKE) build/linux-$(RAM).az7
+
+build/initramfs.cpio.gz: ../prx100/linux/init ../prx100/linux/files
+	mkdir -p build
+	sed 's/hostname prx100/hostname z7lite/' $< > build/init
+	sed 's@/init init @/init $(CURDIR)/build/init @' ../prx100/linux/files > build/files
+	cd $(LINUX) && linux-5.15.180/usr/gen_init_cpio $(CURDIR)/build/files > $(CURDIR)/build/initramfs.cpio
+	gzip -9nc build/initramfs.cpio > $@
+
+build/linux-%.az7: build/initramfs.cpio.gz tools/media.py $(LINUX)/bzImage ../prx100/build/linux.img
+	python3 tools/media.py $@ --ram $* --kernel $(LINUX)/bzImage --initrd $<

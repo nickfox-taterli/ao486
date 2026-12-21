@@ -22,6 +22,28 @@ struct PC {
         if(!f.read(reinterpret_cast<char*>(mem.ram.data()+addr),size) || f.peek()!=EOF)
             throw std::runtime_error(std::string("ROM 缺失或长度错误, ")+file);
     }
+    void load_linux(const char *path) {
+        std::ifstream f(path,std::ios::binary);
+        auto word=[&]() {
+            u32 x;
+            if(!f.read(reinterpret_cast<char*>(&x),4)) throw std::runtime_error("启动包没读完整");
+            return x;
+        };
+        if(word()!=0x31375a41 || word()!=(mem.ram.size()>>20))
+            throw std::runtime_error("启动包格式或内存大小不符");
+        for(;;) {
+            u32 addr=word(), n=word();
+            if(!addr) {
+                if(n!=1474560) throw std::runtime_error("缺少 Linux 启动盘");
+                fd.image.resize(n);
+                if(!f.read(reinterpret_cast<char*>(fd.image.data()),n)) throw std::runtime_error("软盘没读完整");
+                break;
+            }
+            if(addr<0x100000 || addr>=mem.ram.size() || n>mem.ram.size()-addr ||
+               !f.read(reinterpret_cast<char*>(mem.ram.data()+addr),n))
+                throw std::runtime_error("内核映像位置或长度不对");
+        }
+    }
     int interrupt() {
         if(!(pic.master.irr|pic.slave.irr)) return -1;
         return pic.vector();

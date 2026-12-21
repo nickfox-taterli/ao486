@@ -8,7 +8,7 @@ static volatile sig_atomic_t stop=0;
 static void interrupt(int) { stop=1; }
 
 int main(int argc,char **argv) try {
-    const char *bios="bochs_legacy", *vga="vgabios-lgpl", *floppy=nullptr, *hdd=nullptr, *text=nullptr;
+    const char *bios="bochs_legacy", *vga="vgabios-lgpl", *floppy=nullptr, *linux_img=nullptr, *hdd=nullptr, *text=nullptr;
     int ram=32;
     u64 limit=0;
     u32 step=8;
@@ -21,6 +21,7 @@ int main(int argc,char **argv) try {
         };
         if(arg=="--bios") bios=next();
         else if(arg=="--vga") vga=next();
+        else if(arg=="--linux") linux_img=next();
         else if(arg=="--fd") floppy=next();
         else if(arg=="--hdd") hdd=next();
         else if(arg=="--writeback") writeback=true;
@@ -37,9 +38,11 @@ int main(int argc,char **argv) try {
     auto &pc=*guest;
     pc.rom(bios,0xf0000,65536);
     pc.rom(vga,0xc0000,32768);
+    if(floppy && linux_img) throw std::runtime_error("软盘和 Linux 启动包只能选一个");
     if(floppy) pc.fd.open(floppy);
+    if(linux_img) pc.load_linux(linux_img);
     if(hdd) pc.hd.open(hdd,writeback);
-    pc.rtc.setup(ram,floppy,pc.hd.cylinders,pc.hd.heads,pc.hd.spt);
+    pc.rtc.setup(ram,!pc.fd.image.empty(),pc.hd.cylinders,pc.hd.heads,pc.hd.spt);
     pc.io_log=log;
     Service service;
     service.verbose=trace;
