@@ -2,7 +2,7 @@
 module prx_mdio (
     input wire clk,
     output wire eth_reset_n,
-    output wire eth_mdc,
+    output reg eth_mdc = 0,
     inout wire eth_mdio,
     output reg [31:0] phy_id = 0,
     output reg [15:0] phy_status = 0,
@@ -21,10 +21,15 @@ module prx_mdio (
     reg [1:0] which = 0;
     wire [4:0] addr = which == 0 ? 5'd2 : which == 1 ? 5'd3 : 5'd17;
     wire [15:0] cmd = {4'b0110, 5'd1, addr, 2'b11};
-    assign eth_mdc = active && timer[4];
+    // 解码计数器后打一拍, 避免进出读窗口时在 MDC 上多出一个窄脉冲.
+    always @(posedge clk) eth_mdc <= active && timer[4];
     // 低电平切换输出. 读命令之后留两个周转位, 第二位是 PHY 应答的 0.
-    assign eth_mdio = (!active || step >= 46) ? 1'bz :
-                      step < 32 ? 1'b1 : cmd[~step[3:0]];
+    reg drive = 0, value = 1;
+    always @(posedge clk) begin
+        drive <= active && step < 46;
+        value <= step < 32 || cmd[~step[3:0]];
+    end
+    assign eth_mdio = drive ? value : 1'bz;
     reg ack;
     reg [14:0] shift;
     always @(posedge clk) if (active && timer[4:0] == 5'd23) begin
