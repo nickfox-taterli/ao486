@@ -14,6 +14,7 @@ from PIL import Image
 import bench
 import capture
 import check_os
+import check_reports
 import check_win95
 import firmware
 import inputs
@@ -21,6 +22,30 @@ import ide_host
 import pcctl
 import view
 import wire
+
+
+class Reports(unittest.TestCase):
+    def test_design(self):
+        raw = "| Design : z7_top\n| Device : 7z010-clg400\n| Design State : Routed\n"
+        check_reports.identity(raw, "z7_top")
+        for a, b in (("Routed", "Synthesized"), ("z7_top", "prx100"), ("7z010", "7z020")):
+            with self.subTest(item=a), self.assertRaises(ValueError):
+                check_reports.identity(raw.replace(a, b), "z7_top")
+
+    def test_io(self):
+        raw = ("5. checking no_input_delay (1)\n------\nusb_tx\n\n"
+               "6. checking no_output_delay (2)\n------\nled[5]\neth_mdc\n\n"
+               "7. checking multiple_clock (0)\n------\n")
+        summary = dict(design="prx100", no_input_delay=1, no_output_delay=2, mdc_pc_raw_ns=[1, 2])
+        check_reports.pins(raw, summary)
+        self.assertEqual(summary["no_output_delay_ports"], ["eth_mdc", "led[5]"])
+        for a, b in (("usb_tx", "eth_rxd[0]"), ("eth_mdc", "eth_mdio"), ("led[5]", "eth_mdc"),
+                     ("(1)", "(2)"), ("(2)", "(1)"), ("eth_mdc", ""), ("multiple_clock", "loops")):
+            with self.subTest(a=a, b=b), self.assertRaises(ValueError):
+                check_reports.pins(raw.replace(a, b), summary.copy())
+        del summary["mdc_pc_raw_ns"]
+        with self.assertRaises(ValueError):
+            check_reports.pins(raw, summary)
 
 
 class Bench(unittest.TestCase):

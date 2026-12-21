@@ -12,12 +12,48 @@ def field(text, pattern):
     return match[1]
 
 
+def identity(text, design, state="Routed"):
+    if (field(text, r"^\| Design\s*:\s*(\S+)") != design or
+            field(text, r"^\| Design State\s*:\s*(.+?) *$") != state):
+        raise ValueError(f"需要 {design} 在 {state} 阶段的报告")
+    part, device = (("xc7z010clg400-2", "7z010-clg400") if design == "z7_top"
+                    else ("xc7a100tfgg676-2", "7a100t-fgg676"))
+    if field(text, r"^\| Device\s*:\s*(\S+)") not in (part, device):
+        raise ValueError("报告中的芯片与目标板不符")
+
+
+def pins(text, report):
+    # 逐个对上名字. 如果漏了一条网卡约束, 就算引脚总数没变也要报错.
+    offsets = []
+    for idx, name in enumerate(("no_input_delay", "no_output_delay", "multiple_clock"), 5):
+        matches = list(re.finditer(rf"^{idx}\. checking {name} \((\d+)\)\n-+", text, re.M))
+        if len(matches) != 1:
+            raise ValueError("需要 check_timing -verbose 列出的 "+name)
+        offsets.append(matches[0].end())
+        if int(matches[0][1]) != report.get(name, 0):
+            raise ValueError(f"{name} 的计数和时序汇总对不上")
+    allowed_in, allowed_out = set(), set()
+    if report["design"] == "prx100":
+        # HDMI 配置线是开漏 I2C. CH9350 发来的是异步字节流.
+        allowed_in.update(("hdmi_scl", "hdmi_sda", "usb_tx"))
+        allowed_out.update(("hdmi_scl", "hdmi_sda", "hdmi_clk", "ddr3_reset_n", "usb_rst"))
+        allowed_out.update(f"led[{i}]" for i in range(8))
+    if "mdc_pc_raw_ns" in report:
+        allowed_out.update(("eth_txc", "eth_mdc"))
+    for i, (name, allowed) in enumerate((("no_input_delay", allowed_in), ("no_output_delay", allowed_out))):
+        rows = text[offsets[i]:offsets[i+1]]
+        names = re.findall(r"^([a-zA-Z_][\w\[\]]*) *$", rows, re.M)
+        missing = sorted(set(names)-allowed)
+        if missing or len(set(names)) != report[name] or len(names) != report[name]:
+            raise ValueError(f"{name} 的引脚清单有问题, 额外引脚 {missing}")
+        report[name+"_ports"] = sorted(names)
+
+
 def timing(text):
     if "All user specified timing constraints are met." not in text:
         raise ValueError("布线时序没有通过")
-    if field(text, r"^\| Design State\s*:\s*(\S+)") != "Routed":
-        raise ValueError("需要布线后的时序报告")
     design = field(text, r"^\| Design\s*:\s*(\S+)")
+    identity(text, design)
     clock = {"prx100": "pc_raw", "prx_wire_probe": "pc_raw", "z7_top": "raw"}[design]
     period = float(field(text, rf"^ *{clock} +\{{[^}}]+\}} +([\d.]+)"))
     summary = field(text, r"^ *WNS\(ns\).*TPWS Total Endpoints *\n[ -]+\n([^\n]+)")
@@ -55,6 +91,10 @@ def check(path, divider=None):
     if divider is not None and report["period_ns"] != divider:
         raise ValueError(f"时钟周期和分频数 {divider} 不符")
     area = (path/("total.rpt" if report["design"] == "z7_top" else "area.rpt")).read_text()
+    detail = (path/"check-timing.rpt").read_text()
+    identity(detail, report["design"])
+    pins(detail, report)
+    identity(area, report["design"])
     for name, row in (("lut", "Slice LUTs"), ("slices", "Slice"), ("bram", "Block RAM Tile")):
         report[name] = float(field(area, rf"^\| {row} +\| +([\d.]+) "))
     route = (path/"route.rpt").read_text()
@@ -64,12 +104,14 @@ def check(path, divider=None):
         raise ValueError(f"布线有遗漏或报错 {counts}")
     report["nets"] = counts[0]
     drc = (path/"drc.rpt").read_text()
+    identity(drc, report["design"], "Fully Routed")
     report["drc_warnings"] = int(field(drc, r"Checks found: (\d+)"))
     warnings = re.findall(r"^\| [\w-]+ +\| Warning +\| [^|]+\| +(\d+) +\|", drc, re.M)
     if sum(map(int, warnings)) != report["drc_warnings"] or re.search(r"\| (?:Critical|Error)", drc):
         raise ValueError("DRC 有严重问题, 或统计不完整")
     # 这里看汇总表. CDC-6 和 CDC-15 仍需结合格雷码指针和握手逐项看.
     cdc = (path/"cdc.rpt").read_text()
+    identity(cdc, report["design"])
     if "CDC Report" not in cdc or "Critical" in cdc or "Error" in cdc:
         raise ValueError("CDC 报告缺失或有严重问题")
     counts = re.findall(r"^(CDC-\d+) +(?:Warning|Info) +(\d+) ", cdc, re.M)
