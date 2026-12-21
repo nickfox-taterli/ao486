@@ -7,7 +7,7 @@ module hp_cache(
     input purge, killed, host_finish,
     input host_wr_en, input [3:0] host_wr_reg, input [31:0] host_wr_data,
     output visible, output mapping, output reg fault,
-    output done, output [3:0] length, output [31:0] answer,
+    output done, output [3:0] length, output [63:0] answer,
     output [62:0] ddr_req, input [34:0] ddr_rsp,
     output reg [31:0] ihits, dhits, ifills, dfills, stores
 );
@@ -21,9 +21,9 @@ module hp_cache(
     wire invalidate = host_wr_en && host_wr_reg==9;
     wire fetch = op==FETCH;
     wire store = op==STORE;
-    wire [3:0] left = 4'd4 - {2'd0,address[1:0]};
+    wire [3:0] left = store ? 4'd4 - {2'd0,address[1:0]} : 4'd8 - {1'b0,address[2:0]};
     wire unaligned = (size==2 && address[0]) || (size==4 && |address[1:0]);
-    // 宽读, 跨字和可能触发 #AC 的访问交回 PS. 取指可只交付到字末.
+    // 读最多 8 字节, 写最多 4 字节. 跨界和可能触发 #AC 的访问交回 PS.
     wire eligible = fetch || ((op==LOAD || store) && size<=left &&
                                 !(user_access && align_check && unaligned));
     assign length = size<left ? size : left;
@@ -89,23 +89,30 @@ module hp_cache(
     wire issue_write = state==TAG && store;
     assign ddr_req = {issue_read,issue_write,word_addr,data,mask};
     reg [1:0] beat;
-    reg [31:0] saved;
-    wire [14:0] di = {line,fill ? beat : word_addr[1:0]};
+    reg [63:0] saved;
+    // 两个相邻的双字放在同一个地址. 取指一次能读出 8 字节, HP0 仍按 4 字节填充.
+    wire [13:0] di = {line,fill ? beat[1] : word_addr[1]};
     wire [31:0] updated = fill ? ddr_rsp[31:0] : data;
-    (* ram_style="block" *) reg [31:0] words [0:32767];
-    reg [31:0] word_q;
+    wire [3:0] lanes = fill ? 4'hf : (issue_write && hit) ? mask : 4'd0;
+    wire [7:0] enables = (fill ? beat[0] : word_addr[0]) ? {lanes,4'd0} : {4'd0,lanes};
+    (* ram_style="block" *) reg [63:0] words [0:16383];
+    reg [63:0] word_q;
     integer i;
     always @(posedge clk) begin
-        word_q <= words[ri];
-        for(i=0;i<4;i=i+1) begin
-            if(fill || (issue_write && hit && mask[i]))
-                words[di][i*8+:8] <= updated[i*8+:8];
+        word_q <= words[ri[14:1]];
+        for(i=0;i<8;i=i+1) begin
+            if(enables[i]) words[di][i*8+:8] <= updated[(i%4)*8+:8];
         end
-        if(fill && beat==word_addr[1:0]) saved <= ddr_rsp[31:0];
+        if(fill && beat[1]==word_addr[1]) begin
+            if(beat[0]) saved[63:32] <= ddr_rsp[31:0];
+            else saved[31:0] <= ddr_rsp[31:0];
+        end
     end
-    wire [31:0] shifted = (state==COMPLETE ? saved : word_q) >> shift;
-    assign answer = {length==4 ? shifted[31:24] : 8'd0, length>=3 ? shifted[23:16] : 8'd0,
-                     length>=2 ? shifted[15:8] : 8'd0, shifted[7:0]};
+    wire [63:0] shifted = (state==COMPLETE ? saved : word_q) >> {address[2:0],3'd0};
+    genvar j;
+    generate for(j=0;j<8;j=j+1) begin: bytes
+        assign answer[j*8+:8] = length>j ? shifted[j*8+:8] : 8'd0;
+    end endgenerate
     assign done = (state==TAG && hit && !store) || state==COMPLETE ||
                   (state==WRITE && last) || (mapped && killed);
 

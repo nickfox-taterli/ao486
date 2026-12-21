@@ -131,7 +131,6 @@ module split_memory(
 `ifdef AO486_HP
     wire local_reply;
     wire [3:0] local_bytes;
-    assign cached[63:32] = 0;
 `else
     wire [3:0] local_bytes = size;
     wire can_probe, hit;
@@ -157,7 +156,7 @@ module split_memory(
         .killed(killed || cancel), .host_finish(host_finish),
         .host_wr_en(host_wr_en), .host_wr_reg(host_wr_reg), .host_wr_data(host_wr_data),
         .visible(to_ps), .mapping(mapping), .fault(ddr_fault),
-        .done(local_reply), .length(local_bytes), .answer(cached[31:0]),
+        .done(local_reply), .length(local_bytes), .answer(cached),
         .ddr_req(ddr_req), .ddr_rsp(ddr_rsp),
         .ihits(ihits), .dhits(dhits), .ifills(ifills), .dfills(dfills), .stores(stores)
     );

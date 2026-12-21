@@ -11,7 +11,8 @@ module physical_tb;
     bit [31:0] host_wr_data;
     wire visible,mapping,fault,done;
     wire [3:0] length;
-    wire [31:0] answer,ihits,dhits,ifills,dfills,stores;
+    wire [63:0] answer;
+    wire [31:0] ihits,dhits,ifills,dfills,stores;
     wire [62:0] ddr_req;
     bit [34:0] ddr_rsp;
     hp_cache dut(.*);
@@ -39,7 +40,7 @@ module physical_tb;
             step(); ddr_rsp={1'b0,i==3,1'b1,32'h76543210+i}; step(); ddr_rsp=0;
         end
     endtask
-    task automatic expect_read(input [31:0] a,input [3:0] n);
+    task automatic expect_read(input [63:0] a,input [3:0] n);
         check(done && length==n && answer==a && !fault);
         step(); op=0;
     endtask
@@ -55,6 +56,11 @@ module physical_tb;
         ddr_rsp={3'b010,32'd0}; #1; check(done);
         step(); op=0; ddr_rsp=0;
         access_mem(1,32'h20000204,8,1); expect_read(32'haa553211,4);
+        access_mem(1,32'h20000200,8,0); expect_read(64'haa55321176543210,8);
+        access_mem(1,32'h20000201,8,0); expect_read(64'h00aa553211765432,7);
+        access_mem(2,32'h20000202,6,0); expect_read(48'haa5532117654,6);
+        access_mem(2,32'h20000203,4,0); expect_read(32'h55321176,4);
+        access_mem(2,32'h20000208,8,0); expect_read(64'h7654321376543212,8);
         user_access=1;
         access_mem(2,32'h20000206,2,1); expect_read(32'haa55,2);
         wp=0;
@@ -64,7 +70,7 @@ module physical_tb;
         // PS 改完页表的 A/D 位后能单独踢掉对应的缓存行.
         write_gp(9,32'h02123206);
         access_mem(2,32'h20000204,4,0); fill_line(); expect_read(32'h76543211,4);
-        check(ihits==2 && dhits==3 && ifills==1 && dfills==1 && stores==1);
+        check(ihits==4 && dhits==6 && ifills==1 && dfills==1 && stores==1);
         op=2; size=4; address=32'h20000206; step();
         check(visible && !mapping);
         host_finish=1; step(); op=0; host_finish=0;
@@ -74,10 +80,11 @@ module physical_tb;
         align_check=0; op=1; size=8; address=32'h80000200; step(); step();
         check(mapping); killed=1; write_gp(8,0);
         killed=0; op=0; step();
-        access_mem(1,32'h80000200,8,1); expect_read(32'h76543210,4);
+        access_mem(1,32'h80000200,8,1); expect_read(64'h7654321176543210,8);
         dut.tepoch=20'hfffff; purge=1; step(); purge=0;
         check(dut.clearing); repeat(8193) step();
-        access_mem(1,32'h80000200,8,1); fill_line(); expect_read(32'h76543210,4);
+        access_mem(1,32'h80000200,8,1); fill_line(); expect_read(64'h7654321176543210,8);
+        access_mem(1,32'h80000228,8,0); fill_line(); expect_read(64'h7654321376543212,8);
         $display("PTE + cache PASS");
         $finish;
     end
