@@ -170,9 +170,14 @@ void start(void) {
     progress=label(win,"Port tests   0           64 KiB transfers   0",140,30,DEFAULT_GUI_FONT,SS_SUNKEN);
     ShowWindow(win,SW_SHOWNORMAL);
     UpdateWindow(win);
-    HANDLE th=CreateThread(NULL,0,worker,NULL,0,NULL);
+    // Win95 要有地方写回线程号. 把最后一个参数留空会直接创建失败.
+    DWORD thread_id;
+    HANDLE th=CreateThread(NULL,0,worker,NULL,0,&thread_id);
     if (th) CloseHandle(th);
-    else SetWindowTextA(state,"Cannot start the network thread");
+    else {
+        wsprintfA(title,"Cannot start the network thread, error %u",GetLastError());
+        SetWindowTextA(state,title);
+    }
     MSG msg;
     while (GetMessageA(&msg,NULL,0,0)>0) {
         TranslateMessage(&msg);
