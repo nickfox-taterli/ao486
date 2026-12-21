@@ -17,3 +17,18 @@ lint:
 build/model/Vz7_pc__ALL.a: $(CPU_RTL) $(wildcard $(CORE)/autogen/*.v)
 	mkdir -p build/model
 	verilator --cc --build -j 2 --Mdir build/model $(DEFS) $(CPU_RTL)
+
+build/probe.rom: sim/probe.S
+	mkdir -p build
+	as --32 -o build/probe.o $<
+	ld -m elf_i386 -Ttext=0 -e 0 --oformat binary -o $@ build/probe.o
+
+CXXFLAGS := -std=c++17 -O3 -Wall -Wextra -Ips
+VINC = $(shell verilator -getenv VERILATOR_ROOT)/include
+MODEL_CXX = $(CXXFLAGS) -DMODEL -Ibuild/model -isystem $(VINC) -pthread
+build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/memory.h
+	$(CXX) $(MODEL_CXX) $(filter-out %.h,$^) build/model/libverilated.a -o $@
+
+.PHONY: sim-test
+sim-test: build/sim-test build/probe.rom
+	build/sim-test build/probe.rom

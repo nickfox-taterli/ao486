@@ -1,0 +1,116 @@
+/* 复位后不依赖 BIOS, 一路进保护模式, 故意让跨页写的后半截缺页. */
+.code16
+.text
+start:
+    cli
+    cld
+    xor %ax,%ax
+    mov %ax,%ss
+    mov $0x9000,%sp
+    mov %ax,%ds
+    mov %ax,%es
+    mov $'R',%al
+    out %al,$0xe9
+    mov $0x5a,%al
+    out %al,$0xe8
+    in $0xe8,%al
+    cmp $0xa5,%al
+    jne fail16
+    lgdt %cs:gdtr
+    mov %cr0,%eax
+    or $1,%eax
+    mov %eax,%cr0
+    ljmpl $8,$0xf0000+pm
+fail16:
+    mov $0xbad1,%eax
+    out %eax,$0xf4
+    hlt
+.balign 8
+gdt:
+    .quad 0,0x00cf9b000000ffff,0x00cf93000000ffff
+gdtr:
+    .word gdtr-gdt-1
+    .long 0xf0000+gdt
+idt:
+    .zero 14*8
+    .word pf,8,0x8e00,0xf
+    .zero 17*8
+    .word irq,8,0x8e00,0xf
+idtr:
+    .word idtr-idt-1
+    .long 0xf0000+idt
+.code32
+pm:
+    mov $16,%ax
+    mov %ax,%ds
+    mov %ax,%es
+    mov %ax,%ss
+    mov $0x9000,%esp
+    lidt 0xf0000+idtr
+    mov $'P',%al
+    out %al,$0xe9
+    mov $0x2000,%edi
+    mov $3,%eax
+    mov $256,%ecx
+1:  stos %eax,%es:(%edi)
+    add $4096,%eax
+    loop 1b
+    movl $0,0x2010
+    movl $0x2003,0x1000
+    mov $0x1000,%eax
+    mov %eax,%cr3
+    mov %cr0,%eax
+    or $0x80010000,%eax
+    mov %eax,%cr0
+    jmp 2f
+2:  mov $'V',%al
+    out %al,$0xe9
+    movl $0x12345678,0x3ffe
+    cmpl $0x12345678,0x3ffe
+    jne fail
+    cmpl $1,0x5000
+    jne fail
+    mov 0x2010,%eax
+    and $0x60,%eax
+    cmp $0x60,%eax
+    jne fail
+    mov $'M',%al
+    out %al,$0xe9
+    mov $0x20,%al
+    out %al,$0xe8
+    sti
+    hlt
+    cli
+    cmpl $1,0x5004
+    jne fail
+    mov $0xa048600d,%eax
+    out %eax,$0xf4
+    hlt
+pf:
+    mov %cr2,%eax
+    cmp $0x4000,%eax
+    jne fail
+    cmpl $2,(%esp)
+    jne fail
+    cmpw $0,0x3ffe
+    jne fail
+    incl 0x5000
+    movl $0x4003,0x2010
+    invlpg 0x4000
+    mov $'F',%al
+    out %al,$0xe9
+    add $4,%esp
+    iret
+irq:
+    incl 0x5004
+    mov $'I',%al
+    out %al,$0xe9
+    iret
+fail:
+    mov $0xbad2,%eax
+    out %eax,$0xf4
+    hlt
+.org 0xfff0
+.code16
+    ljmp $0xf000,$0
+.org 0x10000

@@ -1,0 +1,43 @@
+#include "bus.h"
+#include <cassert>
+#include <fstream>
+#include <string>
+
+struct Probe {
+    Memory mem{8};
+    struct Video {
+        u8 read(u32) { return 0; }
+        void write(u32,u8) {}
+    } video;
+    u32 code=0, latch=0, delay=0;
+    std::string text;
+    void out(u32 port,u32,u32 data) {
+        if(port == 0xe9) { text.push_back(char(data)); fputc(data,stderr); }
+        if(port == 0xf4) code=data;
+        if(port == 0xe8) {
+            latch=data;
+            if(data == 0x20) delay=200;
+        }
+    }
+    u32 in(u32 port,u32) { return port == 0xe8 ? latch^255 : 0xff; }
+    int interrupt() { return delay && !--delay ? 0x20 : -1; }
+    void ack() {}
+};
+int main(int argc,char **argv) {
+    if(argc < 2) return 2;
+    Probe pc;
+    std::ifstream file(argv[1], std::ios::binary);
+    if(!file.read(reinterpret_cast<char*>(&pc.mem.ram[0xf0000]),65536)) return 2;
+    Service service;
+    service.verbose=argc>2;
+    service.reset();
+    for(int i=0;!pc.code && i<200000;++i) service.step(pc);
+    fprintf(stderr," code=%08x\n",pc.code);
+    service.trace();
+    service.stats(pc.mem);
+    service.bus.write(0,0);
+    bool pass=pc.text=="RPVFMI" && pc.code==0xa048600d && service.irqs==1 && pc.mem.faults==1 &&
+        pc.mem.pte(0x3ffe)==0x12345678 && pc.mem.pte(0x5000)==1 && pc.mem.pte(0x5004)==1;
+    puts(pass ? "Z7 x86 PASS" : "Z7 x86 FAIL");
+    return pass ? 0 : 1;
+}

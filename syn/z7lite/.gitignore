@@ -3,3 +3,5 @@
 /vivado*.log
 /vivado*.jou
 __pycache__/
+/clockInfo.txt
+/ps/probe

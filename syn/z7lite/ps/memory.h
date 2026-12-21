@@ -1,0 +1,114 @@
+#pragma once
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+using u8 = uint8_t;
+using u16 = uint16_t;
+using u32 = uint32_t;
+using u64 = uint64_t;
+
+enum Request : u32 { Idle, Fetch, Load, Store, Check, In, Out };
+enum Flags : u32 {
+    User=1<<7, Write=1<<8, Paging=1<<9, Protect=1<<10, Align=1<<11, Front=1<<12,
+    Pending=1<<13, Accepted=1<<14, Running=1<<15
+};
+enum Fault : u32 { Page=16, Alignment=32, Retry=64 };
+
+struct Memory {
+    std::vector<u8> ram;
+    u32 mask = ~0u;
+    bool protect_rom = true;
+    u64 walks = 0, faults = 0, retries = 0;
+    explicit Memory(unsigned mb) : ram(mb << 20) {}
+
+    // 上电从 0xfffffff0 取指. 低端 ROM 同时映射到最顶上的 64 KiB.
+    u32 phys(u32 a) const {
+        return a >= 0xffff0000 ? (a & 0xfffff) : (a & mask);
+    }
+    u32 pte(u32 a) const {
+        a = phys(a);
+        u32 v = 0xffffffff;
+        if (a <= ram.size() - 4) memcpy(&v, &ram[a], 4);
+        return v;
+    }
+    void mark(u32 a, u8 bits) {
+        a = phys(a);
+        if (a < ram.size() && (a < 0xa0000 || a >= 0x100000)) ram[a] |= bits;
+    }
+    // 486 两级 4 KiB 页表. 权限取两级交集, CR0.WP 只改变内核写保护.
+    u32 translate(u32 &a, u32 status, u32 cr3) {
+        if (status & Paging) {
+            ++walks;
+            u32 d = cr3 + ((a >> 20) & 0xffc);
+            u32 pde = pte(d);
+            u32 t = (pde & ~4095u) | ((a >> 10) & 0xffc);
+            u32 p = (pde & 1) ? pte(t) : 0;
+            u32 rights = pde & p;
+            bool user = status & User;
+            bool wr = status & Write;
+            if (!(rights & 1) || (user && !(rights & 4)) ||
+                (wr && (user || (status & Protect)) && !(rights & 2))) {
+                ++faults;
+                return Page | ((unsigned(user)*4 + unsigned(wr)*2 + (rights & 1)) << 7);
+            }
+            // 推测取指时别提前改 A/D 位. 等前面的指令走完再请求一次.
+            u8 bits = wr ? 0x60 : 0x20;
+            if (!(pde & 0x20) || (p & bits) != bits) {
+                if (!(status & Front)) { ++retries; return Retry; }
+                mark(d, 0x20);
+                mark(t, bits);
+            }
+            a = (p & ~4095u) | (a & 4095);
+        }
+        a = phys(a);
+        return 0;
+    }
+
+    template<class Video> u64 get(Video &video, u32 a, u32 n) const {
+        u64 v = 0;
+        if (a >= 0xa0000 && a < 0xc0000) {
+            for (u32 i=0;i<n;++i) v |= u64(video.read(a+i)) << (8*i);
+        } else if (a < ram.size()) {
+            memcpy(&v, ram.data()+a, n);
+        } else {
+            v = ~0ull >> (64 - 8*n);
+        }
+        return v;
+    }
+    template<class Video> void put(Video &video, u32 a, u32 n, u32 v) {
+        if (a >= 0xa0000 && a < 0xc0000) {
+            for (u32 i=0;i<n;++i) video.write(a+i, u8(v >> (8*i)));
+        } else if (a < ram.size() && !(protect_rom && a >= 0xc0000 && a < 0x100000)) {
+            memcpy(ram.data()+a, &v, n);
+        }
+    }
+
+    // 跨页写一定先把两边都查完, 第二页缺页时第一页不能留半次写.
+    template<class Video> u32 cycle(Video &video, u32 status, u32 cr3, u32 addr, u64 &value) {
+        u32 op = status & 7;
+        u32 n = (status >> 3) & 15;
+        if ((op == Load || op == Store) && (status & Align) && (status & User) &&
+            ((n == 2 && (addr & 1)) || (n == 4 && (addr & 3)))) return Alignment;
+        u32 a = addr;
+        u32 fault = translate(a, status, cr3);
+        if (fault) { value=addr; return fault; }
+        if (op == Check) return 0;
+        u32 first = std::min(n, 4096 - (addr & 4095));
+        if (op == Fetch) n = first;
+        u32 b = addr + first;
+        if (first != n) {
+            fault = translate(b, status, cr3);
+            if (fault) { value=addr+first; return fault; }
+        }
+        if (op == Store) {
+            put(video,a,first,u32(value));
+            if (n != first) put(video,b,n-first,u32(value >> (first*8)));
+        } else {
+            value = get(video,a,first);
+            if (n != first) value |= get(video,b,n-first) << (first*8);
+        }
+        return n;
+    }
+};
