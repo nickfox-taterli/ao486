@@ -48,14 +48,24 @@ prefix=$PWD/output
     make -j"$jobs" AR=ar RANLIB=ranlib
     make AR=ar RANLIB=ranlib install
 )
-sed -i 's/^-dynamic-linker /-m elf_i386 -dynamic-linker /' "$prefix/lib/musl-gcc.specs"
+# Debian 的 crtbeginS 和 libgcc 含 486 不认识的 ENDBR32. 这个纯 C 程序直接走 musl 的启动代码.
+./gcc32 -Os -ffreestanding -fcf-protection=none -c "$here/div64.c" -o div64.o
+ar rcs "$prefix/lib/div64.a" div64.o
+sed -i -e 's/^-dynamic-linker /-m elf_i386 -dynamic-linker /' \
+       -e 's/ *crtbeginS.o%s//' -e 's/crtendS.o%s *//' \
+       -e "s|^libgcc.a%s .*|$prefix/lib/div64.a|" "$prefix/lib/musl-gcc.specs"
 ln -sfn /usr/include/linux /usr/include/asm-generic /usr/include/"$(gcc -print-multiarch)"/asm "$prefix/include/"
 (
     cd busybox-1.37.0
     configure_busybox
+    rm -f busybox_unstripped busybox
     make -j"$jobs" CC="$prefix/bin/musl-gcc" LD="ld -m elf_i386"
 )
 
+if objdump -d busybox-1.37.0/busybox | grep -E '\b(endbr32|cmov[a-z]+|cmpxchg8b|sysenter)\b'; then
+    echo "BusyBox 仍然含有 486 不支持的指令" >&2
+    exit 1
+fi
 cp "$here/init" .
 linux-5.15.180/usr/gen_init_cpio "$here/files" > initramfs.cpio
 gzip -9nc initramfs.cpio > initramfs.cpio.gz
