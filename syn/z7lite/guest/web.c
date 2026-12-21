@@ -124,6 +124,7 @@ int main(void) {
     int reuse=1;
     setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&reuse,sizeof(reuse));
     if (bind(fd,(struct sockaddr *)&host,sizeof(host)) || listen(fd,8)) fail("HTTP");
+    write_port(0x4860,0x48545450);
     printf("Z7 HTTP ready, %s %.12s 10.0.2.15:80\n", os.machine, (char *)cpu);
     fflush(stdout);
     for (;;) {

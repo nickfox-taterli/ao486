@@ -186,7 +186,7 @@ async function statusPoll() {
         set("access",s.hp ? "HP0 直访" : "ARM 转发");
         set("stores",s.hp ? s.hp_store.toLocaleString() : "—");
         const guest=document.getElementById("guest");
-        guest.hidden=!(s.nic && s.run && guestPort);
+        guest.hidden=!(s.nic && s.run && s.http && guestPort);
         if(!guest.hidden) guest.href="http://127.0.0.1:"+guestPort+"/";
         for(const id of ["lan","packets"]) document.getElementById(id).hidden=!s.nic;
         if(s.nic) set("packets",s.rx.toLocaleString()+" / "+s.tx.toLocaleString());

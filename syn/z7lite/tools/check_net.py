@@ -51,7 +51,7 @@ def get(port, path):
         c.close()
 
 
-def check(port, console, out, count):
+def check(port, console, out, count, system=None):
     status = console.status()
     doc = get(port,'/')
     if b'ao486 / Z7-Lite' not in doc:
@@ -65,6 +65,8 @@ def check(port, console, out, count):
         for j in range(1024):
             x = v ^ (j*1777)
             v = (((x<<7)|(x>>25))+0x01048610) & 0xffffffff
+        if system and row.get('system')!=system:
+            raise ValueError(f'要求 {system}, 收到 {row.get("system")}')
         if (row['vendor']!='GeniuneAO486' or row['machine']!='i486' or not row['ok'] or
                 row['seed']!=f'{seed:08x}' or row['answer']!=f'{v:08x}' or row['count']!=1024):
             raise ValueError(f'客机报告不符, {row}')
@@ -97,6 +99,7 @@ def main():
     p.add_argument('--board', default=os.environ.get('Z7_BOARD','root@z7lite'))
     p.add_argument('--port', type=int, default=8086)
     p.add_argument('--count',type=int,default=3)
+    p.add_argument('--system',choices=['Linux','Windows 95'])
     p.add_argument('--out',type=Path,required=True)
     a = p.parse_args()
     if a.count<1 or not 1<=a.port<=65535:
@@ -109,14 +112,14 @@ def main():
             status = c.status()
             if not status.get('nic') or not status['run']:
                 raise RuntimeError('请先启动联网版客机')
-            if b'Z7 HTTP ready' in c.ask(b'com1'):
+            if status.get('http') or ('http' not in status and b'Z7 HTTP ready' in c.ask(b'com1')):
                 break
             time.sleep(.5)
         else:
             raise TimeoutError('客机 HTTP 服务还没就绪')
         print(f"已启动 {status['seconds']:.2f} 秒, HTTP 服务就绪",flush=True)
         with tunnel(board,a.port) as port:
-            check(port,c,a.out,a.count)
+            check(port,c,a.out,a.count,a.system)
         c.frame().save(a.out/'guest.png')
     finally:
         (a.out/'guest.com1').write_bytes(c.ask(b'com1'))

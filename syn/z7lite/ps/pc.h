@@ -17,7 +17,7 @@ struct PC {
     Floppy fd;
     Ide hd;
     Ne2000 nic;
-    bool io_log=false;
+    bool io_log=false, http_ready=false;
     u8 port92=2;
     u32 loopback=0, exchanges=0;
     // 给客机留一组试验端口. 时间来自 ARM 的单调时钟, 不受客机 PIT 分频影响.
@@ -119,7 +119,10 @@ struct PC {
     }
     void out(u16 port,u32 n,u32 v) {
         if(io_log && port!=0x1f0) fprintf(stderr,"out%u %04x %08x\n",n,port,v);
-        if(port==0x4864 && n==4) {
+        if(port==0x4860 && n==4) {
+            // 两个系统都在 listen 成功后写 HTTP, 读端仍然返回板卡标识.
+            http_ready=v==0x48545450;
+        } else if(port==0x4864 && n==4) {
             loopback=((v<<7)|(v>>25))+0x01048610u;
             ++exchanges;
         } else if(nic.link && (port&0xffe0)==0x300) {
