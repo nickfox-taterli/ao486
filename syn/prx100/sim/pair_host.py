@@ -6,6 +6,7 @@ import struct
 import unittest
 
 import check_pair
+from pair_trace import Direction
 
 
 class PairTest(unittest.TestCase):
@@ -52,6 +53,20 @@ class PairTest(unittest.TestCase):
         self.payload[-1] ^= 1
         with self.assertRaisesRegex(ValueError, "16383"):
             check_pair.verify(self.data, self.payload)
+
+    def test_stream(self):
+        # 让序号在中间绕回零, 第二段先到. 重传必须和已收到的字节一致.
+        d = Direction()
+        d.add(0xfffffffc, True, b"")
+        d.add(1, False, b"efg")
+        with self.assertRaises(ValueError):
+            d.read()
+        d.add(0xfffffffd, False, b"abcd")
+        d.add(0xffffffff, False, b"cdef")
+        self.assertEqual(d.read(), b"abcdefg")
+        d.add(1, False, b"EFG")
+        with self.assertRaises(ValueError):
+            d.read()
 
 
 if __name__=="__main__":

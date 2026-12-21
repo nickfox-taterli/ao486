@@ -120,6 +120,17 @@ def acquire(args):
     verify(record,data,args.system)
 
 
+def run(args):
+    if args.trace:
+        from pair_trace import capture, evidence
+        args.out.mkdir(exist_ok=True,parents=True)
+        with capture(args.board,args.out/"pair.pcap"):
+            acquire(args)
+        evidence(args.out, recheck=False)
+    else:
+        acquire(args)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--serial",help="PRX100 下载器序列号")
@@ -127,6 +138,7 @@ def main():
     p.add_argument("--count",type=int,default=5)
     p.add_argument("--system",choices=["Windows 95","Linux"])
     p.add_argument("--port",type=int,default=8048)
+    p.add_argument("--trace",action="store_true",help="用板上 tcpdump 记录板间两条 HTTP 路径并逐条核对")
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--out",type=Path,help="把本次验收存到这里")
     mode.add_argument("--replay",type=Path,help="离线重算指定目录的记录")
@@ -134,10 +146,13 @@ def main():
     if args.replay:
         verify(json.loads((args.replay/"pair.json").read_bytes()),
                (args.replay/"block.bin").read_bytes(),args.system)
+        if args.trace:
+            from pair_trace import evidence
+            evidence(args.replay, recheck=False)
     else:
         if not args.board or not 3 <= args.count <= 2048 or not 1 <= args.port <= 65535:
             p.error("请给出 --board 或设置 Z7_BOARD, 次数范围 3 到 2048, 端口 1 到 65535")
-        acquire(args)
+        run(args)
 
 
 if __name__=="__main__":
