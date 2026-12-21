@@ -218,9 +218,16 @@ module pc #(
     localparam NONE = 0, HOST = 1, DMA = 2, DISK = 3, CPU = 4, CLEAR = 5;
     reg [2:0] owner = NONE;
     reg [23:0] clear_left = 0;
+    reg host_reply = 0;
+    reg [127:0] host_line;
     always @(posedge clk) begin
+        // 只给管理口加一拍. 先把 DDR 应答锁到 PC 域, 再跟寄存器和启动状态选通.
+        // 回包时请求还没撤掉, 这拍不能把同一条命令再发一次.
+        host_reply <= owner == HOST && mem_done;
+        if (owner == HOST && mem_done)
+            host_line <= mem_rdata;
         if (owner == NONE) begin
-            if (host_mem) owner <= HOST;
+            if (host_mem && !host_reply) owner <= HOST;
             else if (clear_left != 0) owner <= CLEAR;
             else if (dma_valid) owner <= DMA;
             else if (disk_valid) owner <= DISK;
@@ -240,7 +247,7 @@ module pc #(
                     owner == DISK ? disk_be : owner == CLEAR ? 16'hffff : cpu_be;
     assign mem_wdata = owner == HOST ? wdata : owner == DMA ? dma_data :
                        owner == DISK ? disk_data : owner == CLEAR ? 128'd0 : cpu_data;
-    assign host_done = !host_mem || (owner == HOST && mem_done);
+    assign host_done = !host_mem || host_reply;
     assign dma_done = owner == DMA && mem_done;
     assign disk_done = owner == DISK && mem_done;
     assign cpu_done = owner == CPU && mem_done;
@@ -280,7 +287,7 @@ module pc #(
     end
     always @* begin
         if (host_mem)
-            host_data = mem_rdata;
+            host_data = host_line;
         else case (addr)
             0: host_data = {64'd0, SYS_HZ, 16'd0, control};
             1: host_data = trace;

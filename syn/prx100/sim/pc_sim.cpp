@@ -11,12 +11,15 @@
 static Vpc soc;
 static std::vector<uint8_t> ram(1 << 28);
 static uint64_t ticks;
+static uint64_t transactions;
 static int delay_cycles;
 
 static void step() {
     soc.clk = 0;
     soc.eval();
     soc.mem_done = 0;
+    // 没应答就换掉总线上的数, 别让晚采一拍的读也混过去.
+    for (int i = 0; i < 4; ++i) soc.mem_rdata[i] = 0xbad00000 + ticks + i;
     if (soc.mem_valid) {
         if (delay_cycles == 0) delay_cycles = 6 + (ticks % 5);
         if (--delay_cycles == 0) {
@@ -26,12 +29,44 @@ static void step() {
                     p[i] = soc.mem_wdata[i / 4] >> (8 * (i % 4));
             std::memcpy(&soc.mem_rdata[0], p, 16);
             soc.mem_done = 1;
+            ++transactions;
         }
     }
     soc.eval();
     soc.clk = 1;
     soc.eval();
     ticks++;
+}
+
+static void test_host() {
+    for (int op = 2; op >= 1; --op) {
+        for (unsigned i = 0; i < 64; ++i) {
+            auto before = transactions;
+            soc.addr = 0x30000 + i;
+            soc.op = op;
+            for (int j = 0; j < 4; ++j)
+                soc.wdata[j] = (4 * i + j + 1) * 0x9e3779b9u;
+            int left = 24;
+            do step(); while (!soc.host_done && --left);
+            if (!left || transactions != before + 1)
+                throw std::runtime_error("管理口没等到这笔 DDR 应答");
+            // 跟下载器一样, 要到下一个上升沿才取数据并撤掉请求.
+            soc.clk = 0;
+            soc.mem_done = 0;
+            for (int j = 0; j < 4; ++j) soc.mem_rdata[j] = 0;
+            soc.eval();
+            for (int j = 0; j < 4; ++j)
+                if (op == 1 && soc.host_data[j] != soc.wdata[j])
+                    throw std::runtime_error("管理口读回的数据不对");
+            step();
+            soc.op = 0;
+            step();
+            if (soc.mem_valid || delay_cycles || transactions != before + 1)
+                throw std::runtime_error("管理口把同一笔请求发了两次");
+        }
+    }
+    std::memset(&ram[0x300000], 0, 64 * 16);
+    std::puts("管理口 64 次写和 64 次读通过");
 }
 
 static void put(uint32_t address, uint32_t data) {
@@ -73,6 +108,7 @@ int main(int argc, char **argv) {
     std::ifstream init(argv[1]);
     if (!init) return 2;
     for (int i = 0; i < 8; i++) step();
+    test_host();
     uint32_t addr, data;
     while (init >> std::hex >> addr >> data) put(addr, data);
     if (!soc.running) return 2;
