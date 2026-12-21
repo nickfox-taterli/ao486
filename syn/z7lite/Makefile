@@ -107,3 +107,14 @@ build/memory: sim/memory.cpp ps/memory.h
 	$(CXX) $(CXXFLAGS) $< -o $@
 
 test: lint sim-gp sim-cache sim-memory sim-devices sim-test
+
+.PHONY: runtime
+runtime: build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img
+	mkdir -p build/board
+	cp build/ao486 build/probe.rom build/dos.img build/scratch.img tools/load.sh build/board/
+	cp build/probe-arm build/board/probe
+	cp ../../sd/bios/bochs_legacy ../../sd/vgabios/vgabios-lgpl build/board/
+
+build/dos.img: ../prx100/tools/autoboot.py ../../sd/fd_1_44m/fdboot.img
+	mkdir -p build
+	PYTHONPATH=../prx100/tools python3 -c 'import autoboot,pathlib;pathlib.Path("$@").write_bytes(autoboot.minimal_disk())'
