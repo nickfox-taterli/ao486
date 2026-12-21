@@ -13,6 +13,7 @@ import time
 
 import bzboot
 import check_pair
+import ide_host
 import pcctl
 import wire
 from board import Board
@@ -25,11 +26,8 @@ from z7lite.tools.run import Board as Zynq
 sys.path.pop(0)
 
 
-def prx(args):
+def linux(args):
     net = BUILD/"wire"
-    if not args.skip_program:
-        subprocess.run(["openFPGALoader", "-c", "digilent", "--ftdi-serial", args.serial,
-                        "--freq", "15000000", net/"prx100.bit"], check=True)
     payload = tuple(bzboot.parts(net/"bzImage", net/"initramfs.cpio.gz",
                                  bzboot.CMDLINE+" ether=10,0x300,eth0", args.ram))
     with Board(args.serial, 0) as conn:
@@ -56,6 +54,62 @@ def prx(args):
         raise TimeoutError(f"没有收到 PRX100 服务就绪信息, 见 {fp.name}")
 
 
+def drive_free():
+    if not ide_host.SOCKET.is_socket():
+        return True
+    try:
+        with ide_host.Client(ide_host.SOCKET):
+            return False
+    except (ConnectionRefusedError, FileNotFoundError):
+        return True
+
+
+@contextmanager
+def prx(args):
+    if not args.skip_program:
+        subprocess.run(["openFPGALoader", "-c", "digilent", "--ftdi-serial", args.serial,
+                        "--freq", "15000000", BUILD/"wire/prx100.bit"], check=True)
+    if not args.prx_hdd:
+        linux(args)
+        yield None
+        return
+    # 供盘进程独占下载器. 计数器, HDMI 检查和键鼠都从它的本地管理口走.
+    cmd = [sys.executable, "-u", ROOT/"tools/pcctl.py", "--serial", args.serial,
+           "boot", "--remote", "--hdd", args.prx_hdd, "--ethernet", "--verify",
+           "--ram", str(args.ram)]
+    path = args.out/"drive.log"
+    with path.open("wb") as fp, subprocess.Popen(cmd, stdout=fp, stderr=fp,
+                                                 start_new_session=True) as drive:
+        print(f"开始给 PRX100 供盘, 读写进度见 {path}", flush=True)
+        try:
+            start = time.monotonic()
+            while time.monotonic()-start < 180:
+                if drive.poll() is not None:
+                    raise RuntimeError(f"供盘进程已经退出, 见 {path}")
+                if ide_host.SOCKET.is_socket():
+                    try:
+                        with check_pair.management(args) as conn:
+                            nic = wire.info(conn)
+                    except (ConnectionRefusedError, FileNotFoundError):
+                        time.sleep(.5)
+                        continue
+                    if nic["imr"] and nic["link"] and nic["calibrated"]:
+                        print(f"PRX100 网卡就绪, {time.monotonic()-start:.2f} 秒, "
+                              f"{nic['mac']} {nic['mbps']} Mb/s", flush=True)
+                        yield drive
+                        return
+                time.sleep(.5)
+            raise TimeoutError(f"PRX100 网卡没有开启中断, 请检查 Win95 设置, 见 {path}")
+        finally:
+            if drive.poll() is None:
+                try:
+                    with check_pair.management(args) as conn:
+                        conn.register(0, 0)
+                    drive.wait(timeout=4)
+                except (OSError, subprocess.TimeoutExpired):
+                    drive.terminate()
+
+
 def z7_ready(c):
     for _ in range(1200):
         s = c.status()
@@ -69,22 +123,25 @@ def z7_ready(c):
 
 
 @contextmanager
-def connect(args):
+def connect(args, drive):
     link = ROOT/"tools/pair_link.py"
     with subprocess.Popen([sys.executable, "-u", link, "--board", args.board,
                            "--port", str(args.port)], start_new_session=True) as proc:
         try:
             # 用网页本身探测, 这样连 SSH 隧道, 临时地址和客机网口一起检查了.
-            for _ in range(20):
+            start = time.monotonic()
+            while time.monotonic()-start < (150 if drive else 25):
                 if proc.poll() is not None:
                     raise RuntimeError("中转连接提前退出")
+                if drive and drive.poll() is not None:
+                    raise RuntimeError("供盘进程提前退出")
                 try:
-                    page = check_pair.get(args.port,"/")
+                    page = check_pair.get(args.port,"/",timeout=3)
                     if "双机联调".encode() in page:
                         break
                 except (OSError, http.client.HTTPException):
                     pass
-                time.sleep(.5)
+                time.sleep(1 if drive else .5)
             else:
                 raise TimeoutError("无法通过 Z7-Lite 访问 PRX100 的主页面")
             yield proc
@@ -137,7 +194,8 @@ def main():
     p.add_argument("--serial", required=True, help="PRX100 下载器的序列号")
     p.add_argument("--port", type=int, default=8048, help="浏览器在本机访问的端口")
     p.add_argument("--device", help="如果指定采集卡, 还会检查 HDMI 信号并存图")
-    p.add_argument("--ram", type=int, default=64, help="PRX100 客机内存 MiB")
+    p.add_argument("--ram", type=int, help="PRX100 内存 MiB, Linux 默认 64, Win95 默认 32")
+    p.add_argument("--prx-hdd", type=Path, help="本机上装好 PRXPAIR 的 Win95 硬盘, 写入留在内存里")
     p.add_argument("--count", type=int, default=5, help="端口测试轮数, 每轮 1024 次")
     p.add_argument("--out", type=Path, default=BUILD/"pair-check")
     p.add_argument("--trace", action="store_true", help="在 Z7 的 eth0 上记录演示流量并复核")
@@ -148,17 +206,22 @@ def main():
     mode.add_argument("--hdd", help="改从 Z7 上已配置好网页服务的系统盘启动")
     p.add_argument("--check-only", action="store_true", help="验收结束后关闭临时转发")
     a = p.parse_args()
+    if a.ram is None:
+        a.ram = 32 if a.prx_hdd else 64
     if not a.board or not 1 <= a.port <= 65535 or not 3 <= a.count <= 2048 or not 16 <= a.ram <= 224:
         p.error("请设置 Z7_BOARD 或 --board, 检查端口, 轮数和内存范围")
     if a.gp and a.keep_z7:
         p.error("--keep-z7 不能同时切换位流")
-    a.system = None if a.keep_z7 or a.hdd else "Linux"
-    a.local_system = "Linux"
-    a.client = False
-    a.com1 = a.out/"prx.com1"
+    if not drive_free():
+        p.error("PRX100 已经在供盘, 请先用 pcctl.py --client stop 结束供盘")
+    a.system = None if a.keep_z7 else ("Windows 95" if a.hdd else "Linux")
+    a.local_system = "Windows 95" if a.prx_hdd else "Linux"
+    a.client = bool(a.prx_hdd)
+    a.com1 = None if a.client else a.out/"prx.com1"
     if a.port in (7010,8086) or not free_port(a.port):
         p.error("联调网页端口已占用, 或与 Z7 控制台冲突")
-    media = [bzboot.LOADER, BUILD/"wire/bzImage", BUILD/"wire/initramfs.cpio.gz"]
+    media = [a.prx_hdd] if a.client else [bzboot.LOADER, BUILD/"wire/bzImage",
+                                        BUILD/"wire/initramfs.cpio.gz"]
     if not a.skip_program:
         media.append(BUILD/"wire/prx100.bit")
     if not a.keep_z7 and not a.hdd:
@@ -172,13 +235,12 @@ def main():
         z.deploy(hp=not a.gp)
         z.start("disk" if a.hdd else "net", ram=32 if a.gp or a.hdd else 128,
                 hdd=a.hdd, port=8086)
-    prx(a)
-    with closing(Console(a.board)) as c:
+    with prx(a) as drive, closing(Console(a.board)) as c:
         z7_ready(c)
-        with connect(a) as proc:
+        with connect(a, drive) as proc:
             check_pair.run(a)
             c.frame().save(a.out/"z7.png")
-            with Board(a.serial, 0) as conn:
+            with check_pair.management(a) as conn:
                 pcctl.status(conn)
                 if a.device:
                     from capture import capture_pc
@@ -187,7 +249,11 @@ def main():
             if not a.check_only:
                 with viewer(a):
                     print(f"可打开 http://127.0.0.1:{a.port}/ , Ctrl+C 撤掉临时转发",flush=True)
-                    return proc.wait()
+                    while proc.poll() is None:
+                        if drive and drive.poll() is not None:
+                            raise RuntimeError("供盘进程已退出")
+                        time.sleep(.5)
+                    return proc.returncode
 
 
 if __name__=="__main__":
