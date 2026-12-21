@@ -1,0 +1,30 @@
+# 引脚和电压按开发板原理图第 14 页, FPGA BANK15 供电为 3.3 V.
+set_property -dict {PACKAGE_PIN K21 IOSTANDARD LVCMOS33} [get_ports eth_rxc]
+set_property -dict {PACKAGE_PIN M14 IOSTANDARD LVCMOS33} [get_ports eth_rx_ctl]
+set_property -dict {PACKAGE_PIN L14 IOSTANDARD LVCMOS33} [get_ports {eth_rxd[0]}]
+set_property -dict {PACKAGE_PIN K15 IOSTANDARD LVCMOS33} [get_ports {eth_rxd[1]}]
+set_property -dict {PACKAGE_PIN J14 IOSTANDARD LVCMOS33} [get_ports {eth_rxd[2]}]
+set_property -dict {PACKAGE_PIN J15 IOSTANDARD LVCMOS33} [get_ports {eth_rxd[3]}]
+set_property -dict {PACKAGE_PIN J16 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports eth_txc]
+set_property -dict {PACKAGE_PIN G20 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports eth_tx_ctl]
+set_property -dict {PACKAGE_PIN K16 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports {eth_txd[0]}]
+set_property -dict {PACKAGE_PIN K17 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports {eth_txd[1]}]
+set_property -dict {PACKAGE_PIN K18 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports {eth_txd[2]}]
+set_property -dict {PACKAGE_PIN H19 IOSTANDARD LVCMOS33 SLEW FAST} [get_ports {eth_txd[3]}]
+set_property -dict {PACKAGE_PIN G21 IOSTANDARD LVCMOS33} [get_ports eth_reset_n]
+set_property -dict {PACKAGE_PIN F22 IOSTANDARD LVCMOS33} [get_ports eth_mdc]
+set_property -dict {PACKAGE_PIN J20 IOSTANDARD LVCMOS33} [get_ports eth_mdio]
+
+# RTL8211E 片内延时模式. 收方向数据在采样沿前后各稳至少 1.2 ns, 给板上偏差留 0.1 ns.
+create_clock -name rgmii_rx -period 8.000 [get_ports eth_rxc]
+set_input_delay -clock rgmii_rx -max 2.900 [get_ports {eth_rxd[*] eth_rx_ctl}]
+set_input_delay -clock rgmii_rx -min 1.100 [get_ports {eth_rxd[*] eth_rx_ctl}]
+set_input_delay -clock rgmii_rx -max 2.900 -clock_fall -add_delay [get_ports {eth_rxd[*] eth_rx_ctl}]
+set_input_delay -clock rgmii_rx -min 1.100 -clock_fall -add_delay [get_ports {eth_rxd[*] eth_rx_ctl}]
+
+# 发方向转发同相时钟, PHY 再延迟 2 ns 采样. 扣掉前后各 1 ns 和 0.2 ns 走线偏差.
+create_generated_clock -name rgmii_tx -source [get_pins ethernet/link_io/forward_clock/C] -divide_by 1 [get_ports eth_txc]
+set_output_delay -clock rgmii_tx -max 3.200 [get_ports {eth_txd[*] eth_tx_ctl}]
+set_output_delay -clock rgmii_tx -min 0.800 [get_ports {eth_txd[*] eth_tx_ctl}]
+set_output_delay -clock rgmii_tx -max 3.200 -clock_fall -add_delay [get_ports {eth_txd[*] eth_tx_ctl}]
+set_output_delay -clock rgmii_tx -min 0.800 -clock_fall -add_delay [get_ports {eth_txd[*] eth_tx_ctl}]
