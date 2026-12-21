@@ -121,12 +121,17 @@ struct Service {
             if(i==5000) throw std::runtime_error("等 HP0 排空超时");
     }
     ~Service() { if(live) bus.write(0,0); }
-    void reset(Memory &mem,bool enabled=true) {
+    // 单独看版本和时钟不需要打断正在跑的客机.
+    u32 identify() {
         u32 id=bus.read(8);
         hp=id==0x5a374103 || id==0x5a374104;
         accelerated=hp || id==0x5a374102;
         if(!accelerated && id != 0x5a374101) throw std::runtime_error("PL 版本不符, 请先装入 pc 位流");
         hz=id==0x5a374104 ? bus.read(15) : accelerated ? 33333333u : 25000000u;
+        return id;
+    }
+    void reset(Memory &mem,bool enabled=true) {
+        identify();
         halt();
         mem.cache=enabled && accelerated;
         mem.direct=mem.cache && hp;

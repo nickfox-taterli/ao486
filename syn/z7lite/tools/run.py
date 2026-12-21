@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """通过 SSH 给 Z7-Lite 换位流, 跑自检或启动 x86 客机."""
 import argparse
+import json
 import os
 from pathlib import Path
 import shlex
@@ -37,6 +38,7 @@ PROGRAM = """set -e
 sleep 1
 rm -f /dev/shm/ao486/loaded
 ./load.sh pc.bin.swap
+./probe --info
 ./probe probe.rom
 ./probe probe.rom --no-cache
 sha256sum pc.bin.swap >/dev/shm/ao486/loaded
@@ -98,26 +100,31 @@ class Board:
         raise SystemExit(detail or "重配后网口未恢复, 可从 PS 串口查看 /dev/shm/ao486/program.log")
 
     def check(self):
-        if self.run(f'cd {HOME} && {LOADED}',False) is None:
-            raise SystemExit("本次开机尚未装入对应位流, 请先运行 deploy 或 program")
+        raw = self.run(f'cd {HOME} && {LOADED} && ./probe --info',False)
+        if raw is None:
+            raise SystemExit("没有读到本次开机匹配的位流和自检程序, 请先运行 deploy")
+        return json.loads(raw)
 
     def probe(self, cache):
         self.check()
         self.stop()
         arg = '' if cache else ' --no-cache'
-        print(self.run(f'cd {HOME} && ./probe probe.rom{arg}'),end='')
+        print(self.run(f'cd {HOME} && flock -n /dev/shm/ao486/lock ./probe probe.rom{arg}'),end='')
 
     def ddr(self, ram):
         if not 2 <= ram <= 128:
             raise SystemExit('直访测试范围是 2 到 128 MiB')
-        self.check()
+        if not self.check()['hp']:
+            raise SystemExit('DDR 全地址测试需要先装入 HP0 位流')
         self.stop()
-        subprocess.run(self.ssh+[f'cd {HOME} && taskset -c 1 ./ddr ddr.rom {ram}'], check=True)
+        subprocess.run(self.ssh+[f'cd {HOME} && flock -n /dev/shm/ao486/lock taskset -c 1 ./ddr ddr.rom {ram}'], check=True)
 
     def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=0, history=None, port=None):
         if not 4 <= ram <= 224 or not 0 <= ticks <= 128:
             raise SystemExit("内存范围是 4 到 224 MiB, 定时器步长为 0 到 128")
-        self.check()
+        hw = self.check()
+        if hw['hp'] and cache and ram>128:
+            raise SystemExit('HP0 预留区只有 128 MiB, 更大的客机可加 --no-cache 走 ARM')
         command = ['./ao486', '--ram', str(ram), '--ticks', str(ticks)]
         if mode=='net' and port is None:
             port = 8086
@@ -164,7 +171,7 @@ def main():
     p.add_argument('--board',default=os.environ.get('Z7_BOARD','root@z7lite'))
     sub = p.add_subparsers(dest='cmd',required=True)
     sub.add_parser('deploy').add_argument('--hp', action='store_true', help='装入直访预留 DDR 的版本')
-    for cmd in ['program','stop']:
+    for cmd in ['program','stop','info']:
         sub.add_parser(cmd)
     sub.add_parser('probe').add_argument('--no-cache',action='store_true')
     sub.add_parser('ddr').add_argument('--ram', type=int, default=128)
@@ -182,6 +189,8 @@ def main():
     board = Board(a.board)
     if a.cmd == 'deploy':
         board.deploy(a.hp)
+    elif a.cmd == 'info':
+        print(json.dumps(board.check()))
     elif a.cmd in ('program','stop'):
         getattr(board,a.cmd)()
     elif a.cmd == 'probe':

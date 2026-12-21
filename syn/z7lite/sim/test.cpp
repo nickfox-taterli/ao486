@@ -29,8 +29,15 @@ struct Probe {
     }
     void ack() { pic.ack(); }
 };
-int main(int argc,char **argv) {
+int main(int argc,char **argv) try {
     if(argc < 2) return 2;
+    if(std::string(argv[1])=="--info") {
+        Service service;
+        u32 id=service.identify();
+        printf("{\"id\":\"%08x\",\"hz\":%u,\"hp\":%d,\"run\":%d}\n", id,service.hz,
+            service.hp,!!(service.bus.read(0)&Running));
+        return 0;
+    }
     Probe pc;
     std::ifstream file(argv[1], std::ios::binary);
     if(!file.read(reinterpret_cast<char*>(&pc.mem.ram[0xf0000]),65536)) return 2;
@@ -48,4 +55,7 @@ int main(int argc,char **argv) {
     service.halt();
     puts(pass ? "Z7 x86 PASS" : "Z7 x86 FAIL");
     return pass ? 0 : 1;
+} catch(const std::exception &e) {
+    fprintf(stderr,"%s\n",e.what());
+    return 1;
 }
