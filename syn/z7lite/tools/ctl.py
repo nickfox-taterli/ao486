@@ -120,7 +120,11 @@ class Console:
         return self.ask(f'com1:{offset}'.encode())
 
     def frame(self):
-        from frame import render
+        # 双机验收从仓库的另一个目录导入控制台, 这时按包名找渲染器.
+        if __package__:
+            from .frame import render
+        else:
+            from frame import render
         return render(zlib.decompress(self.ask(b'vga')))
 
     def send(self, command):
