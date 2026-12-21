@@ -83,3 +83,7 @@ build/wire/initramfs.cpio.gz: build/wire/pair linux/init linux/files
 run-pair: wire-linux
 	python3 tools/pcctl.py $(JTAG) boot --ram $(RAM) --kernel build/wire/bzImage \
 		--initrd build/wire/initramfs.cpio.gz --ethernet --verify
+
+.PHONY: audit-wire
+audit-wire: build/wire/prx100.bit
+	cd build/wire && TMPDIR=$$PWD $(VIVADO) -mode batch -nojournal -notrace -log audit.log -source ../../audit.tcl
