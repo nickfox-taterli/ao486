@@ -228,7 +228,9 @@ module prx_ne2000 #(
         end else begin
             isr <= (isr & ~clear) | events;
             if (command) begin
-                cmd <= wdata & 8'hfb;
+                // 只换页不等于停机. Linux 写完组播表会用 20h 回到第 0 页,
+                // START 和 STOP 都没写时保留上次状态, 不然第一包 ARP 就收不到了.
+                cmd <= {wdata[7:3], 1'b0, |wdata[1:0] ? wdata[1:0] : cmd[1:0]};
                 if (wdata[0]) begin
                     pending <= 0;
                     isr[7] <= 1;
