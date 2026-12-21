@@ -81,7 +81,7 @@ def cmos(chs, ram_mib, floppy, now):
     return table
 
 
-def setup(hz, ram_mib=32, chs=EMPTY_CHS, floppy=True, remote=False, now=None):
+def setup(hz, ram_mib=32, chs=EMPTY_CHS, floppy=True, remote=False, now=None, ethernet=False):
     if not 16 <= ram_mib <= 224:
         raise ValueError("内存大小须在 16 到 224 MiB 之间")
     cyl, heads, spt = chs
@@ -89,7 +89,7 @@ def setup(hz, ram_mib=32, chs=EMPTY_CHS, floppy=True, remote=False, now=None):
         raise ValueError("CHS 超出控制器范围")
     if not remote and (ram_mib << 20) + cyl * heads * spt * 512 > FD_BASE:
         raise ValueError("硬盘超出 DDR 剩余空间, 可用主机模式")
-    control = (ram_mib << 8) | (int(remote) << 2) | 1
+    control = (ram_mib << 8) | (int(ethernet) << 4) | (int(remote) << 2) | 1
     yield 0, 0
     yield 0, control
     # 软驱接口的等待寄存器只有 16 位. 虚拟介质没有机械寻道时间.

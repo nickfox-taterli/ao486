@@ -41,6 +41,8 @@ class Dummy:
         if addr == 3 and val == 1:
             self.acked = True
             return
+        if addr == 11:
+            return getattr(self, "phy", 0)
         raise AssertionError(addr)
 
     def registers(self, pairs):
@@ -84,6 +86,19 @@ class HostTest(unittest.TestCase):
             pcctl.boot(dev, floppy=None, hdd=path, verify=True)
             self.assertEqual(dev.lines, (32 * 1048576 + 516096) // 16)
             self.assertEqual(dev.mem[(32 << 20) + 65536], bytes([78]) * 512)
+
+    def test_ethernet(self):
+        dev = Dummy()
+        dev.control = 0x2003
+        with self.assertRaisesRegex(RuntimeError, "program-wire"):
+            pcctl.boot(dev, ethernet=True)
+        self.assertEqual(dev.control, 0x2003)
+        self.assertEqual(dev.mem, {})
+        dev.phy = 0x4e45 << 112
+        pcctl.boot(dev, ethernet=True, verify=True)
+        self.assertEqual(dev.control, 0x2013)
+        table = list(firmware.setup(31250000, 64, remote=True, ethernet=True))
+        self.assertEqual(table[-1], (0, 0x4017))
 
     def test_remote(self):
         with tempfile.TemporaryDirectory() as d:

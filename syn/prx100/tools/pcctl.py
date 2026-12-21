@@ -8,6 +8,7 @@ import time
 
 import bzboot
 import ide_host
+import wire
 from board import Board
 from inputs import keyboard, mouse, text_keys
 from firmware import BIOS, VGABIOS, FLOPPY, FD_BASE, EMPTY_CHS, scratch_disk, setup
@@ -36,6 +37,11 @@ def status(board):
           f"LBA {disk >> 32 & 0xffffffff}  状态 {disk & 0xffff:04x}")
     print(f"CH9350L 字节 {usb & 0xffffffff} 键盘 {usb >> 32 & 0xffff} 鼠标 {usb >> 48 & 0xffff} "
           f"异常 {usb >> 64 & 0xffff} 状态包 {usb >> 80 & 0xffff} 末四字节 {usb >> 96:08x}")
+    if control & 16:
+        nic = wire.info(board)
+        link = f"{nic['mbps']} Mb/s" if nic['link'] else "未连接"
+        print(f"NE2000 {nic['mac']}  {link}  收 {nic['rx']} 发 {nic['tx']}  "
+              f"IRQ10 {nic['irq_count']}  坏帧 {nic['bad']}  溢出 {nic['overrun']}  丢包 {nic['missed']}")
     print(f"VGA {video & 0xffff}x{video >> 16 & 0xffff}  "
           f"帧 {video >> 32 & 0xffffffff}  丢帧 {video >> 64 & 0xffff}  "
           f"溢出 {video >> 80 & 0xffff}  HDMI 帧 {video >> 96 & 0xffff}  "
@@ -70,14 +76,18 @@ def upload(board, path, address, verify, cleared=False):
     print(f"{path.name} 已传 {sent / 1024:g} KiB, {time.monotonic()-start:.2f} s", flush=True)
 
 
-def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=False, payloads=()):
+def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=False,
+         payloads=(), ethernet=False):
     if not board.status() & 1:
         raise RuntimeError("DDR 还没校准")
     hz = board.register(0) >> 32
     if not 10000000 <= hz <= 100000000:
         raise RuntimeError("请先下载整机位流")
     chs = geometry(hdd, chs)
-    config = list(setup(hz, ram, chs, floppy is not None, remote))
+    # 先检查位流, 参数写错时别停掉正在运行的 PC.
+    if ethernet and board.register(11) >> 112 != 0x4e45:
+        raise RuntimeError("请先下载带网卡的整机位流, 见 make program-wire")
+    config = list(setup(hz, ram, chs, floppy is not None, remote, ethernet=ethernet))
     images = [(BIOS, 65536), (VGABIOS, 32768)]
     if floppy is not None:
         images.append((floppy, 1474560))
@@ -161,6 +171,7 @@ def main():
     medium.add_argument("--kernel", type=Path, help="用引导软盘启动 i486 bzImage")
     start.add_argument("--initrd", type=Path, help="Linux 初始文件系统")
     start.add_argument("--append", default=bzboot.CMDLINE, help="Linux 命令行")
+    start.add_argument("--ethernet", action="store_true", help="启用板载网口, NE2000 在 0x300 和 IRQ10")
     start.add_argument("--hdd", type=Path, help="原始 IDE 硬盘镜像, 默认从硬盘启动")
     start.add_argument("--remote", action="store_true", help="留在前台, 通过下载器按需供盘")
     start.add_argument("--writeback", action="store_true", help="把主机供盘时的改动写回原始镜像")
@@ -187,6 +198,8 @@ def main():
             if not bzboot.LOADER.is_file():
                 parser.error("请先运行 make linux-loader")
             args.floppy = bzboot.LOADER
+            if args.ethernet and not any(x.startswith("ether=") for x in args.append.split()):
+                args.append += " ether=10,0x300,eth0"
             payloads = list(bzboot.parts(args.kernel, args.initrd, args.append, args.ram))
         elif args.initrd:
             parser.error("--initrd 需要 --kernel")
@@ -202,10 +215,12 @@ def main():
             floppy = args.floppy or (None if args.hdd else FLOPPY)
             if args.remote:
                 with args.hdd.open("r+b" if args.writeback else "rb") as file:
-                    chs = boot(board, args.ram, floppy, args.hdd, args.chs, True, args.verify, payloads)
+                    chs = boot(board, args.ram, floppy, args.hdd, args.chs, True, args.verify,
+                               payloads, ethernet=args.ethernet)
                     ide_host.serve(board, ide_host.Drive(file, math.prod(chs)), args.socket)
             else:
-                boot(board, args.ram, floppy, args.hdd, args.chs, verify=args.verify, payloads=payloads)
+                boot(board, args.ram, floppy, args.hdd, args.chs, verify=args.verify,
+                     payloads=payloads, ethernet=args.ethernet)
         elif args.action == "status":
             status(board)
         elif args.action == "stop":
