@@ -8,7 +8,7 @@ read_verilog [glob $here/rtl/*.v $here/pc/*.v $rtl/common/*.v \
 add_files ao486.dcp
 set_property SCOPED_TO_CELLS {computer/cpu} [get_files ao486.dcp]
 read_xdc $here/board.xdc
-synth_design -top prx100 -verilog_define {AO486_PS2_BYTES AO486_VIDEO} -flatten_hierarchy rebuilt
+synth_design -top prx100 -generic PC_DIV=$::env(PC_DIV) -verilog_define {AO486_PS2_BYTES AO486_VIDEO} -flatten_hierarchy rebuilt
 if {[llength [get_cells -hier -quiet -filter {REF_NAME == ao486 && IS_BLACKBOX}]]} {
     read_checkpoint -cell computer/cpu ao486.dcp
 }

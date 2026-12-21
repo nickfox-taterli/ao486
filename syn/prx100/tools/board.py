@@ -12,6 +12,20 @@ class Board(Jtag):
     # Update-DR 后再给控制器 64 个空闲 TCK, 避免读回前一笔的应答.
     GAP = bytes.fromhex("8f 07 00")
 
+    def __enter__(self):
+        super().__enter__()
+        try:
+            # 位流刚下载完时启动器还在用管理口. 等它交回来再发命令.
+            deadline = time.monotonic() + 10
+            while self.register(0) == 0x80000000:
+                if time.monotonic() > deadline:
+                    raise TimeoutError("自启动未结束, 请检查 DDR 校准")
+                time.sleep(0.02)
+            return self
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+
     @staticmethod
     def packet(op, addr=0, data=bytes(16)):
         if not 0 <= addr < 1 << 24 or len(data) != 16:
@@ -127,6 +141,8 @@ def main():
         if args.test_ram or args.full:
             if not flags & 1:
                 raise RuntimeError("DDR 校准未完成")
+            if board.register(0) >> 32:
+                board.register(0, 0)
             board.test_ram()
             if args.full:
                 board.test_full_ram()

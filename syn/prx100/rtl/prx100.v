@@ -29,16 +29,25 @@ module prx100 #(
     );
     wire ui_clk, calibrated, ui_rst;
     wire ready = calibrated && !ui_rst;
-    wire [7:0] op;
-    wire [23:0] addr;
-    wire [127:0] wdata, rdata;
+    wire loading;
+    wire [7:0] jtag_op, boot_op;
+    wire [23:0] jtag_addr, boot_addr;
+    wire [127:0] jtag_data, boot_data;
+    wire [7:0] op = loading ? boot_op : jtag_op;
+    wire [23:0] addr = loading ? boot_addr : jtag_addr;
+    wire [127:0] wdata = loading ? boot_data : jtag_data;
+    wire [127:0] rdata;
     wire done;
     wire [2:0] indicators;
     wire [6:0] status = {indicators, video_locked, configured, locked, calibrated};
-    assign led = {op != 0, status};
+    assign led = {loading || jtag_op != 0, status};
     host_port host (
-        .clk(clk), .status(status), .op(op), .addr(addr), .wdata(wdata),
-        .done(done), .rdata(rdata)
+        .clk(clk), .status(status), .op(jtag_op), .addr(jtag_addr), .wdata(jtag_data),
+        .done(loading || done), .rdata(loading ? 128'h80000000 : rdata)
+    );
+    autoboot startup (
+        .clk(clk), .calibrated(ready), .busy(loading), .op(boot_op),
+        .addr(boot_addr), .wdata(boot_data), .done(done), .rdata(rdata)
     );
 
     wire mem_valid, mem_done, frame, active, force_bars, running;
