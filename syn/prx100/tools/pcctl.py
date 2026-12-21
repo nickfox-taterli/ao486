@@ -163,6 +163,7 @@ def main():
         entry = sub.add_parser(action, help="按组合键" if action == "key" else "输入英文文本")
         entry.add_argument("--delay", type=float, default=0.04, help="每键间隔秒数")
         if action == "key":
+            entry.add_argument("--hold", type=float, default=0.08, help="按住后再松开的秒数")
             entry.add_argument("keys", nargs="+", help="如 alt+f4 enter")
         else:
             entry.add_argument("text")
@@ -205,7 +206,7 @@ def main():
         elif args.action == "console":
             console(board)
         elif args.action == "key":
-            keyboard(board, (k.split("+") for k in args.keys), args.delay)
+            keyboard(board, (k.split("+") for k in args.keys), args.delay, args.hold)
         elif args.action == "type":
             keyboard(board, text_keys(args.text + ("\n" if args.enter else "")), args.delay)
         elif args.action == "mouse":

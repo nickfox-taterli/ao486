@@ -22,15 +22,22 @@ for letters, codes in [
 SHIFTED = dict(zip("~!@#$%^&*()_+{}|:\"<>?", "`1234567890-=[]\\;',./", strict=True))
 
 
-def keycodes(keys):
+def key_events(keys):
     codes = [CODES[key.lower()] for key in keys]
     for release in (False, True):
         for code in (reversed(codes) if release else codes):
+            data = []
             if code > 255:
-                yield 0xe0
+                data.append(0xe0)
             if release:
-                yield 0xf0
-            yield code & 255
+                data.append(0xf0)
+            data.append(code & 255)
+            yield data
+
+
+def keycodes(keys):
+    for data in key_events(keys):
+        yield from data
 
 
 def text_keys(text):
@@ -66,10 +73,19 @@ def send(board, data, mouse=False):
         board.registers((6, value | (int(mouse) << 8)) for value in data[start:start+8])
 
 
-def keyboard(board, chords, delay):
+def keyboard(board, chords, delay, hold=0):
+    if delay < 0 or hold < 0:
+        raise ValueError("按键时间不能为负")
     for chord in chords:
         try:
-            send(board, list(keycodes(chord)))
+            # 有些老程序在收到按键后才查询修饰键. 给它一点时间再松开.
+            if hold:
+                for i, event in enumerate(key_events(chord)):
+                    if i:
+                        time.sleep(hold if i == len(chord) else 0.02)
+                    send(board, event)
+            else:
+                send(board, list(keycodes(chord)))
         except KeyError as exc:
             raise ValueError(f"无法输入 {exc.args[0]!r}") from None
         time.sleep(delay)

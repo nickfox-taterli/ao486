@@ -97,6 +97,8 @@ class HostTest(unittest.TestCase):
                         disk.transfer(dev, (1023 << 32) | (2 << 8) | 0x21)
 
     def test_input(self):
+        self.assertEqual(list(inputs.key_events(["win", "r"])),
+                         [[0xe0, 0x1f], [0x2d], [0xf0, 0x2d], [0xe0, 0xf0, 0x1f]])
         self.assertEqual(bytes(inputs.keycodes(["ctrl", "alt", "del"])),
                          bytes.fromhex("14 11 e0 71 e0 f0 71 f0 11 f0 14"))
         for chord in inputs.text_keys("".join(chr(c) for c in range(32, 127))):
