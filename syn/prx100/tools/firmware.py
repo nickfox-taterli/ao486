@@ -1,0 +1,91 @@
+"""替代旧 Nios II 的开机配置, 仿真和实板共用寄存器序列."""
+
+from datetime import datetime
+from pathlib import Path
+import struct
+
+ROOT = Path(__file__).resolve().parents[3]
+BIOS = ROOT / "sd/bios/bochs_legacy"
+VGABIOS = ROOT / "sd/vgabios/vgabios-lgpl"
+FLOPPY = ROOT / "sd/fd_1_44m/fdboot.img"
+FD_BASE = 0x0f600000
+MAILBOX = 0x0f7e0000
+EMPTY_CHS = (16, 16, 63)
+
+
+def identify(chs):
+    cylinders, heads, spt = chs
+    total = cylinders * heads * spt
+    words = [0] * 256
+    words[:7] = [0x40, min(cylinders, 16383), 0, heads, 512 * spt, 512, spt]
+    for start, length, text in [(10, 10, "PRX100-1"), (23, 4, "1.0"), (27, 20, "ao486 IDE")]:
+        words[start:start+length] = struct.unpack(f">{length}H", text.encode().ljust(2*length))
+    words[20:23] = [3, 512, 4]
+    words[47:54] = [16, 1, 1 << 9, 0, 0x200, 0x200, 7]
+    words[54:57] = [min(cylinders, 16383), heads, spt]
+    for offset in (57, 60, 100):
+        words[offset:offset+2] = [total & 0xffff, total >> 16]
+    words[65:69] = [120] * 4
+    words[80] = 0x7e
+    words[82:88] = [0x4000, 0x7400, 0x4000] * 2
+    words[93] = 0x6001
+    return [words[i] | (words[i+1] << 16) for i in range(0, 256, 2)]
+
+
+def cmos(chs, ram_mib, floppy, now):
+    def bcd(n):
+        return n // 10 * 16 + n % 10
+
+    cyl, heads, spt = chs
+    table = bytearray(128)
+    table[0:6:2] = bytes(map(bcd, [now.second, now.minute, now.hour]))
+    table[6:10] = bytes(map(bcd, [now.isoweekday() % 7 + 1, now.day, now.month, now.year % 100]))
+    table[0x0a:0x0e] = bytes([0x26, 2, 0, 0x80])
+    table[0x10] = 0x40 if floppy else 0
+    table[0x12] = 0xf0
+    table[0x14] = 0x0c | int(floppy)
+    struct.pack_into("<H", table, 0x15, 640)
+    for offset in (0x17, 0x30):
+        struct.pack_into("<H", table, offset, min(0xfc00, (ram_mib - 1) * 1024))
+    table[0x19] = 47
+    struct.pack_into("<HBHBHB", table, 0x1b, min(cyl, 65535), heads, 0xffff,
+                     0xc8 if heads > 8 else 0xc0, min(cyl, 65535), spt)
+    table[0x2d] = 0x20 if floppy else 0
+    struct.pack_into(">H", table, 0x2e, sum(table[0x10:0x2e]))
+    table[0x32] = table[0x37] = bcd(now.year // 100)
+    struct.pack_into("<H", table, 0x34, (ram_mib - 16) * 16)
+    table[0x39] = 0 if cyl <= 1024 else 1 if cyl * heads <= 131072 else 2
+    return table
+
+
+def setup(hz, ram_mib=32, chs=EMPTY_CHS, floppy=True, remote=False, now=None):
+    if not 16 <= ram_mib <= 224:
+        raise ValueError("内存大小须在 16 到 224 MiB 之间")
+    cyl, heads, spt = chs
+    if not (1 <= cyl <= 65535 and 1 <= heads <= 16 and 1 <= spt <= 63):
+        raise ValueError("CHS 超出控制器范围")
+    if not remote and (ram_mib << 20) + cyl * heads * spt * 512 > FD_BASE:
+        raise ValueError("硬盘超出 DDR 剩余空间, 可用主机模式")
+    control = (ram_mib << 8) | (int(remote) << 2) | 1
+    yield 0, 0
+    yield 0, control
+    # 软驱接口的等待寄存器只有 16 位. 虚拟介质没有机械寻道时间.
+    params = [int(floppy), 0, 80, 18, 2880, 2, FD_BASE >> 9, hz // 10000,
+              hz // 1000, hz // 600, hz // 500, hz // 2000, 0x80 if floppy else 0x20]
+    for i, val in enumerate(params):
+        yield 0x200 + i, min(val, 65535) if 7 <= i <= 11 else val
+    for value in identify(chs):
+        yield 0x300, value
+    params = [cyl, heads, spt, heads*spt, cyl*heads*spt, 0 if remote else ram_mib << 11]
+    for i, val in enumerate(params, 1):
+        yield 0x300 + i, val
+    yield 0x180, hz - 1
+    yield 0x181, round(hz / 8192)
+    for i, val in enumerate(cmos(chs, ram_mib, floppy, now or datetime.now())):
+        yield 0x100 + i, val
+    yield 0, control | 2
+
+
+if __name__ == "__main__":
+    for address, data in setup(31250000, now=datetime(2026, 1, 1, 12)):
+        print(f"{address:x} {data:x}")

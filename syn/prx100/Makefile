@@ -95,3 +95,18 @@ PC_DEFS = -DAO486_TRACE -DAO486_FULL_IO -DAO486_PS2_BYTES -DAO486_VIDEO -I$(RTL)
 lint:
 	iverilog -g2005 -tnull -s pc $(PC_DEFS) $(PC_RTL)
 	verilator --lint-only --language 1364-2005 --top-module pc $(PC_DEFS) $(PC_RTL)
+
+.PHONY: sim
+sim: build/sim/pc_sim
+
+build/sim/pc_sim: $(PC_RTL) $(CORE_FILES) sim/pc_sim.cpp
+	mkdir -p build/sim
+	verilator --cc --exe --build --language 1364-2005 --top-module pc -j 2 \
+		--Mdir build/sim -o pc_sim $(PC_DEFS) $(PC_RTL) $(abspath sim/pc_sim.cpp)
+
+.PHONY: sim-boot
+CYCLES ?= 20000000
+FLOPPY ?= ../../sd/fd_1_44m/fdboot.img
+sim-boot: sim
+	python3 tools/firmware.py > build/init.cfg
+	build/sim/pc_sim build/init.cfg $(FLOPPY) $(CYCLES)
