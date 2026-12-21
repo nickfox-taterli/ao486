@@ -14,8 +14,8 @@ from firmware import BIOS, VGABIOS, FLOPPY, FD_BASE, EMPTY_CHS, scratch_disk, se
 
 
 def status(board):
-    regs = board.batch([board.packet(3, i) for i in (0, 1, 2, 3, 4, 6, 8, 9)])
-    control, cpu, io, disk, counts, ps2, video, cache = (int.from_bytes(v, "little") for v in regs)
+    regs = board.batch([board.packet(3, i) for i in (0, 1, 2, 3, 4, 6, 8, 9, 10)])
+    control, cpu, io, disk, counts, ps2, video, cache, usb = (int.from_bytes(v, "little") for v in regs)
     flags = board.status()
     print(f"板卡 {flags:02x}  CPU {control >> 32} Hz  控制 {control & 0xffff:04x}  "
           f"内存 {(control >> 8) & 255} MiB  键鼠 {ps2:x}")
@@ -34,6 +34,8 @@ def status(board):
               f"写 {cache >> 64 & 0xffffffff} 外部写 {cache >> 96}")
     print(f"磁盘 读 {disk >> 64 & 0xffffffff} 写 {disk >> 96} 扇区  "
           f"LBA {disk >> 32 & 0xffffffff}  状态 {disk & 0xffff:04x}")
+    print(f"CH9350L 字节 {usb & 0xffffffff} 键盘 {usb >> 32 & 0xffff} 鼠标 {usb >> 48 & 0xffff} "
+          f"异常 {usb >> 64 & 0xffff} 状态包 {usb >> 80 & 0xffff} 末四字节 {usb >> 96:08x}")
     print(f"VGA {video & 0xffff}x{video >> 16 & 0xffff}  "
           f"帧 {video >> 32 & 0xffffffff}  丢帧 {video >> 64 & 0xffff}  "
           f"溢出 {video >> 80 & 0xffff}  HDMI 帧 {video >> 96 & 0xffff}  "

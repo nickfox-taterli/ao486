@@ -133,6 +133,16 @@ key:
     jne key
     movb $'K', %al
     outb %al, $0xe9
+    /* 第二个按键从 CH9350L 解包入口进来, BIOS 已让 8042 翻译成第一套码. */
+usb_key:
+    inb $0x64, %al
+    testb $1, %al
+    jz usb_key
+    inb $0x60, %al
+    cmpb $0x30, %al
+    jne usb_key
+    movb $'U', %al
+    outb %al, $0xe9
 idle:
     hlt
     jmp idle

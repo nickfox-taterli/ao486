@@ -41,6 +41,11 @@ def check(board, device, output):
         raise IOError("CPU 没进入保护模式")
     keyboard(board, [["a"]], 0)
     wait_for(board, "K", 3)
+    # 在串口收完字节的位置注入 B 键和松开报文. 这一步不替代插上实体 USB 键盘测试.
+    reports = bytes.fromhex("57 ab 01 00 00 05 00 00 00 00 00 57 ab 01") + bytes(8)
+    board.register(10, 0)
+    board.registers((10, 0x100 | data) for data in reports)
+    wait_for(board, "U", 3)
     before = board.register(8)
     image = capture(device, output, 15)
     after = board.register(8)
@@ -49,7 +54,7 @@ def check(board, device, output):
         raise IOError("VGA 帧计数停止")
     if (after >> 112, after >> 64 & 0xffffffff) != (before >> 112, before >> 64 & 0xffffffff):
         raise IOError("采集期间视频有溢出, 丢帧或缺行")
-    print("软盘引导, IDE 读写, 保护模式, 扩展内存, VGA 13h, PS/2 和 HDMI 验收通过")
+    print("软盘引导, IDE 读写, 保护模式, 扩展内存, VGA 13h, PS/2, HID 报文注入和 HDMI 验收通过")
 
 
 if __name__ == "__main__":
