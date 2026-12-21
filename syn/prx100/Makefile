@@ -7,6 +7,7 @@ PC_HZ = $(shell echo $$((1000000000 / $(PC_DIV))))
 SERIAL ?=
 BATCH = cd build && TMPDIR=$$PWD $(VIVADO) -mode batch -nojournal -notrace
 MIG = build/ip/ddr3_intf/ddr3_intf.dcp
+BOOT_ROM = $(addsuffix .hex,$(addprefix build/boot,$(shell seq -w 0 34)))
 
 .PHONY: mig
 mig: $(MIG)
@@ -25,7 +26,7 @@ test-hdmi:
 .PHONY: bit program
 bit: build/prx100.bit
 
-build/prx100.bit: build.tcl board.xdc build/boot00.hex $(wildcard rtl/*.v pc/*.v ../../rtl/soc/*/*.v) \
+build/prx100.bit: build.tcl board.xdc $(BOOT_ROM) $(wildcard rtl/*.v pc/*.v ../../rtl/soc/*/*.v) \
 		../../rtl/soc/vga/vga_font.bin $(MIG) build/ao486.dcp
 	$(BATCH) -log build.log -source ../build.tcl
 
@@ -164,11 +165,11 @@ build/clock: FORCE
 	mkdir -p build
 	@echo $(PC_DIV) | cmp -s $@ - || echo $(PC_DIV) > $@
 
-build/boot00.hex: build/clock tools/firmware.py tools/autoboot.py ../../sd/bios/bochs_legacy \
-                   ../../sd/vgabios/vgabios-lgpl ../../sd/fd_1_44m/fdboot.img
+$(BOOT_ROM) build/dos.img &: build/clock tools/firmware.py tools/autoboot.py ../../sd/bios/bochs_legacy \
+                            ../../sd/vgabios/vgabios-lgpl ../../sd/fd_1_44m/fdboot.img
 	python3 tools/autoboot.py build --divisor $(PC_DIV)
 
-test-autoboot: build/boot00.hex
+test-autoboot: $(BOOT_ROM) build/dos.img
 	iverilog -g2012 -s autoboot_tb -o build/autoboot_tb rtl/autoboot.v sim/autoboot_tb.v
 	cd build && vvp autoboot_tb
 	PYTHONPATH=tools python3 sim/autoboot_check.py $(PC_DIV)
