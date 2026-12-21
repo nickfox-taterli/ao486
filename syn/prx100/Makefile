@@ -116,3 +116,10 @@ test-capture:
 	mkdir -p build
 	iverilog -g2012 -s capture_tb -o build/capture_tb rtl/pixel_queue.v rtl/vga_capture.v sim/capture_tb.v
 	vvp build/capture_tb
+
+.PHONY: test-scanout
+test-scanout:
+	mkdir -p build
+	iverilog -g2012 -s scanout_tb -o build/scanout_tb rtl/pixel_queue.v rtl/vga_capture.v \
+		rtl/scanout.v rtl/ddr_mux.v ../../rtl/common/simple_fifo.v sim/scanout_tb.v
+	vvp build/scanout_tb
