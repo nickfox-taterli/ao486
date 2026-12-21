@@ -1,4 +1,5 @@
 #include "timer.h"
+#include "vga.h"
 #include <cassert>
 #include <cstdio>
 
@@ -36,7 +37,24 @@ static void test_timer() {
     assert(rtc.read()==0xc0 && rtc.read()==0);
 }
 
+static void test_vga() {
+    Vga v;
+    v.write(0xb8000,'A'); v.write(0xb8001,7);
+    assert(v.read(0xb8000)=='A' && v.read(0xb8001)==7 && v.text().front()=='A');
+    v.seq[2]=15; v.seq[4]=6;
+    v.gfx[6]=5; v.gfx[5]=2;
+    v.write(0xa0020,10);
+    v.read(0xa0020);
+    v.gfx[5]=1;
+    v.write(0xa0100,0);
+    for(int i=0;i<4;++i) assert(v.plane[i][256]==((i&1) ? 255 : 0));
+    v.seq[4]=14; v.gfx[5]=0;
+    for(int i=0;i<16;++i) v.write(0xa0000+i,5*i);
+    for(int i=0;i<16;++i) assert(v.read(0xa0000+i)==5*i);
+}
+
 int main() {
+    test_vga();
     test_timer();
     puts("PS devices PASS");
 }
