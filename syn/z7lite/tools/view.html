@@ -73,6 +73,8 @@ footer{justify-content:space-between;gap:10px;margin:16px 0 26px;flex-wrap:wrap}
       <dt>客机内存</dt><dd id="ram">—</dd><dt>硬盘读取</dt><dd id="rb">—</dd>
       <dt>硬盘写入</dt><dd id="wb">—</dd><dt>外部中断</dt><dd id="irq">—</dd>
       <dt>输入设备</dt><dd id="input">—</dd><dt>试验端口往返</dt><dd id="link">—</dd>
+      <dt>DDR 访问</dt><dd id="access">—</dd>
+      <dt>HP0 写入次数</dt><dd id="stores">—</dd>
     </dl>
   </div>
 </aside>
@@ -114,7 +116,7 @@ async function push(...event) {
             if (!response.ok) throw Error(response.status);
         }
     } catch {
-        tip.textContent = "未能发送输入, 请检查SSH 和客户机";
+        tip.textContent = "未能发送输入, 请检查 SSH 和客机";
     } finally {busy = false}
 }
 for (const event of ["keydown", "keyup"]) screenImage.addEventListener(event, e => {
@@ -175,7 +177,9 @@ async function statusPoll() {
         set("ip",hex(s.cs,4)+":"+hex(s.ip));
         set("ax",hex(s.eax)); set("sp",hex(s.esp));
         set("cache",s.cache ? "BRAM" : "关闭");
-        ratio("i",s.ihit,s.fetch); ratio("d",s.dhit,s.reads);
+        ratio("i",s.ihit,s.fetch+(s.ifill||0)); ratio("d",s.dhit,s.reads+(s.dfill||0));
+        set("access",s.hp ? "HP0 直访" : "ARM 转发");
+        set("stores",s.hp ? s.hp_store.toLocaleString() : "—");
         set("ram",s.ram+" MiB");
         set("rb",(s.ide_read/2048).toFixed(2)+" MiB");
         set("wb",(s.ide_write/2048).toFixed(2)+" MiB");

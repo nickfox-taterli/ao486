@@ -16,6 +16,14 @@ class Control {
     std::string dir;
     int sock=-1, lock=-1;
     u32 changes=~0u;
+    // 小片子只放得下 32 位计数. ARM 定期取差值, 挂一晚上也不会把命中率算反.
+    u64 counters[5]{};
+    u64 sample(Service &s,u32 reg) {
+        if(!s.accelerated || (reg>10 && !s.hp)) return 0;
+        auto &total=counters[reg-9];
+        total+=u32(s.bus.read(reg)-u32(total));
+        return total;
+    }
     void publish(const std::string &name,const void *ptr,size_t n) const {
         auto file=dir+"/"+name;
         auto temp=file+".tmp";
@@ -104,12 +112,14 @@ public:
             "\"seconds\":%.3f,\"polls\":%llu,\"fetch\":%llu,\"reads\":%llu,\"writes\":%llu,"
             "\"irq\":%llu,\"pf\":%llu,\"ide_read\":%llu,\"ide_write\":%llu,"
             "\"fd_read\":%llu,\"fd_write\":%llu,\"exchanges\":%u,\"cache\":%u,"
-            "\"ihit\":%u,\"dhit\":%u,\"flush\":%llu,\"video\":%u}\n",
+            "\"ihit\":%llu,\"dhit\":%llu,\"flush\":%llu,\"video\":%u,"
+            "\"hp\":%d,\"maps\":%llu,\"ifill\":%llu,\"dfill\":%llu,\"hp_store\":%llu}\n",
             getpid(),running,unsigned(pc.mem.ram.size()>>20),s.accelerated ? 33333333u : 25000000u,
             mode&65535,ip,ax,sp,mode>>16,!!(pc.kbc.mouse_status&32),unsigned(pc.kbc.keys.size()),
             sec,ll(s.polls),ll(s.counts[1]),ll(s.counts[2]),ll(s.counts[3]),ll(s.irqs),ll(pc.mem.faults),
             ll(pc.hd.reads),ll(pc.hd.writes),ll(pc.fd.reads),ll(pc.fd.writes),pc.exchanges,unsigned(pc.mem.cache),
-            s.accelerated ? b.read(9) : 0,s.accelerated ? b.read(10) : 0,ll(s.purges),pc.video.changes);
+            ll(sample(s,9)),ll(sample(s,10)),ll(s.purges),pc.video.changes,
+            pc.mem.direct,ll(pc.mem.maps),ll(sample(s,11)),ll(sample(s,12)),ll(sample(s,13)));
         if(len<0 || size_t(len)>=sizeof(buf)) throw std::runtime_error("状态太长");
         publish("status",buf,len);
     }
