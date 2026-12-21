@@ -13,7 +13,7 @@
 #include "pair.h"
 
 #define LOCAL "192.0.2.86"
-#define PS "192.0.2.70"
+#include "pair_http.h"
 extern const unsigned char _binary_pair_html_start[], _binary_pair_html_end[];
 
 static uint32_t cpu[4], block[WORDS];
@@ -50,59 +50,6 @@ static void timeout(int fd, int seconds) {
     struct timeval t = {.tv_sec=seconds};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof(t));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof(t));
-}
-
-static int send_all(int fd, const void *buf, size_t n) {
-    const char *ptr = buf;
-    while (n) {
-        ssize_t len = send(fd, ptr, n, MSG_NOSIGNAL);
-        if (len<0 && errno==EINTR) continue;
-        if (len<=0) return 0;
-        ptr += len;
-        n -= len;
-    }
-    return 1;
-}
-
-/* 首次读头时, 一起到的正文也要保留. */
-static char *header(int fd, char *buf, size_t capacity, size_t *extra) {
-    for (size_t n=0; n<capacity-1;) {
-        ssize_t received = recv(fd, buf+n, capacity-1-n, 0);
-        if (received<0 && errno==EINTR) continue;
-        if (received<=0) return NULL;
-        n += received;
-        buf[n]=0;
-        char *end=strstr(buf,"\r\n\r\n");
-        if (end) {
-            end[2]=0;
-            *extra=n-(end+4-buf);
-            return end+4;
-        }
-    }
-    return NULL;
-}
-
-static size_t read_peer(int fd, int binary, uint32_t seed, void *data, size_t limit) {
-    char buf[2048];
-    int len=snprintf(buf,sizeof(buf),"GET /%s/%08x HTTP/1.0\r\nHost: " PS "\r\n"
-                     "Connection: close\r\n\r\n",binary?"block":"probe",seed);
-    if (len<=0 || len>=(int)sizeof(buf) || !send_all(fd,buf,len)) return 0;
-    size_t got;
-    char *body=header(fd,buf,sizeof(buf),&got);
-    if (!body || !begins(buf,"HTTP/1.0 200 OK\r\n")) return 0;
-    const char *field=strstr(buf,"\r\nContent-Length: ");
-    if (!field) return 0;
-    char *end;
-    unsigned long total=strtoul(field+18,&end,10);
-    if (*end!='\r' || total>limit || total<got) return 0;
-    memcpy(data,body,got);
-    while (got<total) {
-        ssize_t n=recv(fd,(char *)data+got,total-got,0);
-        if (n<0 && errno==EINTR) continue;
-        if (n<=0) return 0;
-        got+=n;
-    }
-    return got;
 }
 
 static size_t query(int binary, uint32_t seed, void *data, size_t limit) {
