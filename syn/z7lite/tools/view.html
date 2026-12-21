@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ao486 · Z7-Lite</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1114;--line:#2c333a;--dim:#9ca9b6;--fg:#edf1f5;--green:#69e4ad;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:14px system-ui,sans-serif;margin:0 auto;padding:0 4vw;width:min(100%,calc(132vh + 230px),1512px)}
+header,.flex,.toolbar,section,footer{display:flex;align-items:center;gap:10px}
+header{height:78px;justify-content:space-between}
+h1{font:700 25px var(--mono);letter-spacing:-1px;margin:0}
+.tag{font:13px var(--mono);padding:4px 8px;background:#1a2126;border:1px solid #35414a;border-radius:5px;color:#c4d1dc}
+small,footer{font-size:13px;color:var(--dim)}
+#led{display:inline-block;height:8px;width:8px;border-radius:100%;background:#ffb86a}
+#led.on{background:var(--green);box-shadow:0 0 12px #69e4ad88}
+main{display:grid;grid-template-columns:minmax(0,1fr) 265px;gap:24px}
+#screen{background:black;aspect-ratio:4/3;display:block;width:100%;outline:1px solid #36414a;outline-offset:0;image-rendering:pixelated;cursor:crosshair;border-radius:2px}
+#screen:focus{outline-color:var(--green)}
+#screen:fullscreen{object-fit:contain}
+.toolbar{margin-top:16px;flex-wrap:wrap;gap:7px}
+button{background:#1a2026;border:1px solid #373f47;color:#e2e8ee;font:13px system-ui,sans-serif;border-radius:6px;padding:8px 12px;cursor:pointer}
+button:hover{border-color:var(--green)}
+button:active{background:#33404a}
+button.primary{color:#112e23;border-color:var(--green);background:var(--green);font-weight:600;margin-left:auto}
+section{justify-content:space-between;padding:0 0 12px;border-bottom:1px solid var(--line);margin:0}
+section span{font:12px var(--mono);color:var(--green)}
+h2{font-size:15px;letter-spacing:.04em;margin:0}
+dl{margin:10px 0 25px;display:grid;grid-template-columns:auto auto;line-height:2.15}
+dt{color:var(--dim);font-size:13px}
+dd{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right;margin:0}
+.track{height:5px;background:#303941;border-radius:3px;margin:0 0 13px}
+.track b{display:block;background:var(--green);height:100%;border-radius:3px}
+#dc{background:#80bafa}
+.meter{justify-content:space-between;margin-bottom:7px}
+.meter output{font-family:var(--mono)}
+.meters{margin:17px 0 25px}
+footer{justify-content:space-between;gap:10px;margin:16px 0 26px;flex-wrap:wrap}
+#clock{font-family:var(--mono)}
+@media(max-width:900px){main{grid-template-columns:100%}aside{display:grid;grid-template-columns:1fr 1fr;gap:18px}header{height:64px}}
+@media(max-width:590px){aside{display:block}.toolbar{gap:4px}button{padding:7px}header small{display:none}}
+</style>
+<header>
+  <div class="flex"><h1>ao486</h1><span class="tag">Z7-Lite</span><small>XC7Z010</small></div>
+  <div class="flex"><span id="clock"></span><i id="led"></i><span id="status">正在连接</span></div>
+</header>
+<main>
+<div>
+  <img id="screen" tabindex="0" draggable="false" alt="客机 VGA">
+  <div class="toolbar">
+    <button data-keys="esc">Esc</button><button data-keys="alt tab">Alt + Tab</button>
+    <button data-keys="alt f4">Alt + F4</button><button data-keys="ctrl alt del">Ctrl + Alt + Del</button>
+    <button id="paste">粘贴文本</button><button class="primary" id="fullscreen">全屏</button>
+  </div>
+  <footer><span id="tip">点击画面接管键鼠, Esc 释放鼠标</span><span id="size"></span></footer>
+</div>
+<aside>
+  <div>
+    <section><h2>处理器</h2><span>PL · x86</span></section>
+    <dl>
+      <dt>主频</dt><dd id="freq">—</dd><dt>模式</dt><dd id="mode">—</dd>
+      <dt>CS : EIP</dt><dd id="ip">—</dd><dt>EAX</dt><dd id="ax">—</dd><dt>ESP</dt><dd id="sp">—</dd>
+    </dl>
+    <section><h2>缓存命中率</h2><span id="cache">BRAM</span></section>
+    <div class="meters">
+      <div class="flex meter"><small>指令</small><output id="ir">—</output></div><div class="track"><b id="ic"></b></div>
+      <div class="flex meter"><small>数据读取</small><output id="dr">—</output></div><div class="track"><b id="dc"></b></div>
+    </div>
+  </div>
+  <div>
+    <section><h2>内存与外设</h2><span>PS · ARM</span></section>
+    <dl>
+      <dt>客机内存</dt><dd id="ram">—</dd><dt>硬盘读取</dt><dd id="rb">—</dd>
+      <dt>硬盘写入</dt><dd id="wb">—</dd><dt>外部中断</dt><dd id="irq">—</dd>
+      <dt>输入设备</dt><dd id="input">—</dd><dt>试验端口往返</dt><dd id="link">—</dd>
+    </dl>
+  </div>
+</aside>
+</main>
+<script>
+"use strict";
+const screenImage = document.querySelector("#screen");
+const info = document.querySelector("#status");
+const tip = document.querySelector("#tip");
+const led = document.querySelector("#led");
+const keys = {
+    Escape:"esc", Backquote:"`", Minus:"-", Equal:"=", BracketLeft:"[", BracketRight:"]",
+    Backslash:"\\", Semicolon:";", Quote:"'", Comma:",", Period:".", Slash:"/",
+    ControlLeft:"ctrl", ControlRight:"rctrl", AltLeft:"alt", AltRight:"ralt", ShiftLeft:"shift",
+    ShiftRight:"rshift", MetaLeft:"win", MetaRight:"rwin", PageUp:"pgup", PageDown:"pgdn"
+};
+const simple = /^(Backspace|Enter|Space|Tab|CapsLock|NumLock|Home|End|Insert|Delete|F[1-9]|F1[0-2])$/;
+function nameOf(code) {
+    if (keys[code]) return keys[code];
+    if (simple.test(code)) return code.toLowerCase();
+    if (/^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right))$/.test(code))
+        return code.replace(/^(Key|Digit|Arrow)/,"").toLowerCase();
+}
+
+// 一个请求回来再发下一个, 不能让松开的消息抢到按下前面.
+const pending = [];
+let busy = false;
+async function push(...event) {
+    const prev = pending.at(-1);
+    if (event[0] === "mouse" && prev?.[0] === "mouse" && event[3] === prev[3]) {
+        for (const i of [1, 2]) prev[i] = Math.max(-2048, Math.min(2048, prev[i]+event[i]));
+    } else pending.push(event);
+    if (busy) return;
+    busy = true;
+    try {
+        while (pending.length) {
+            const response = await fetch("/input", {method:"POST", headers:{"Content-Type":"application/json"},
+                body:JSON.stringify(pending.splice(0,96)), keepalive:true});
+            if (!response.ok) throw Error(response.status);
+        }
+    } catch {
+        tip.textContent = "未能发送输入, 请检查SSH 和客户机";
+    } finally {busy = false}
+}
+for (const event of ["keydown", "keyup"]) screenImage.addEventListener(event, e => {
+    const key = nameOf(e.code);
+    if (key) {
+        e.preventDefault();
+        push(event === "keydown" ? "down" : "up", key);
+    }
+});
+screenImage.onblur = () => push("reset");
+screenImage.oncontextmenu = event => event.preventDefault();
+screenImage.onclick = () => {
+    screenImage.focus();
+    if (!document.pointerLockElement) screenImage.requestPointerLock();
+};
+document.onpointerlockchange = () => {
+    tip.textContent = document.pointerLockElement ? "已接管键鼠, 按 Esc 释放" : "点击画面接管键鼠, Esc 释放鼠标";
+    if (!document.pointerLockElement) push("reset");
+};
+for (const event of ["mousemove", "mousedown", "mouseup"]) document.addEventListener(event, e => {
+    if (document.pointerLockElement === screenImage) {
+        e.preventDefault();
+        push("mouse", Math.trunc(e.movementX), Math.trunc(e.movementY), e.buttons & 7);
+    }
+});
+for (const button of document.querySelectorAll("[data-keys]")) button.onclick = async () => {
+    screenImage.focus();
+    const chord = button.dataset.keys.split(" ");
+    for (const key of chord) push("down", key);
+    await new Promise(done => setTimeout(done,100));
+    for (const key of chord.reverse()) push("up", key);
+};
+document.querySelector("#fullscreen").onclick = () => {
+    screenImage.focus();
+    screenImage.requestFullscreen();
+};
+document.querySelector("#paste").onclick = () => {
+    const t = prompt("输入美式键盘能打出的文本");
+    if (t) push("type", t);
+    screenImage.focus();
+};
+const set = (id, text) => {document.getElementById(id).textContent = text};
+const hex = (x,n=8) => x.toString(16).toUpperCase().padStart(n,"0");
+function ratio(id, hits, misses) {
+    const percent = 100 * hits / (hits + misses || 1);
+    set(id+"r", percent.toFixed(1)+"%");
+    document.getElementById(id+"c").style.width = percent+"%";
+}
+async function statusPoll() {
+    try {
+        const s = await (await fetch("/status")).json();
+        info.textContent = s.run ? "运行中" : "已停止";
+        led.classList.toggle("on", Boolean(s.run));
+        const t = Math.floor(s.seconds);
+        set("clock", [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>String(n).padStart(2,"0")).join(":"));
+        set("freq",(s.hz/1e6).toFixed(2)+" MHz");
+        set("mode", s.mode&32 ? "虚拟 8086" : s.mode&1 ? "实模式" : s.mode&4 ? "保护模式 + 分页" : "保护模式");
+        set("ip",hex(s.cs,4)+":"+hex(s.ip));
+        set("ax",hex(s.eax)); set("sp",hex(s.esp));
+        set("cache",s.cache ? "BRAM" : "关闭");
+        ratio("i",s.ihit,s.fetch); ratio("d",s.dhit,s.reads);
+        set("ram",s.ram+" MiB");
+        set("rb",(s.ide_read/2048).toFixed(2)+" MiB");
+        set("wb",(s.ide_write/2048).toFixed(2)+" MiB");
+        set("irq",s.irq.toLocaleString());
+        set("input",s.mouse?"键盘 + 鼠标":"键盘");
+        set("link",s.exchanges.toLocaleString());
+    } catch {
+        led.classList.remove("on");
+        info.textContent = "板卡未连接";
+    }
+    setTimeout(statusPoll,600);
+}
+let tag, url;
+async function refresh() {
+    try {
+        const r = await fetch("/frame", {cache:"no-store", headers:tag?{"If-None-Match":tag}:{}});
+        if (r.status===200) {
+            tag = r.headers.get("ETag");
+            const old = url;
+            url = URL.createObjectURL(await r.blob());
+            screenImage.src=url;
+            await screenImage.decode();
+            if (old) URL.revokeObjectURL(old);
+            set("size","VGA · "+screenImage.naturalWidth+" × "+screenImage.naturalHeight);
+        }
+    } catch {tag=null}
+    setTimeout(refresh,document.hidden ? 600 : 64);
+}
+refresh();
+statusPoll();
+</script>
+</html>

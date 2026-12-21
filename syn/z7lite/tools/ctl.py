@@ -22,10 +22,16 @@ from pathlib import Path
 root=Path(sys.argv[1])
 sock=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
 sock.settimeout(1)
+stamp=None
 for line in sys.stdin.buffer:
     action=line.rstrip()
     try:
-        if action in (b'status',b'vga',b'text'):
+        if action==b'changed':
+            vga=root/'vga'
+            latest=vga.stat().st_mtime_ns
+            data=zlib.compress(vga.read_bytes(),1) if stamp!=latest else b''
+            stamp=latest
+        elif action in (b'status',b'vga',b'text'):
             data=(root/action.decode()).read_bytes()
             if action==b'vga': data=zlib.compress(data,1)
         else:
