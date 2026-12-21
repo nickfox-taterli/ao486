@@ -8,7 +8,7 @@ Z7-Lite Rev 1.1 的 XC7Z010CLG400-2 上保留完整的 ao486 指令流水线. FP
 
 ## 先跑起来
 
-以下路径从项目根目录算起. 发布包附带两版位流, ARM 程序, DOS 软盘和 32/128 MiB 两档 Linux 启动包. 使用这些文件无需 Vivado. 源码仓库请先按后文构建.
+以下路径从项目根目录算起. 发布包附带 HP0 和 GP0 两版位流, ARM 程序, DOS 软盘和 32/128 MiB 两档 Linux 启动包. 使用这些文件无需 Vivado. 源码仓库请先按后文构建.
 
 ```sh
 cd syn/z7lite
@@ -114,14 +114,22 @@ PIT 默认用 ARM 单调时间推算 1193182 Hz 滴答. 要复现早期的固定
 ```sh
 python3 tools/prepare_win95.py original.img diagnostic.img
 rsync -azS diagnostic.img "$Z7_BOARD:/opt/ao486/"
-python3 tools/run.py disk --hdd diagnostic.img --ram 32 --writeback
+python3 tools/run.py disk --hdd diagnostic.img --ram 128 --writeback
+python3 tools/check_win95.py --live build/result
 ```
+
+联网双机包提供了 `--live`. 它等启动组里的 Z7TEST 从 E9h 输出结果, 从 ARM 日志提取 `Z7HOST.TXT`, 同时取回 VGA 和 PS 状态. 工具核对开机设置, Windows 可用内存, 1024 次端口交换和 IDE 写入. 单次测试里 Windows 和 ARM 两个时钟最多容许相差 150 ms 或 ARM 时间的 10%, 取较大的数. 原 Z7 独立包没有这一行命令, 仍能从关机后的硬盘直接复验. 创建自检盘时给每次运行使用新的结果目录, 否则旧的现场记录可能与新盘冲突.
+
+在画面上点 OK 后正常关机. 看到提示可以关电源再执行以下命令.
 
 ```sh
 python3 tools/run.py stop
 rsync -azS "$Z7_BOARD:/opt/ao486/diagnostic.img" readback.img
 python3 tools/check_win95.py readback.img --export build/result
+python3 tools/check_win95.py build/result
 ```
+
+导出时会把盘上的 `Z7LOG.TXT` 与现场报告逐字节比较, 再检查 `Z7DATA.BIN` 的全部 16,384 个双字. 已有双机包时可以用 `python3 tools/check_win95.py ../../tests/z7hp25/diag95` 离线复查 128 MiB 的记录.
 
 ### 让 Win95 提供网页
 
@@ -166,7 +174,7 @@ python3 tools/check_net.py --replay ../../tests/fast/net/stress --system Linux
 
 ## 实板记录
 
-主版本为 `5a374104`. 2026-12-22 在上述 Z7-Lite 上测得, 单次时间是该次运行的观测值. `tests/fast` 放本版记录, `tests/hp` 和 `tests/pc2` 放较早的直访版和 GP0 版对照. 较早记录中 PIT 可能使用固定步长, 比较性能以 ARM 实时时间为准.
+下面这张表对应独立发布包的 `5a374104`. 2026-12-22 在上述 Z7-Lite 上测得, 单次时间是该次运行的观测值. `tests/fast` 放本版记录, `tests/hp` 和 `tests/pc2` 放较早的直访版和 GP0 版对照. 较早记录中 PIT 可能使用固定步长, 比较性能以 ARM 实时时间为准.
 
 | 项目 | 实测 |
 | --- | --- |
