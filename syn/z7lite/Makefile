@@ -85,3 +85,9 @@ build/z7test.exe: ../prx100/win95/prxtest.c
 		-nostdlib -mwindows -Wl,-e,_start,--major-subsystem-version,4,--minor-subsystem-version,0 \
 		-Wl,--major-os-version,4,--minor-os-version,0,--disable-dynamicbase,--disable-nxcompat \
 		-Wl,--no-insert-timestamp -s -o $@ $< -lkernel32 -luser32
+
+.PHONY: sim-gp
+sim-gp:
+	mkdir -p build
+	iverilog -g2012 -s gp_tb -o build/gp.vvp rtl/gp_slave.v sim/gp_tb.sv
+	vvp build/gp.vvp
