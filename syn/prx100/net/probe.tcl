@@ -21,6 +21,9 @@ route_design
 write_checkpoint -force routed.dcp
 report_timing_summary -report_unconstrained -file timing.rpt
 report_utilization -file area.rpt
+report_route_status -file route.rpt
+report_cdc -details -file cdc.rpt
+check_timing -verbose -file check-timing.rpt
 report_drc -file drc.rpt
 foreach mode {max min} {
     set p [get_timing_paths -delay_type $mode -max_paths 1]
