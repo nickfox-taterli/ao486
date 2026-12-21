@@ -7,6 +7,7 @@ set_property generate_synth_checkpoint false [get_files z7_ps.xci]
 generate_target all $ps
 read_verilog [list rtl/gp_slave.v rtl/z7_top.v]
 read_xdc board.xdc
+read_xdc mii.xdc
 if {$kind eq "probe"} {
     synth_design -top z7_top -verilog_define Z7_PROBE
 } else {
