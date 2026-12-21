@@ -110,3 +110,9 @@ FLOPPY ?= ../../sd/fd_1_44m/fdboot.img
 sim-boot: sim
 	python3 tools/firmware.py > build/init.cfg
 	build/sim/pc_sim build/init.cfg $(FLOPPY) $(CYCLES)
+
+.PHONY: test-capture
+test-capture:
+	mkdir -p build
+	iverilog -g2012 -s capture_tb -o build/capture_tb rtl/pixel_queue.v rtl/vga_capture.v sim/capture_tb.v
+	vvp build/capture_tb
