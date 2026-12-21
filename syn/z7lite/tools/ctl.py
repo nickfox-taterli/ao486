@@ -118,7 +118,17 @@ class Console:
         self.ask(command.hex().encode())
 
     def key(self, *names):
-        self.send(b'K'+chord(names))
+        if len(names)<2:
+            self.send(b'K'+chord(names))
+            return
+        # 组合键先按住修饰键, 再发下一个. 太快一起松开时 Win95 会漏掉 Ctrl.
+        events = [(event(k), event(k, True)) for k in names]
+        for down, _ in events:
+            self.send(b'K'+down)
+            time.sleep(.13)
+        for _, up in reversed(events):
+            self.send(b'K'+up)
+            time.sleep(.08)
 
     def write(self, text):
         data = b''.join(chord(keys) for keys in text_keys(text))
