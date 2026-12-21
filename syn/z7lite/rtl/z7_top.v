@@ -1,5 +1,7 @@
 // 板上已有 PS Linux. 这里保留网口, 用 GP0 传递 x86 请求和回复.
-module z7_top(
+module z7_top #(
+    parameter integer HP_DIV = 27
+) (
     inout [53:0] MIO, inout PS_SRSTB, PS_CLK, PS_PORB,
     inout DDR_CAS_n, DDR_CKE, DDR_Clk_n, DDR_Clk, DDR_CS_n, DDR_DRSTB, DDR_ODT,
     inout DDR_RAS_n, DDR_WEB, DDR_VRN, DDR_VRP,
@@ -11,7 +13,7 @@ module z7_top(
     wire fclk, resetn, clk, locked, raw, fb;
     // FCLK0 是 100 MHz. CPU, GP0 和 HP0 共用同一条分频后的时钟.
 `ifdef AO486_HP
-    localparam DIVIDER = 27;
+    localparam DIVIDER = HP_DIV;
 `else
     localparam DIVIDER = 30;
 `endif
