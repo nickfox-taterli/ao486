@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang=zh-CN>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width, initial-scale=1">
+<title>ao486 / 双机联调</title>
+<style>
+:root{--bg:#f3f3ed;--ink:#162f28;--muted:#576861;--edge:#c5cec6;--green:#0d6248;--mono:Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,"Noto Sans CJK SC","Microsoft YaHei","Droid Sans Fallback",sans-serif}
+main{max-width:958px;margin:auto;padding:clamp(14px,4vh,52px) 24px 24px}
+header,footer,.row,section{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{padding:0 0 16px;border-bottom:2px solid}
+strong{font:700 25px var(--mono);letter-spacing:-1px}
+small,footer{color:var(--muted);font-size:13px}
+small{margin-left:12px;letter-spacing:0;font-weight:500}
+#link{font-size:13px;border-radius:22px;padding:5px 13px;background:#e6e8dd}
+.ok{color:var(--green)}
+#link.ok{background:#d9ecdf}
+.bad{color:#a53218}
+h1{margin:28px 0 4px;font-weight:650;font-size:clamp(24px,4vw,36px);letter-spacing:-1px}
+p{margin:3px 0 0;color:var(--muted)}
+.map{background:#12362d;color:#f4f8ef;padding:23px 28px;border-radius:13px;margin:24px 0 12px;display:grid;grid-template-columns:1fr 1.08fr 1fr;align-items:center;gap:18px}
+.map b{font:700 29px var(--mono);letter-spacing:-1px}
+.map span{color:#b6dbca;display:block;font:14px/1.6 var(--mono)}
+.map article:last-child{text-align:right}
+.map h3{margin:8px 0 0;font:500 16px/1.65 var(--mono)}
+.bridge{text-align:center;color:#e3f3c4;font:13px/1.7 var(--mono)}
+svg{display:block;width:100%;margin:5px auto}
+.flow{stroke-dasharray:8 12;opacity:0}
+.wait .flow{opacity:1;animation:run .55s linear infinite}
+@keyframes run{to{stroke-dashoffset:-20}}
+@media(prefers-reduced-motion:reduce){.wait .flow{animation:none}}
+dt{font-size:13px;color:var(--muted)}
+dd{font:600 clamp(18px,3vw,24px)/1.4 var(--mono);margin:4px 0 0;letter-spacing:-.5px}
+dl{display:grid;grid-template-columns:repeat(4,1fr);margin:0;padding:18px 0;border:1px solid var(--edge);border-radius:13px;background:#fafbf6}
+dl div{border-left:1px solid var(--edge);padding:0 24px}
+dl div:first-child{border:0}
+section{border-bottom:1px solid var(--edge);padding:19px 0}
+h2{font-size:18px;font-weight:650;margin:0}
+button{flex:none;background:var(--green);color:white;border:0;border-radius:8px;min-width:156px;padding:12px;font-weight:600;line-height:1.45;font-family:inherit;font-size:15px;cursor:pointer}
+button:hover{background:#0a4835}
+button:focus-visible{outline:3px solid #e3a627;outline-offset:3px}
+button:disabled{opacity:.55;cursor:progress}
+footer{padding-top:16px;flex-wrap:wrap}
+a{color:var(--green);text-underline-offset:3px}
+@media(max-width:710px){
+ main{padding:18px 16px}.map{grid-template-columns:1fr 1fr;gap:12px 5px;padding:20px 16px}
+ .map span{font-size:12px}.map b{font-size:23px}.map h3{font-size:14px}
+ .bridge{grid-row:2;grid-column:1/-1;display:flex;align-items:center;gap:9px}.bridge svg{width:auto;min-width:5px;flex:1}
+ .map article:not(.bridge){min-width:0}.bridge span{white-space:nowrap}
+ dl{grid-template-columns:1fr 1fr;gap:13px 0}dl div:nth-child(3){border:0}dl div{padding:0 16px}
+ section{display:grid;gap:10px}button{width:100%}footer{gap:6px}p{font-size:14px}
+}
+</style>
+<main>
+<header><div><strong>ao486</strong><small>双机联调</small></div><span id=link role=status>正在连接</span></header>
+<h1>两台 486, 一次往返</h1>
+<p>PRX100 接收浏览器的输入, 通过网线向 Z7-Lite 请求计算, 再独立核对返回值.</p>
+<div class=map id=map>
+<article><span>01 / ARTIX-7</span><b>PRX100</b><h3 id=local>Linux</h3><span id=localcpu>i486</span></article>
+<div class=bridge>Ethernet
+<svg viewBox="0 0 240 21" fill=none aria-hidden=true>
+<path stroke="#789c8c" d="M8 7H232M8 14H232"/>
+<path class=flow stroke-width=2 stroke="#e1fcb2" d="M8 7H232M232 14H8"/>
+<g fill="#d8f4a5"><rect y="3" width="12" height="15" rx="3"/><rect x="228" y="3" width="12" height="15" rx="3"/></g>
+<path stroke="#12362d" stroke-width=2 d="M3 11H9M231 11H237"/>
+</svg>
+<span>NE2000 ↔ PS ↔ PL</span></div>
+<article><span>02 / ZYNQ-7010</span><b>Z7-Lite</b><h3 id=remote>…</h3><span id=remotecpu>i486</span></article>
+</div>
+<dl>
+<div><dt>输入</dt><dd id=seed>—</dd></div>
+<div><dt>计算结果</dt><dd id=answer>—</dd></div>
+<div><dt>端口交换</dt><dd id=count>—</dd></div>
+<div><dt>往返耗时</dt><dd id=elapsed>—</dd></div>
+</dl>
+<section><div><h2>端口运算</h2><p id=result aria-live=polite>每轮由 Z7-Lite 的 486 和 ARM 完成 1,024 次端口交换.</p></div>
+<button id=probe>再算一轮</button></section>
+<section><div><h2>数据传输</h2><p id=file aria-live=polite>Z7-Lite 生成数据, PRX100 逐字检查并变换, 浏览器再次核对.</p></div>
+<button id=block>校验 64 KiB</button></section>
+<footer><span>页面由 PRX100 上的 Linux 客机提供</span><a href="http://127.0.0.1:7010/" target=_blank rel=noopener>打开 Z7-Lite 控制台 ↗</a></footer>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const hex = x => (x>>>0).toString(16).padStart(8,'0');
+function compare(x) {
+    for (let i=0;i<1024;++i) {
+        x ^= i*1777;
+        x = ((x<<7 | x>>>25)+0x01048610)>>>0;
+    }
+    return x;
+}
+function show(id,text,kind='') {
+    el(id).textContent=text;
+    el(id).className=kind;
+}
+async function test(binary) {
+    const dest=binary?'file':'result';
+    el('probe').disabled=el('block').disabled=true;
+    el('map').classList.add('wait');
+    show('link','正在核对');
+    show(dest,binary?'正在逐字核对两台机器的数据…':'等待两台 486 返回结果…');
+    const seed=crypto.getRandomValues(new Uint32Array(1))[0];
+    const start=performance.now();
+    const ctrl=new AbortController();
+    const timer=setTimeout(()=>ctrl.abort(),45000);
+    try {
+        const r=await fetch('/'+(binary?'block':'probe')+'/'+hex(seed),{cache:'no-store',signal:ctrl.signal});
+        if (!r.ok) throw Error('HTTP '+r.status);
+        if (binary) {
+            const d=new DataView(await r.arrayBuffer());
+            if (d.byteLength!==65536) throw Error('数据长度不符');
+            for (let i=0;i<16384;i++) {
+                const x=Math.imul(i,0x9e3779b9)^(i>>>1)^seed;
+                const v=(x<<11 | x>>>21)^(Math.imul(i,0x04860100)+0x7010);
+                if (d.getInt32(4*i,true)!==v) throw Error('第 '+i+' 个字不符');
+            }
+            show('file','16,384 个字全部通过 · 输入 '+hex(seed)+' · '+Math.round(performance.now()-start)+' ms','ok');
+        } else {
+            const row=await r.json(),peer=row.peer;
+            for (const v of [row,peer])
+                if (v.vendor!=='GeniuneAO486'||v.machine!=='i486'||v.seed!==hex(seed)||
+                    v.answer!==hex(compare(seed))) throw Error('校验值不符');
+            if (peer.count!==1024 || peer.ok!==true || row.system!=='Linux' ||
+                !['Linux','Windows 95'].includes(peer.system)) throw Error('对端状态异常');
+            for (const [id,v] of [['local',row],['remote',peer]]) {
+                show(id,v.system+' '+v.kernel);
+                show(id+'cpu',v.machine+' · '+(v.ram_kib/1024).toFixed(1)+' MiB');
+            }
+            show('seed',row.seed);
+            show('answer',peer.answer);
+            show('count','1,024');
+            show('elapsed',Math.round(performance.now()-start)+' ms');
+            show('result','两台 486 和浏览器的结果一致 · PRX100 #'+row.request+' · Z7-Lite #'+peer.request,'ok');
+        }
+        show('link','核对通过','ok');
+    } catch(e) {
+        show(dest,'本轮未通过, '+e.message,'bad');
+        show('link','连接或数据异常','bad');
+    } finally {
+        clearTimeout(timer);
+        el('map').classList.remove('wait');
+        el('probe').disabled=el('block').disabled=false;
+    }
+}
+el('probe').onclick=()=>test(false);
+el('block').onclick=()=>test(true);
+test(false);
+</script>
+</html>

@@ -56,3 +56,29 @@ test-pair:
 	mkdir -p build
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Inet -I../z7lite/guest sim/pair_test.c -o build/pair_test
 	build/pair_test
+
+# 和 Z7 的联网版共用同一个 i486 内核, 根文件系统里换成板间校验程序.
+.PHONY: wire-linux run-pair
+wire-linux: linux-loader build/wire/bzImage build/wire/initramfs.cpio.gz
+
+build/wire/bzImage: ../z7lite/guest/kernel.sh linux/config.sh
+	$(MAKE) -C ../z7lite build/net/bzImage
+	mkdir -p build/wire
+	cp ../z7lite/build/net/bzImage $@
+
+build/wire/pair: net/pair.c net/pair.h net/pair.html ../z7lite/guest/request.h build/wire/bzImage
+	test -x build/linux/output/bin/musl-gcc || $(MAKE) linux
+	cd net && ld -m elf_i386 -r -b binary pair.html -o ../build/wire/pair-html.o
+	build/linux/output/bin/musl-gcc -march=i486 -Os -I../z7lite/guest -Wall -Wextra -Werror \
+		-fno-stack-protector -fcf-protection=none -static -no-pie -Wl,-z,noexecstack -s -o $@ $< build/wire/pair-html.o
+
+build/wire/initramfs.cpio.gz: build/wire/pair linux/init linux/files
+	sed '/^export PS1/i /bin/pair \&' linux/init > build/wire/init
+	sed 's@/init init @/init $(CURDIR)/build/wire/init @' linux/files > build/wire/files
+	echo 'file /bin/pair $(CURDIR)/build/wire/pair 755 0 0' >>build/wire/files
+	cd build/linux && linux-5.15.180/usr/gen_init_cpio ../wire/files > ../wire/initramfs.cpio
+	gzip -9nc build/wire/initramfs.cpio > $@
+
+run-pair: wire-linux
+	python3 tools/pcctl.py $(JTAG) boot --ram $(RAM) --kernel build/wire/bzImage \
+		--initrd build/wire/initramfs.cpio.gz --ethernet --verify
