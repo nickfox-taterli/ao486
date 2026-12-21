@@ -1,4 +1,4 @@
-opt_design
+opt_design -directive ExploreArea
 place_design
 phys_opt_design
 route_design
