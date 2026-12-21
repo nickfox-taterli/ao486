@@ -9,6 +9,7 @@ root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / 'prx100/tools'))
 import bzboot
 import firmware
+sys.path.pop(0)
 
 def scratch(path):
     with path.open('wb') as f:

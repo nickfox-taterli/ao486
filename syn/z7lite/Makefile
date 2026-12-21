@@ -101,7 +101,7 @@ sim-cache:
 	iverilog -g2012 -s cache_tb -o build/cache.vvp rtl/hot_cache.v sim/cache_tb.sv
 	vvp build/cache.vvp
 
-.PHONY: sim-memory test
+.PHONY: sim-memory test test-host
 sim-memory: build/memory
 	build/memory
 
@@ -109,7 +109,10 @@ build/memory: sim/memory.cpp ps/memory.h
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) $< -o $@
 
-test: lint sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
+test-host:
+	PYTHONPATH=tools python3 -B sim/test_host.py
+
+test: lint test-host sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
 
 .PHONY: runtime
 runtime: build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img build/ddr-arm build/ddr.rom

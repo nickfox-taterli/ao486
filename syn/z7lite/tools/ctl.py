@@ -12,8 +12,10 @@ from threading import Lock
 import time
 import zlib
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'prx100/tools'))
-from inputs import CODES, text_keys
+# 两块板都有 check_win95.py. 只借用键盘表, 别让别的工具也从 PRX100 那里加载.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from prx100.tools.inputs import CODES, text_keys
+sys.path.pop(0)
 
 # 这个小助手在 PS 上用系统 Python 执行. 文件名固定, 不需要额外的服务进程.
 PIPE = """
