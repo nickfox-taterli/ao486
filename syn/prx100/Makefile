@@ -1,5 +1,10 @@
 .DEFAULT_GOAL := bit
+.DELETE_ON_ERROR:
 VIVADO ?= /opt/xilinx/Vivado/2024.2/bin/vivado
+PC_DIV ?= 22
+export PC_DIV
+PC_HZ = $(shell echo $$((1000000000 / $(PC_DIV))))
+SERIAL ?=
 BATCH = cd build && TMPDIR=$$PWD $(VIVADO) -mode batch -nojournal -notrace
 MIG = build/ip/ddr3_intf/ddr3_intf.dcp
 
@@ -25,7 +30,7 @@ build/prx100.bit: build.tcl board.xdc build/boot00.hex $(wildcard rtl/*.v pc/*.v
 	$(BATCH) -log build.log -source ../build.tcl
 
 program: build/prx100.bit
-	openFPGALoader -c digilent --freq 15000000 $<
+	openFPGALoader -c digilent $(if $(SERIAL),--ftdi-serial $(SERIAL)) --freq 15000000 $<
 
 .PHONY: test-ddr
 test-ddr:
@@ -95,27 +100,28 @@ PC_DEFS = -DAO486_TRACE -DAO486_FULL_IO -DAO486_WRITE_THROUGH -DAO486_PS2_BYTES 
 .PHONY: lint
 lint:
 	iverilog -g2005 -tnull -s pc $(PC_DEFS) $(PC_RTL)
+	iverilog -g2005 -i -tnull -s prx100 $(PC_DEFS) $(PC_RTL) rtl/*.v
 	verilator --lint-only --language 1364-2005 --top-module pc $(PC_DEFS) $(PC_RTL)
 
 .PHONY: sim
 sim: build/sim/pc_sim
 
-build/sim/pc_sim: $(PC_RTL) $(CORE_FILES) sim/pc_sim.cpp
+build/sim/pc_sim: $(PC_RTL) $(CORE_FILES) build/clock sim/pc_sim.cpp
 	mkdir -p build/sim
 	verilator --cc --exe --build --language 1364-2005 --top-module pc -j 2 \
-		--Mdir build/sim -o pc_sim $(PC_DEFS) $(PC_RTL) $(abspath sim/pc_sim.cpp)
+		--Mdir build/sim -o pc_sim -GSYS_HZ=$(PC_HZ) $(PC_DEFS) $(PC_RTL) $(abspath sim/pc_sim.cpp)
 
 .PHONY: sim-boot
 CYCLES ?= 20000000
 FLOPPY ?= ../../sd/fd_1_44m/fdboot.img
 sim-boot: sim
-	python3 tools/firmware.py > build/init.cfg
+	python3 tools/firmware.py $(PC_HZ) > build/init.cfg
 	build/sim/pc_sim build/init.cfg $(FLOPPY) $(CYCLES)
 
 .PHONY: sim-cache
 sim-cache: sim build/cache.img
-	python3 tools/firmware.py > build/init.cfg
-	build/sim/pc_sim build/init.cfg build/cache.img 10000000
+	python3 tools/firmware.py $(PC_HZ) > build/init.cfg
+	build/sim/pc_sim build/init.cfg build/cache.img 16000000
 	test "$$(cat build/console.log)" = ABBB
 
 .PHONY: test-capture
@@ -147,14 +153,12 @@ build/%.img: boot/%.S
 
 .PHONY: check-board
 check-board: build/check.img build/cache.img
-	python3 tools/check_pc.py
+	python3 tools/check_pc.py $(if $(SERIAL),--serial $(SERIAL))
 
 .PHONY: linux
 linux: linux-loader
 	bash linux/build.sh
 
-PC_DIV ?= 32
-export PC_DIV
 .PHONY: FORCE test-autoboot
 build/clock: FORCE
 	mkdir -p build
@@ -180,3 +184,7 @@ test-hid:
 	mkdir -p build
 	iverilog -g2012 -s hid_tb -o build/hid_tb pc/hid_set2.v sim/hid_tb.v
 	vvp build/hid_tb
+
+.PHONY: test
+test: lint test-host test-fifo test-io test-memory test-ddr test-disk test-ch9350 test-hid \
+      test-keyboard test-pit test-hdmi test-capture test-vga test-autoboot test-scanout

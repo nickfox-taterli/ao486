@@ -110,5 +110,7 @@ def setup(hz, ram_mib=32, chs=EMPTY_CHS, floppy=True, remote=False, now=None):
 
 
 if __name__ == "__main__":
-    for address, data in setup(31250000, now=datetime(2026, 1, 1, 12)):
+    import sys
+    hz = int(sys.argv[1]) if len(sys.argv) > 1 else 1000000000 // 22
+    for address, data in setup(hz, now=datetime(2026, 1, 1, 12)):
         print(f"{address:x} {data:x}")

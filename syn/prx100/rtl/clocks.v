@@ -1,6 +1,6 @@
 // 板上晶振是 50 MHz. DDR 用 100 MHz 和 200 MHz, 另外给 PC 留一路.
 module clocks #(
-    parameter PC_DIV = 40
+    parameter PC_DIV = 22
 ) (
     input wire clk50,
     output wire sys100,

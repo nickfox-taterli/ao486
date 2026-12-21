@@ -84,7 +84,7 @@ generate
     end else begin : fractional_divider
         // 不能整除时把余量留给下一拍. 这样换主频不会让 DOS 的时钟越走越偏.
         localparam [26:0] STEP = 27'd2386364;
-        localparam [26:0] LIMIT = SYS_HZ - STEP;
+        localparam [26:0] LIMIT = SYS_HZ[26:0] - STEP;
         reg [26:0] phase;
         assign half_tick = phase >= LIMIT;
         always @(posedge clk or negedge rst_n) begin

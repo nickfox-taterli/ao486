@@ -131,6 +131,6 @@ def generate(folder, divisor):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--divisor", type=int, default=32)
+    parser.add_argument("--divisor", type=int, default=22)
     args = parser.parse_args()
     generate(args.folder, args.divisor)

@@ -1,5 +1,5 @@
 module prx100 #(
-    parameter integer PC_DIV = 32
+    parameter integer PC_DIV = 22
 ) (
     input wire clk50,
     output wire [7:0] led,

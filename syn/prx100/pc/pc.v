@@ -1,6 +1,6 @@
 // 所有 PC 外设都用同一个时钟. 上位机先释放外设, 初始化 CMOS 和磁盘, 最后再放开 CPU.
 module pc #(
-    parameter integer SYS_HZ = 31250000,
+    parameter integer SYS_HZ = 1000000000 / 22,
     parameter FONT_FILE = "../../rtl/soc/vga/vga_font.bin"
 ) (
     input wire clk, usb_tx,
