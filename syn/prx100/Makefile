@@ -236,5 +236,6 @@ test: lint test-host test-host-port test-fifo test-io test-memory test-ddr test-
 .PHONY: audit
 audit: bit
 	$(BATCH) -log audit.log -source ../audit.tcl
+	python3 tools/check_reports.py build --divider $(PC_DIV)
 
 include net.mk

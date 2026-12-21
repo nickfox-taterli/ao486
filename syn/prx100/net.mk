@@ -43,6 +43,7 @@ wire-probe: build/wire-probe/probe.bit
 build/wire-probe/probe.bit: $(wildcard net/*.v net/*.tcl net/*.xdc) rtl/clocks.v rtl/host_port.v
 	mkdir -p build/wire-probe
 	cd build/wire-probe && TMPDIR=$$PWD $(VIVADO) -mode batch -nojournal -notrace -log probe.log -source ../../net/probe.tcl
+	python3 tools/check_reports.py build/wire-probe --divider 22
 
 .PHONY: lint-wire
 test-wire: lint-wire
@@ -97,6 +98,7 @@ run-pair: wire-linux
 .PHONY: audit-wire
 audit-wire: build/wire/prx100.bit
 	cd build/wire && TMPDIR=$$PWD $(VIVADO) -mode batch -nojournal -notrace -log audit.log -source ../../audit.tcl
+	python3 tools/check_reports.py build/wire --divider $(PC_DIV)
 
 MINGW_LD ?= i686-w64-mingw32-ld
 .PHONY: wire-win95
