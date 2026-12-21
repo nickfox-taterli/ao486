@@ -70,7 +70,7 @@ def batches(stream, prx=None, ps=None):
         offset=(tcp[12]>>4)*4
         if not 20<=offset<=len(tcp):
             raise ValueError("TCP 头长度不对")
-        src,dst,seq=struct.unpack_from("!HHI",tcp)
+        src,dst,seq,ack=struct.unpack_from("!HHII",tcp)
         service=dst if dst in (80,8086) else src
         client=src if dst==service else dst
         request=dst==service
@@ -85,7 +85,10 @@ def batches(stream, prx=None, ps=None):
         if ps is None: ps=b
         if (a,b)!=(prx,ps) or a==b:
             raise ValueError(f"板间 MAC 不符, 实收 {a} 和 {b}, 预期 {prx} 和 {ps}")
-        yield (service,client), request, seq, tcp[13]&2, tcp[offset:]
+        syn=bool(tcp[13]&2)
+        if syn and bool(tcp[13]&16)==request:
+            raise ValueError("SYN 或 SYN-ACK 的方向不对")
+        yield (service,client), request, seq, syn, ack, tcp[offset:]
 
 
 class Direction:
@@ -97,7 +100,7 @@ class Direction:
         if syn:
             seq=(seq+1)&0xffffffff
             if self.start is not None and seq!=self.start:
-                raise ValueError("本次记录中重复使用了同一对端口")
+                raise ValueError("同一条连接的初始序号变了")
             self.start=seq
         if body:
             if self.start is None:
@@ -117,24 +120,41 @@ class Direction:
         return bytes(out)
 
 
+def connections(packets):
+    sessions={}
+    active={}
+    for key,request,seq,syn,ack,body in packets:
+        # 上一轮探测的 FIN 可能迟到. 没有数据的普通 ACK 也不参与重组.
+        if not syn and not body:
+            continue
+        if syn and request:
+            # 压测超过一分钟就可能重用端口. 客户端初始序号相同才当作 SYN 重传.
+            current=(*key,seq)
+            if current not in sessions:
+                sessions[current]=(Direction(), Direction())
+            elif active.get(key)!=current:
+                raise ValueError("收到旧连接的 SYN")
+            active[key]=current
+        if key not in active:
+            raise ValueError("缺少客户端握手")
+        response,query=sessions[active[key]]
+        if syn and not request and ack!=query.start:
+            raise ValueError("SYN-ACK 没有确认本次连接")
+        (query if request else response).add(seq,syn,body)
+    return sessions
+
+
 def evidence(root, recheck=True):
     obj=json.loads((root/"pair.json").read_bytes())
     block=(root/"block.bin").read_bytes()
     if recheck:
         verify(obj,block)
-    sessions={}
     before=obj["before"]
     with (root/"pair.pcap").open("rb") as f:
-        for key,request,seq,syn,body in batches(f, before["prx"]["mac"], before.get("eth0")):
-            # 上一轮建立就绪探测的 FIN 可能迟到, 它没有数据.
-            if not syn and not body:
-                continue
-            if key not in sessions:
-                sessions[key]=[Direction(),Direction()]
-            sessions[key][int(request)].add(seq,syn,body)
+        sessions=connections(batches(f, before["prx"]["mac"], before.get("eth0")))
     routes={80:[],8086:[]}
     homepage=False
-    for (port,_),(response,request) in sessions.items():
+    for (port,_,_),(response,request) in sessions.items():
         first=request.read().split(b"\r\n",1)[0].split(b" ")
         if len(first)!=3 or first[0]!=b"GET" or first[2] not in (b"HTTP/1.0",b"HTTP/1.1"):
             raise ValueError("没有收到完整的 GET 请求")

@@ -6,7 +6,7 @@ import struct
 import unittest
 
 import check_pair
-from pair_trace import Direction, batches
+from pair_trace import Direction, batches, connections
 
 
 class PairTest(unittest.TestCase):
@@ -80,7 +80,7 @@ class PairTest(unittest.TestCase):
         frame = link + ip + tcp + b"GET"
         tag = struct.pack("<IIII",0,0,len(frame),len(frame))
         data = head + tag + frame
-        self.assertEqual(list(batches(BytesIO(data),prx,ps)),[((80,57901),True,12345,2,b"GET")])
+        self.assertEqual(list(batches(BytesIO(data),prx,ps)),[((80,57901),True,12345,True,0,b"GET")])
         for off in (0,6,13,14,17,20,23,26,33,37,46):
             broken = bytearray(data)
             broken[len(head)+len(tag)+off] ^= 0x20 if off==20 else 0x40
@@ -89,6 +89,20 @@ class PairTest(unittest.TestCase):
         for broken in (head+tag[:15],data[:-1]):
             with self.assertRaises(ValueError):
                 list(batches(BytesIO(broken)))
+
+    def test_reuse(self):
+        pair=(8086,34908)
+        syn=(pair,True,0xffffffff,True,0,b"")
+        reply=(pair,False,12,True,0,b"")
+        data=(pair,False,13,False,0,b"first")
+        new=(pair,True,127,True,0,b"")
+        again=(pair,False,216,True,128,b"")
+        end=(pair,False,217,False,128,b"second")
+        sessions=connections([syn,syn,reply,data,data,new,again,end])
+        self.assertEqual([r.read() for r,_ in sessions.values()],[b"first",b"second"])
+        for bad in ([reply],[new,reply],[syn,reply,new,syn],[syn,reply,new,again,reply]):
+            with self.assertRaises(ValueError):
+                connections(bad)
 
 
 if __name__=="__main__":
