@@ -40,7 +40,15 @@ def check(image, lba=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("image", type=Path)
+    parser.add_argument("image", type=Path, help="原始硬盘镜像或已提取 PRXLOG.TXT 和 PRXDATA.BIN 的目录")
     parser.add_argument("--lba", type=int)
     args = parser.parse_args()
-    check(args.image, args.lba)
+    if args.image.is_dir():
+        if args.lba is not None:
+            parser.error("目录不需要 --lba")
+        report = (args.image / "PRXLOG.TXT").read_bytes()
+        print(report.decode("ascii", errors="replace").strip())
+        verify(report, (args.image / "PRXDATA.BIN").read_bytes())
+        print("已提取的报告和 65536 字节测试数据全部通过")
+    else:
+        check(args.image, args.lba)
