@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""给两块板装入 486, 实测端口交换和文件块, 然后保留网页供浏览器操作."""
+import argparse
+from contextlib import closing, contextmanager
+import http.client
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+import bzboot
+import check_pair
+import pcctl
+import wire
+from board import Board
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT/"build"
+sys.path.insert(0, str(ROOT.parent))
+from z7lite.tools.ctl import Console
+from z7lite.tools.run import Board as Zynq
+sys.path.pop(0)
+
+
+def prx(args):
+    net = BUILD/"wire"
+    if not args.skip_program:
+        subprocess.run(["openFPGALoader", "-c", "digilent", "--ftdi-serial", args.serial,
+                        "--freq", "15000000", net/"prx100.bit"], check=True)
+    payload = tuple(bzboot.parts(net/"bzImage", net/"initramfs.cpio.gz",
+                                 bzboot.CMDLINE+" ether=10,0x300,eth0", args.ram))
+    with Board(args.serial, 0) as conn:
+        pcctl.boot(conn, ram=args.ram, floppy=bzboot.LOADER, payloads=payload,
+                   ethernet=True, verify=True)
+        start = time.monotonic()
+        log = bytearray()
+        with (args.out/"prx.com1").open("wb") as fp:
+            while time.monotonic()-start < 150:
+                text, overflow = pcctl.read_console(conn)
+                log.extend(text)
+                fp.write(text)
+                fp.flush()
+                if overflow or b"PRX HTTP error," in log or b"Kernel panic" in log:
+                    raise RuntimeError(f"启动时串口溢出或客机出错, 见 {fp.name}")
+                if b"PRX HTTP ready," in log:
+                    nic = wire.info(conn)
+                    if nic["link"] and nic["calibrated"]:
+                        print(f"PRX100 客机就绪, {time.monotonic()-start:.2f} 秒, "
+                              f"{nic['mac']} {nic['mbps']} Mb/s", flush=True)
+                        pcctl.status(conn)
+                        return
+                time.sleep(.2)
+        raise TimeoutError(f"没有收到 PRX100 服务就绪信息, 见 {fp.name}")
+
+
+def z7_ready(c):
+    for _ in range(1200):
+        s = c.status()
+        if not s["run"] or not s["nic"]:
+            raise RuntimeError("Z7 需要启用网卡的客机")
+        if s["http"]:
+            print(f"Z7-Lite 客机就绪, 已运行 {s['seconds']} 秒, 内存 {s['ram']} MiB", flush=True)
+            return
+        time.sleep(.5)
+    raise TimeoutError("Z7 客机 HTTP 服务未启动")
+
+
+@contextmanager
+def connect(args):
+    link = ROOT/"tools/pair_link.py"
+    with subprocess.Popen([sys.executable, "-u", link, "--board", args.board,
+                           "--port", str(args.port)], start_new_session=True) as proc:
+        try:
+            # 用网页本身探测, 这样连 SSH 隧道, 临时地址和客机网口一起检查了.
+            for _ in range(20):
+                if proc.poll() is not None:
+                    raise RuntimeError("中转连接提前退出")
+                try:
+                    page = check_pair.get(args.port,"/")
+                    if "双机联调".encode() in page:
+                        break
+                except (OSError, http.client.HTTPException):
+                    pass
+                time.sleep(.5)
+            else:
+                raise TimeoutError("无法通过 Z7-Lite 访问 PRX100 的主页面")
+            yield proc
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait()
+
+
+def free_port(port):
+    try:
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+            s.bind(("127.0.0.1",port))
+    except OSError:
+        return False
+    return True
+
+
+@contextmanager
+def viewer(args):
+    if not free_port(7010):
+        print("7010 已占用, 沿用当前的控制台",flush=True)
+        yield
+        return
+    script = ROOT.parent/"z7lite/tools/view.py"
+    cmd = [sys.executable, script, "--board", args.board]
+    if free_port(8086):
+        cmd.append("--http")
+    with subprocess.Popen(cmd, start_new_session=True) as proc:
+        try:
+            for _ in range(100):
+                if proc.poll() is not None:
+                    raise RuntimeError("Z7 控制台启动失败")
+                if not free_port(7010):
+                    break
+                time.sleep(.1)
+            else:
+                raise TimeoutError("Z7 控制台启动超时")
+            yield
+        finally:
+            if proc.poll() is None:
+                proc.send_signal(signal.SIGINT)
+                proc.wait()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--board", default=os.getenv("Z7_BOARD"), help="Z7-Lite 的 SSH 目标")
+    p.add_argument("--serial", required=True, help="PRX100 下载器的序列号")
+    p.add_argument("--port", type=int, default=8048, help="浏览器在本机访问的端口")
+    p.add_argument("--device", help="如果指定采集卡, 还会检查 HDMI 信号并存图")
+    p.add_argument("--ram", type=int, default=64, help="PRX100 客机内存 MiB")
+    p.add_argument("--count", type=int, default=5, help="端口测试轮数, 每轮 1024 次")
+    p.add_argument("--out", type=Path, default=BUILD/"pair-check")
+    p.add_argument("--trace", action="store_true", help="在 Z7 的 eth0 上记录演示流量并复核")
+    p.add_argument("--skip-program", action="store_true", help="PRX100 已有带网卡的整机位流")
+    p.add_argument("--gp", action="store_true", help="Z7 不用预留 DDR, 启动 GP0 版")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--keep-z7", action="store_true", help="沿用正在 Z7 上服务的客机")
+    mode.add_argument("--hdd", help="改从 Z7 上已配置好网页服务的系统盘启动")
+    p.add_argument("--check-only", action="store_true", help="验收结束后关闭临时转发")
+    a = p.parse_args()
+    if not a.board or not 1 <= a.port <= 65535 or not 3 <= a.count <= 2048 or not 16 <= a.ram <= 224:
+        p.error("请设置 Z7_BOARD 或 --board, 检查端口, 轮数和内存范围")
+    if a.gp and a.keep_z7:
+        p.error("--keep-z7 不能同时切换位流")
+    a.system = None if a.keep_z7 or a.hdd else "Linux"
+    if a.port in (7010,8086) or not free_port(a.port):
+        p.error("联调网页端口已占用, 或与 Z7 控制台冲突")
+    media = [bzboot.LOADER, BUILD/"wire/bzImage", BUILD/"wire/initramfs.cpio.gz"]
+    if not a.skip_program:
+        media.append(BUILD/"wire/prx100.bit")
+    if not a.keep_z7 and not a.hdd:
+        media.append(ROOT.parent/"z7lite/build"/("net-32.az7" if a.gp else "net-128.az7"))
+    for file in media:
+        if not file.is_file():
+            p.error(f"缺少 {file}, 请先构建或使用完整的双机包")
+    a.out.mkdir(parents=True,exist_ok=True)
+    if not a.keep_z7:
+        z = Zynq(a.board)
+        z.deploy(hp=not a.gp)
+        z.start("disk" if a.hdd else "net", ram=32 if a.gp or a.hdd else 128,
+                hdd=a.hdd, port=8086)
+    prx(a)
+    with closing(Console(a.board)) as c:
+        z7_ready(c)
+        with connect(a) as proc:
+            check_pair.run(a)
+            c.frame().save(a.out/"z7.png")
+            with Board(a.serial, 0) as conn:
+                pcctl.status(conn)
+                if a.device:
+                    from capture import capture_pc
+                    capture_pc(conn,a.device,a.out/"prx.png")
+                data, overflow = pcctl.read_console(conn)
+                with (a.out/"prx.com1").open("ab") as fp:
+                    fp.write(data)
+                if overflow:
+                    print("验收记录较长, PRX100 串口历史已溢出")
+            if not a.check_only:
+                with viewer(a):
+                    print(f"可打开 http://127.0.0.1:{a.port}/ , Ctrl+C 撤掉临时转发",flush=True)
+                    return proc.wait()
+
+
+if __name__=="__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        pass
