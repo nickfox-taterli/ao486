@@ -174,3 +174,9 @@ test-ch9350:
 	mkdir -p build
 	iverilog -g2012 -s ch9350_tb -o build/ch9350_tb pc/ch9350.v sim/ch9350_tb.v
 	vvp build/ch9350_tb
+
+.PHONY: test-hid
+test-hid:
+	mkdir -p build
+	iverilog -g2012 -s hid_tb -o build/hid_tb pc/hid_set2.v sim/hid_tb.v
+	vvp build/hid_tb
