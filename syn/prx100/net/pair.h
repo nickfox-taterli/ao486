@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "request.h"
+#include "service.h"
 
 /* 对面只会发两种客机的信息. 校验格式, 运算结果和本轮的输入, 都对上了才交给浏览器. */
 struct peer {
@@ -27,7 +28,7 @@ static int verify_peer(struct peer *p, const char *buf, size_t n, uint32_t seed)
         &p->id, p->system, p->kernel, &p->ram, &p->up, &p->seed, &p->value, &p->ms);
     if (fields != 8 || (strcmp(p->system, "Windows 95") && strcmp(p->system, "Linux")) ||
         p->seed != seed || p->value != expected(seed)) return 0;
-    int len = snprintf(canonical, sizeof(canonical), PROBE_FORMAT,
+    int len = format_reply(canonical, sizeof(canonical), PROBE_FORMAT,
         p->id, p->system, "i486", "GeniuneAO486", p->kernel,
         p->ram, p->up, seed, p->value, 1024u, p->ms, "true");
     return len > 0 && len < (int)sizeof(canonical) && (size_t)len == n && !memcmp(canonical, buf, n);

@@ -87,3 +87,17 @@ run-pair: wire-linux
 .PHONY: audit-wire
 audit-wire: build/wire/prx100.bit
 	cd build/wire && TMPDIR=$$PWD $(VIVADO) -mode batch -nojournal -notrace -log audit.log -source ../../audit.tcl
+
+MINGW_LD ?= i686-w64-mingw32-ld
+.PHONY: wire-win95
+wire-win95: build/wire/prxpair.exe
+
+build/wire/prxpair.exe: net/pair_win.c net/service.c net/service.h net/pair.h net/pair_http.h net/pair.html ../z7lite/guest/request.h
+	mkdir -p build/wire
+	cd net && $(MINGW_LD) -r -b binary pair.html -o ../build/wire/pair-html.obj
+	$(MINGW_CC) -D__USE_MINGW_ANSI_STDIO=0 -I../z7lite/guest -march=i486 -msoft-float -Wall -Wextra -Werror \
+		-Os -ffreestanding -fno-stack-protector -nostdlib -mwindows -Wl,-e,_start \
+		-Wl,--major-subsystem-version,4,--minor-subsystem-version,0,--major-os-version,4,--minor-os-version,0 \
+		-Wl,--disable-dynamicbase,--disable-nxcompat,--no-insert-timestamp -s -o $@ \
+		net/pair_win.c net/service.c build/wire/pair-html.obj -lwsock32 -lgdi32 -luser32 -lkernel32 -lmsvcrt
+	! objdump -d $@ | grep -E '\b(endbr32|cmov[a-z]+|cmpxchg8b|sysenter|xmm[0-9]+)\b'

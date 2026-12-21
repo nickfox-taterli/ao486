@@ -3,6 +3,10 @@
 #include "pair.h"
 #include "pair_http.h"
 
+#ifdef _WIN32
+#define _binary_pair_html_start binary_pair_html_start
+#define _binary_pair_html_end binary_pair_html_end
+#endif
 extern const unsigned char _binary_pair_html_start[], _binary_pair_html_end[];
 uint32_t cpu[4];
 unsigned probes, blocks, failures;
@@ -18,7 +22,7 @@ static size_t query(int binary, uint32_t seed, void *data, size_t limit) {
 
 static void reply(int fd, const char *status, const char *type, const void *data, size_t size) {
     char buf[256];
-    int len=snprintf(buf,sizeof(buf),"HTTP/1.0 %s\r\nContent-Type: %s\r\nContent-Length: %u\r\n"
+    int len=format_reply(buf,sizeof(buf),"HTTP/1.0 %s\r\nContent-Type: %s\r\nContent-Length: %u\r\n"
                      "Cache-Control: no-store\r\nConnection: close\r\n\r\n",status,type,(unsigned)size);
     if (len>0 && len<(int)sizeof(buf) && send_all(fd,buf,len)) send_all(fd,data,size);
 }
@@ -30,7 +34,7 @@ static int probe(int fd, uint32_t seed) {
     struct peer p;
     struct system_info info;
     if (!size || !verify_peer(&p,json,size,seed) || !describe(&info)) return 0;
-    int len=snprintf(result,sizeof(result),
+    int len=format_reply(result,sizeof(result),
         "{\"request\":%u,\"system\":\"%s\",\"machine\":\"%s\",\"vendor\":\"%.12s\","
         "\"kernel\":\"%s\",\"ram_kib\":%u,\"uptime\":%u,\"seed\":\"%08x\","
         "\"answer\":\"%08x\",\"blocks\":%u,\"errors\":%u,\"peer\":%s}\n",
@@ -38,7 +42,7 @@ static int probe(int fd, uint32_t seed) {
         (unsigned)info.uptime,seed,p.value,blocks,failures,json);
     if (len<=0 || len>=(int)sizeof(result)) return 0;
     reply(fd,"200 OK","application/json",result,len);
-    snprintf(result,sizeof(result),"%08x OK",p.value);
+    format_reply(result,sizeof(result),"%08x OK",p.value);
     report(p.system,seed,result);
     return 1;
 }

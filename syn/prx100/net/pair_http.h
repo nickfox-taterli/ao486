@@ -3,16 +3,26 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include "request.h"
-
 #include "service.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <winsock.h>
+static int interrupted(void) { return WSAGetLastError()==WSAEINTR; }
+#define SEND_FLAGS 0
+#else
+#include <sys/socket.h>
+static int interrupted(void) { return errno==EINTR; }
+#define SEND_FLAGS MSG_NOSIGNAL
+#endif
 
 static int send_all(int fd, const void *buf, size_t n) {
     const char *ptr = buf;
     while (n) {
-        ssize_t len = send(fd, ptr, n, MSG_NOSIGNAL);
-        if (len<0 && errno==EINTR) continue;
+        int len = send(fd, ptr, n, SEND_FLAGS);
+        if (len<0 && interrupted()) continue;
         if (len<=0) return 0;
         ptr += len;
         n -= len;
@@ -23,8 +33,8 @@ static int send_all(int fd, const void *buf, size_t n) {
 /* 首次读头时, 一起到的正文也要保留. */
 static char *header(int fd, char *buf, size_t capacity, size_t *extra) {
     for (size_t n=0; n<capacity-1;) {
-        ssize_t received = recv(fd, buf+n, capacity-1-n, 0);
-        if (received<0 && errno==EINTR) continue;
+        int received = recv(fd, buf+n, capacity-1-n, 0);
+        if (received<0 && interrupted()) continue;
         if (received<=0) return NULL;
         n += received;
         buf[n]=0;
@@ -40,7 +50,7 @@ static char *header(int fd, char *buf, size_t capacity, size_t *extra) {
 
 static size_t read_peer(int fd, int binary, uint32_t seed, void *data, size_t limit) {
     char buf[2048];
-    int len=snprintf(buf,sizeof(buf),"GET /%s/%08x HTTP/1.0\r\nHost: " PS "\r\n"
+    int len=format_reply(buf,sizeof(buf),"GET /%s/%08x HTTP/1.0\r\nHost: " PS "\r\n"
                      "Connection: close\r\n\r\n",binary?"block":"probe",seed);
     if (len<=0 || len>=(int)sizeof(buf) || !send_all(fd,buf,len)) return 0;
     size_t got;
@@ -56,8 +66,8 @@ static size_t read_peer(int fd, int binary, uint32_t seed, void *data, size_t li
     if (*end!='\r' || total>limit || total<got) return 0;
     memcpy(data,body,got);
     while (got<total) {
-        ssize_t n=recv(fd,(char *)data+got,total-got,0);
-        if (n<0 && errno==EINTR) continue;
+        int n=recv(fd,(char *)data+got,total-got,0);
+        if (n<0 && interrupted()) continue;
         if (n<=0) return 0;
         got+=n;
     }
