@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <net/if.h>
+#include <netinet/tcp.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
@@ -56,6 +57,12 @@ static size_t query(int binary, uint32_t seed, void *data, size_t limit) {
     int fd=socket(AF_INET,SOCK_STREAM,0);
     if (fd<0) return 0;
     timeout(fd,12);
+    // 网卡的接收环只有 13 KiB. 把 TCP 窗口限在四个大包, 别让高速发送端一口气灌满它.
+    int window=4*1460;
+    if (setsockopt(fd,IPPROTO_TCP,TCP_WINDOW_CLAMP,&window,sizeof(window))) {
+        close(fd);
+        return 0;
+    }
     struct sockaddr_in target={.sin_family=AF_INET,.sin_port=htons(8086),
                                .sin_addr.s_addr=inet_addr(PS)};
     size_t n=0;
