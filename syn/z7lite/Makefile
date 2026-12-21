@@ -216,3 +216,17 @@ build/net/initramfs.cpio.gz: build/net/z7httpd ../prx100/linux/init ../prx100/li
 
 build/net-%.az7: build/net/initramfs.cpio.gz build/net/bzImage tools/media.py ../prx100/build/linux.img
 	python3 tools/media.py $@ --ram $* --kernel build/net/bzImage --initrd $< --nic
+
+MINGW_LD ?= i686-w64-mingw32-ld
+.PHONY: win95-net
+win95-net: build/z7web.exe
+
+build/index.obj: guest/index.html
+	mkdir -p build
+	cd guest && $(MINGW_LD) -r -b binary index.html -o ../build/index.obj
+
+build/z7web.exe: guest/winweb.c guest/request.h guest/exchange.h build/index.obj
+	$(MINGW_CC) -march=i486 -msoft-float -Wall -Wextra -Os -ffreestanding -fno-stack-protector \
+		-nostdlib -mwindows -Wl,-e,_start,--major-subsystem-version,4,--minor-subsystem-version,0 \
+		-Wl,--major-os-version,4,--minor-os-version,0,--disable-dynamicbase,--disable-nxcompat \
+		-Wl,--no-insert-timestamp -s -o $@ $< build/index.obj -lwsock32 -lgdi32 -lkernel32 -luser32
