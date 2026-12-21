@@ -51,6 +51,46 @@ def get(port, path):
         c.close()
 
 
+def verify_probe(row, seed, system):
+    # 用主机自己的移位和加法重算, 不直接相信客机回的 ok.
+    v = seed
+    for j in range(1024):
+        x = v ^ (j*1777)
+        v = (((x<<7)|(x>>25))+0x01048610) & 0xffffffff
+    if row['system'] != system:
+        raise ValueError(f'要求 {system}, 收到 {row["system"]}')
+    if (row['vendor']!='GeniuneAO486' or row['machine']!='i486' or row['ok'] is not True or
+            row['seed']!=f'{seed:08x}' or row['answer']!=f'{v:08x}' or row['count']!=1024):
+        raise ValueError(f'客机报告不符, {row}')
+
+
+def verify(obj, data, system=None):
+    rows = obj['probes']
+    if not rows or rows[0]['system'] not in ('Windows 95','Linux'):
+        raise ValueError('缺少有效的 486 客机记录')
+    status, final = obj['before'], obj['after']
+    for i, row in enumerate(rows):
+        seed = (0,0xffffffff)[i] if i<2 else int(row['seed'],16)
+        if not 0<=seed<=0xffffffff:
+            raise ValueError('输入超出 32 位')
+        verify_probe(row,seed,system or rows[0]['system'])
+    # 下载时用最后一轮的输入生成整个块, 连最后一个字也要核对.
+    if len(data)!=65536:
+        raise ValueError(f'收到 {len(data)} 字节, 应有 65536 字节')
+    for i, (word,) in enumerate(struct.iter_unpack('<I',data)):
+        if word!=(i*0x9e3779b9 ^ (i>>1) ^ seed)&0xffffffff:
+            raise ValueError(f'第 {i} 个字不符')
+    if (not all(s['run'] and s['nic'] for s in (status,final)) or
+            final['pid']!=status['pid'] or final['exchanges']-status['exchanges']!=1024*len(rows) or
+            final['tx']<=status['tx'] or final['rx']<=status['rx'] or final['drops']!=status['drops']):
+        raise ValueError(f'ARM 计数不符或网卡有丢包, 开始 {status}, 结束 {final}')
+    print(f"{rows[0]['system']} 共 {len(rows)} 轮, 64 KiB 共 16384 个字全部通过, "
+          f"传输 {obj['block_seconds']:.3f} 秒",flush=True)
+    print(f"ARM 端口次数增加 {final['exchanges']-status['exchanges']}, "
+          f"板上网卡收 {final['rx']-status['rx']} 发 {final['tx']-status['tx']} 帧, "
+          "未新增丢包",flush=True)
+
+
 def check(port, console, out, count, system=None):
     status = console.status()
     doc = get(port,'/')
@@ -61,36 +101,18 @@ def check(port, console, out, count, system=None):
     for i in range(count):
         seed = (0,0xffffffff)[i] if i<2 else time.time_ns() & 0xffffffff
         row = json.loads(get(port,f'/probe/{seed:08x}'))
-        v = seed
-        for j in range(1024):
-            x = v ^ (j*1777)
-            v = (((x<<7)|(x>>25))+0x01048610) & 0xffffffff
-        if system and row.get('system')!=system:
-            raise ValueError(f'要求 {system}, 收到 {row.get("system")}')
-        if (row['vendor']!='GeniuneAO486' or row['machine']!='i486' or not row['ok'] or
-                row['seed']!=f'{seed:08x}' or row['answer']!=f'{v:08x}' or row['count']!=1024):
-            raise ValueError(f'客机报告不符, {row}')
-        print(f"输入 {seed:08x}, 回答 {v:08x}, ARM 计时 {row['ms']} ms",flush=True)
+        verify_probe(row,seed,system or row['system'])
+        print(f"输入 {seed:08x}, 回答 {row['answer']}, ARM 计时 {row['ms']} ms",flush=True)
         results.append(row)
 
     t = time.monotonic()
     data = get(port,f'/block/{seed:08x}')
     elapsed = time.monotonic()-t
-    if len(data)!=65536:
-        raise ValueError(f'收到 {len(data)} 字节, 应有 65536 字节')
-    for i, (word,) in enumerate(struct.iter_unpack('<I',data)):
-        if word!=(i*0x9e3779b9 ^ (i>>1) ^ seed)&0xffffffff:
-            raise ValueError(f'第 {i} 个字不符')
-    (out/'block.bin').write_bytes(data)
     time.sleep(.6)
     final = console.status()
-    if (final['pid']!=status['pid'] or final['exchanges']-status['exchanges']!=1024*count or
-            final['tx']<=status['tx'] or final['rx']<=status['rx']):
-        raise ValueError(f'ARM 计数不符, 开始 {status}, 结束 {final}')
-    print(f"64 KiB 共 16384 个字全部通过, 传输 {elapsed:.3f} 秒",flush=True)
-    print(f"ARM 端口次数增加 {final['exchanges']-status['exchanges']}, "
-          f"板上网卡收 {final['rx']-status['rx']} 发 {final['tx']-status['tx']} 帧",flush=True)
     obj = dict(before=status, after=final, probes=results, block_seconds=elapsed)
+    verify(obj,data,system)
+    (out/'block.bin').write_bytes(data)
     (out/'network.json').write_text(json.dumps(obj,indent=2)+'\n')
 
 
@@ -100,8 +122,16 @@ def main():
     p.add_argument('--port', type=int, default=8086)
     p.add_argument('--count',type=int,default=3)
     p.add_argument('--system',choices=['Linux','Windows 95'])
-    p.add_argument('--out',type=Path,required=True)
+    mode = p.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--out',type=Path,help='连接板卡验收并保存结果')
+    mode.add_argument('--replay',type=Path,help='离线复核目录里的 network.json 和 block.bin')
     a = p.parse_args()
+    if a.replay:
+        try:
+            verify(json.loads((a.replay/'network.json').read_bytes()),(a.replay/'block.bin').read_bytes(),a.system)
+        except (ValueError, KeyError, IndexError, TypeError, OSError) as exc:
+            raise SystemExit(f'网络记录复核失败, {exc}') from None
+        return
     if a.count<1 or not 1<=a.port<=65535:
         p.error('次数或端口超出范围')
     a.out.mkdir(exist_ok=True,parents=True)
