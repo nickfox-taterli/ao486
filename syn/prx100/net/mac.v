@@ -53,9 +53,13 @@ module prx_mac (
     always @(posedge net_clk)
         q <= packet[read_addr];
     wire [7:0] octet = count < length ? q : 8'd0;
-    (* ASYNC_REG = "TRUE" *) reg [1:0] request = 0, response = 0;
+    (* ASYNC_REG = "TRUE" *) reg [1:0] request = 0, response = 0, echo = 0;
     reg done = 0;
-    always @(posedge net_clk) request <= {request[0], tx_start};
+    // 环回模式在拷贝第一个字节之前就确定了. 同步两拍, 收到发送请求后再取.
+    always @(posedge net_clk) begin
+        request <= {request[0], tx_start};
+        echo <= {echo[0], loopback};
+    end
     always @(posedge clk) response <= {response[0], done};
     assign tx_done = response[1];
     assign tx_valid = sending && !internal;
@@ -66,7 +70,7 @@ module prx_mac (
         case (tx_state)
             WAIT: if (request[1]) begin
                 length <= tx_length;
-                internal <= loopback;
+                internal <= echo[1];
                 count <= 0;
                 tx_state <= PREAMBLE;
             end
