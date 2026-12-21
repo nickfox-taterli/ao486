@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""通过 SSH 给 Z7-Lite 换位流, 跑自检或启动 x86 客机."""
+import argparse
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import time
+
+BUILD = Path(__file__).resolve().parents[1]/'build'
+HOME = '/opt/ao486'
+# 先让原进程自己收尾. 重配期间 MII 会暂时断线, 所以把日志留给下一条连接.
+STOP = """python3 - <<'PY'
+import fcntl, socket, time
+from pathlib import Path
+d = Path('/dev/shm/ao486')
+d.mkdir(mode=0o700,exist_ok=True)
+with (d/'lock').open('a') as lock:
+    try:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:
+        s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
+        s.settimeout(2)
+        s.sendto(b'Q', str(d/'input'))
+        for _ in range(160):
+            try:
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(0.05)
+        else:
+            raise SystemExit('等客机退出超时')
+PY
+"""
+LOADED = 'test -s /dev/shm/ao486/loaded && sha256sum -c --status /dev/shm/ao486/loaded'
+PROGRAM = """set -e
+sleep 1
+rm -f /dev/shm/ao486/loaded
+./load.sh pc.bin.swap
+./probe probe.rom
+./probe probe.rom --no-cache
+sha256sum pc.bin.swap >/dev/shm/ao486/loaded
+"""
+
+
+class Board:
+    def __init__(self, target):
+        self.target = target
+        self.ssh = ['ssh', '-oBatchMode=yes', '-oConnectTimeout=4', '-oServerAliveInterval=5',
+                    '-oServerAliveCountMax=4', target]
+
+    def run(self, cmd, check=True):
+        result = subprocess.run(self.ssh+[cmd], check=check, text=True, stdout=subprocess.PIPE,
+                                stderr=None if check else subprocess.DEVNULL)
+        return result.stdout if not result.returncode else None
+
+    def copy(self, *paths, keep=False):
+        args = ['rsync', '-azS', '-e', 'ssh -oBatchMode=yes -oConnectTimeout=5']
+        if keep:
+            args.append('--ignore-existing')
+        subprocess.run(args+list(paths)+[self.target+':'+HOME+'/'], check=True)
+
+    def stop(self):
+        self.run(STOP)
+
+    def deploy(self):
+        files = [BUILD/'board'/x for x in ('load.sh','probe','probe.rom','ao486','dos.img',
+                                          'bochs_legacy','vgabios-lgpl')]
+        files.append(BUILD/'pc/pc.bin.swap')
+        scratch = BUILD/'board/scratch.img'
+        if any(not f.is_file() for f in files+[scratch]):
+            raise SystemExit("缺少运行文件, 先执行 make pc runtime 或解压完整发行包")
+        self.run(f'mkdir -p {HOME}')
+        self.stop()
+        self.copy(*files)
+        self.copy(scratch, keep=True)
+        self.program()
+
+    def program(self):
+        self.stop()
+        log = '/dev/shm/ao486/program'
+        script = f'sh -c {shlex.quote(PROGRAM)}\necho $? >{log}.done'
+        self.run(f'cd {HOME} && rm -f {log}.done || exit 1\n'
+                 f'nohup sh -c {shlex.quote(script)} '
+                 f'>{log}.log 2>&1 </dev/null &')
+        for _ in range(25):
+            time.sleep(1)
+            result = self.run(f'test -s {log}.done && cat {log}.done {log}.log', False)
+            if result:
+                code, _, msg = result.partition('\n')
+                if code != '0':
+                    raise SystemExit(msg or '位流加载或自检失败')
+                print(msg, end='')
+                return
+        detail = self.run(f'cat {log}.log', False)
+        raise SystemExit(detail or "重配后网口未恢复, 可从 PS 串口查看 /dev/shm/ao486/program.log")
+
+    def check(self):
+        if self.run(f'cd {HOME} && {LOADED}',False) is None:
+            raise SystemExit("本次开机尚未装入对应位流, 请先运行 deploy 或 program")
+
+    def probe(self, cache):
+        self.check()
+        self.stop()
+        arg = '' if cache else ' --no-cache'
+        print(self.run(f'cd {HOME} && ./probe probe.rom{arg}'),end='')
+
+    def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=8, history=None):
+        if not 4 <= ram <= 224 or not 1 <= ticks <= 128:
+            raise SystemExit("内存范围是 4 到 224 MiB, 定时器步长为 1 到 128")
+        self.check()
+        command = ['./ao486', '--ram', str(ram), '--ticks', str(ticks)]
+        if mode == 'dos':
+            command += ['--fd','dos.img']
+        elif mode == 'linux':
+            name = f'linux-{ram}.az7'
+            if not (BUILD/name).is_file():
+                raise SystemExit(f"缺少 {name}, 请先执行 make linux RAM={ram}")
+            self.copy(BUILD/name)
+            command += ['--linux',name]
+        elif mode != 'disk' or not hdd:
+            raise SystemExit("disk 需要 --hdd 指定板上的硬盘镜像")
+        command += ['--hdd',hdd or 'scratch.img']
+        if writeback:
+            command.append('--writeback')
+        if not cache:
+            command.append('--no-cache')
+        if history:
+            command += ['--history',history]
+        if self.run(f'cd {HOME} && test -s {shlex.quote(hdd or "scratch.img")}',False) is None:
+            raise SystemExit("找不到指定的硬盘镜像")
+        self.stop()
+        script = f'''cd {HOME} || exit 1
+d=/dev/shm/ao486
+rm -f "$d/status"
+nohup taskset -c 1 {shlex.join(command)} >"$d/com1" 2>"$d/log" </dev/null &
+pid=$!
+for i in $(seq 1 100); do
+    if ! kill -0 "$pid" 2>/dev/null; then cat "$d/log" >&2; exit 1; fi
+    if test -s "$d/status"; then cat "$d/status"; exit 0; fi
+    sleep .05
+done
+exit 1'''
+        return self.run(script)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--board',default=os.environ.get('Z7_BOARD','root@z7lite'))
+    sub = p.add_subparsers(dest='cmd',required=True)
+    for cmd in ['deploy','program','stop']:
+        sub.add_parser(cmd)
+    sub.add_parser('probe').add_argument('--no-cache',action='store_true')
+    for cmd in ['dos','linux','disk']:
+        m = sub.add_parser(cmd)
+        m.add_argument('--hdd',help='板上路径, 相对路径从 /opt/ao486 算起')
+        m.add_argument('--ram',type=int,default=32)
+        m.add_argument('--ticks',type=int,default=8)
+        m.add_argument('--history',help='板上保留分页访存日志的路径前缀')
+        m.add_argument('--writeback',action='store_true')
+        m.add_argument('--no-cache',action='store_true')
+    a = p.parse_args()
+    board = Board(a.board)
+    if a.cmd in ('deploy','program','stop'):
+        getattr(board,a.cmd)()
+    elif a.cmd == 'probe':
+        board.probe(not a.no_cache)
+    else:
+        print(board.start(a.cmd,a.ram,a.hdd,a.writeback,not a.no_cache,a.ticks,a.history),end='')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(f"{exc.cmd[0]} 退出码 {exc.returncode}") from None
