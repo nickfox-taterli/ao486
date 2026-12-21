@@ -128,3 +128,13 @@ test-scanout:
 .PHONY: test-host
 test-host:
 	PYTHONPATH=tools python3 sim/test_host.py
+
+.PHONY: linux-loader
+linux-loader: build/linux.img
+
+build/linux.img: boot/linux.S
+	mkdir -p build
+	as --32 -o build/linux.o $<
+	ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ build/linux.o
+	test "$$(stat -c %s $@)" = 512
+	truncate -s 1474560 $@

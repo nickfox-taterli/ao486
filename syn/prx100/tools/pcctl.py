@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import time
 
+import bzboot
 import ide_host
 from board import Board
 from inputs import keyboard, mouse, text_keys
@@ -61,7 +62,7 @@ def upload(board, path, address, verify, cleared=False):
     print(f"{path.name} 已传 {sent / 1024:g} KiB, {time.monotonic()-start:.2f} s", flush=True)
 
 
-def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=False):
+def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=False, payloads=()):
     if not board.status() & 1:
         raise RuntimeError("DDR 还没校准")
     hz = board.register(0) >> 32
@@ -92,6 +93,12 @@ def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=
         upload(board, floppy, FD_BASE, verify)
     if hdd and not remote:
         upload(board, hdd, ram << 20, verify, cleared=True)
+    for addr, data in payloads:
+        aligned = data + bytes(-len(data) % 16)
+        board.write(addr, aligned)
+        if verify and board.read(addr, len(aligned)) != aligned:
+            raise IOError(f"Linux 在 {addr:08x} 处回读不一致")
+        print(f"Linux {addr:08x} 已传 {len(data)} 字节", flush=True)
     board.registers(config)
     if board.register(0) & 0xffff != config[-1][1]:
         raise IOError("启动控制字回读不匹配")
@@ -131,7 +138,11 @@ def main():
     sub.add_parser("console", help="取走 COM1 及调试端口的输出")
     start = sub.add_parser("boot", help="复位并启动, 不带参数就从仓库里的 FreeDOS 软盘启动")
     start.add_argument("--ram", type=int, default=32, help="内存 MiB")
-    start.add_argument("--floppy", type=Path)
+    medium = start.add_mutually_exclusive_group()
+    medium.add_argument("--floppy", type=Path)
+    medium.add_argument("--kernel", type=Path, help="用引导软盘启动 i486 bzImage")
+    start.add_argument("--initrd", type=Path, help="Linux 初始文件系统")
+    start.add_argument("--append", default=bzboot.CMDLINE, help="Linux 命令行")
     start.add_argument("--hdd", type=Path, help="原始 IDE 硬盘镜像, 默认从硬盘启动")
     start.add_argument("--remote", action="store_true", help="留在前台, 通过下载器按需供盘")
     start.add_argument("--writeback", action="store_true", help="把主机供盘时的改动写回原始镜像")
@@ -151,7 +162,15 @@ def main():
     move.add_argument("--buttons", type=int, choices=range(8), default=0, help="左 1, 右 2, 中 4")
     move.add_argument("--click", action="store_true", help="移动后松开按键")
     args = parser.parse_args()
+    payloads = []
     if args.action == "boot":
+        if args.kernel:
+            if not bzboot.LOADER.is_file():
+                parser.error("请先运行 make linux-loader")
+            args.floppy = bzboot.LOADER
+            payloads = list(bzboot.parts(args.kernel, args.initrd, args.append, args.ram))
+        elif args.initrd:
+            parser.error("--initrd 需要 --kernel")
         if args.client:
             parser.error("先通过 stop 结束上一轮主机供盘")
         if args.remote and not args.hdd:
@@ -164,10 +183,10 @@ def main():
             floppy = args.floppy or (None if args.hdd else FLOPPY)
             if args.remote:
                 with args.hdd.open("r+b" if args.writeback else "rb") as file:
-                    chs = boot(board, args.ram, floppy, args.hdd, args.chs, True, args.verify)
+                    chs = boot(board, args.ram, floppy, args.hdd, args.chs, True, args.verify, payloads)
                     ide_host.serve(board, ide_host.Drive(file, math.prod(chs)), args.socket)
             else:
-                boot(board, args.ram, floppy, args.hdd, args.chs, verify=args.verify)
+                boot(board, args.ram, floppy, args.hdd, args.chs, verify=args.verify, payloads=payloads)
         elif args.action == "status":
             status(board)
         elif args.action == "stop":
