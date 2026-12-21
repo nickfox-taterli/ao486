@@ -5,8 +5,11 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+from PIL import Image
+
+import capture
 import firmware
 import inputs
 import ide_host
@@ -114,6 +117,23 @@ class HostTest(unittest.TestCase):
                                  [bytes([i, 1]) for i in range(97, 100)]]
         self.assertEqual(pcctl.read_console(dev), (bytes(range(101)), True))
         self.assertEqual([len(args[0][0]) for args in dev.batch.call_args_list], [96, 3])
+
+    @patch("capture.capture")
+    def test_hdmi(self, grab):
+        dev = Mock()
+        new_frame = (1 << 32) | (1 << 96)
+        screen = Image.new("RGB", (1280, 720), "black")
+        grab.return_value = screen
+        dev.register.side_effect = [0, new_frame]
+        with self.assertRaises(ValueError):
+            capture.capture_pc(dev, None, None)
+        screen.paste("white", (300, 40, 330, 80))
+        for bad in (1 << 32, 1 << 96, new_frame | 1 << 64, new_frame | 1 << 80, new_frame | 1 << 112):
+            dev.register.side_effect = [0, bad]
+            with self.assertRaises(IOError):
+                capture.capture_pc(dev, None, None)
+        dev.register.side_effect = [0, new_frame]
+        self.assertIs(capture.capture_pc(dev, None, None), screen)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ from pathlib import Path
 import time
 
 from board import Board
-from capture import capture, check_bars
+from capture import capture_pc, check_bars
 from inputs import keyboard
 from pcctl import boot, status
 
@@ -46,14 +46,8 @@ def check(board, device, output):
     board.register(10, 0)
     board.registers((10, 0x100 | data) for data in reports)
     wait_for(board, "U", 3)
-    before = board.register(8)
-    image = capture(device, output, 15)
-    after = board.register(8)
+    image = capture_pc(board, device, output)
     check_bars(image, left=160, width=960)
-    if (after >> 32 & 0xffffffff) == (before >> 32 & 0xffffffff):
-        raise IOError("VGA 帧计数停止")
-    if (after >> 112, after >> 64 & 0xffffffff) != (before >> 112, before >> 64 & 0xffffffff):
-        raise IOError("采集期间视频有溢出, 丢帧或缺行")
     print("软盘引导, IDE 读写, 保护模式, 扩展内存, VGA 13h, PS/2, HID 报文注入和 HDMI 验收通过")
 
 

@@ -17,6 +17,25 @@ def capture(device, path, skip):
         return image.convert("RGB")
 
 
+def check_picture(frame):
+    # 采集卡在没有信号时也会交付一张黑图. 只看真正显示 PC 的中间区域.
+    if max(ImageStat.Stat(frame.crop((160, 0, 1120, 720))).stddev) < 4:
+        raise ValueError("画面接近纯色, 请检查信号和启动状态")
+
+
+def capture_pc(board, device, path):
+    before = board.register(8)
+    frame = capture(device, path, 15)
+    after = board.register(8)
+    check_picture(frame)
+    for shift, mask, name in ((32, 0xffffffff, "VGA"), (96, 0xffff, "HDMI")):
+        if (before >> shift & mask) == (after >> shift & mask):
+            raise IOError(f"{name} 帧计数停止")
+    if (after >> 112, after >> 64 & 0xffffffff) != (before >> 112, before >> 64 & 0xffffffff):
+        raise IOError("采集期间视频有溢出, 丢帧或缺行")
+    return frame
+
+
 def check_bars(image, left=0, width=1280):
     # 只量每条中间, 留出色度抽样和采集卡缩放造成的边界误差.
     for index, bits in enumerate([7, 6, 3, 2, 5, 4, 1, 0]):
@@ -39,5 +58,5 @@ if __name__ == "__main__":
     frame = capture(args.device, args.file, args.skip)
     if args.bars:
         check_bars(frame)
-    elif max(ImageStat.Stat(frame).stddev) < 1:
-        raise SystemExit("画面是纯色, 请检查信号和启动状态")
+    else:
+        check_picture(frame)
