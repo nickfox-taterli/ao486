@@ -117,22 +117,29 @@ def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=
     return chs
 
 
-def console(board):
+def read_console(board):
     # 先读一个字节看剩余长度, 再成批取出. 每读一次就会弹出一个字符.
     overflow = False
-    while True:
+    out = bytearray()
+    # 客户机一直打印也得让主机有机会处理已经取走的内容.
+    while len(out) < 16384:
         data = board.register(7)
         overflow |= bool(data & (1 << 24))
         if not data & 0x100:
             break
-        out = bytearray([data & 255])
+        out.append(data & 255)
         left = ((data >> 9) & 0x7fff) - 1
         while left > 0:
             replies = board.batch([board.packet(3, 7)] * min(96, left))
             out.extend(item[0] for item in replies if item[1] & 1)
             left -= len(replies)
-        sys.stdout.buffer.write(out)
-        sys.stdout.buffer.flush()
+    return bytes(out), overflow
+
+
+def console(board):
+    data, overflow = read_console(board)
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
     if overflow:
         print("COM1 输出曾经溢出", file=sys.stderr)
 

@@ -5,6 +5,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 import firmware
 import inputs
@@ -104,6 +105,15 @@ class HostTest(unittest.TestCase):
         for chord in inputs.text_keys("".join(chr(c) for c in range(32, 127))):
             self.assertTrue(list(inputs.keycodes(chord)))
         self.assertEqual(list(inputs.mouse_packets(-1, 130, 1)), [[57, 255, 129], [41, 0, 253]])
+
+    def test_console(self):
+        dev = Mock()
+        # 第一段超过一批, 第二段是读取过程中刚到的字节. 最后一次只报告历史溢出.
+        dev.register.side_effect = [(100 << 9) | 0x100, (1 << 9) | 0x164, 1 << 24]
+        dev.batch.side_effect = [[bytes([i, 1]) for i in range(1, 97)],
+                                 [bytes([i, 1]) for i in range(97, 100)]]
+        self.assertEqual(pcctl.read_console(dev), (bytes(range(101)), True))
+        self.assertEqual([len(args[0][0]) for args in dev.batch.call_args_list], [96, 3])
 
 
 if __name__ == "__main__":
