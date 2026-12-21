@@ -84,3 +84,14 @@ test-pit:
 	mkdir -p build
 	iverilog -g2012 -s pit_tb -o build/pit_tb ../../rtl/soc/pit/*.v sim/pit_tb.v
 	vvp build/pit_tb
+
+RTL = ../../rtl
+PC_RTL = $(wildcard pc/*.v $(RTL)/common/*.v $(RTL)/ao486/memory/*.v $(RTL)/ao486/pipeline/*.v \
+	$(addprefix $(RTL)/ao486/,ao486.v avalon_io.v exception.v global_regs.v) \
+	$(addprefix $(RTL)/soc/,pic/*.v pit/*.v rtc/*.v ps2/*.v vga/*.v hdd/*.v floppy/*.v pc_dma/*.v))
+PC_DEFS = -DAO486_TRACE -DAO486_FULL_IO -DAO486_PS2_BYTES -DAO486_VIDEO -I$(RTL)/ao486
+
+.PHONY: lint
+lint:
+	iverilog -g2005 -tnull -s pc $(PC_DEFS) $(PC_RTL)
+	verilator --lint-only --language 1364-2005 --top-module pc $(PC_DEFS) $(PC_RTL)

@@ -42,7 +42,7 @@ module pc_memory (
     // CPU 复位取指在 FFFFFFF0, 和 F0000 段共用那份 BIOS.
     wire alias_rom = addr[31:16] == 16'hffff;
     wire mapped = alias_rom || addr[31:20] < {4'd0, ram_mib};
-    assign line = alias_rom ? {12'd0, 4'hf, addr[15:4]} :
+    assign line = alias_rom ? {8'd0, 4'hf, addr[15:4]} :
                              {addr[27:21], addr[20] && a20, addr[19:4]};
     assign valid = mapped && (state == READ_LINE || (state == WRITE_LINE && |be));
     assign av_wait = state != IDLE && state != COLLECT;

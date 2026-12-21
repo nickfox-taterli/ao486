@@ -72,6 +72,7 @@ module ps2_device #(
                     reply <= 32'h000008fa;
                     count <= 4;
                 end
+                default: begin end
             endcase
         end else if (respond && ready) begin
             reply <= {8'd0, reply[31:8]};
