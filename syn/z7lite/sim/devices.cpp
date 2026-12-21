@@ -8,6 +8,13 @@
 
 static void test_timer() {
     Interrupts pic;
+    Timer wall;
+    for(u64 us=0;us<1000000;us+=17) wall.advance(wall.due(us),pic);
+    wall.advance(wall.due(1000000),pic);
+    assert(wall.ticks==Timer::hz && wall.due(999999)==0);
+    assert(wall.due(2000000)==2048);
+    while(auto dt=wall.due(2000000)) wall.advance(dt,pic);
+    assert(wall.ticks==2*Timer::hz);
     pic.master.mask=pic.slave.mask=0;
     pic.raise(14);
     pic.raise(1);

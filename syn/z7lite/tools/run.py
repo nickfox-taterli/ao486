@@ -114,9 +114,9 @@ class Board:
         self.stop()
         subprocess.run(self.ssh+[f'cd {HOME} && taskset -c 1 ./ddr ddr.rom {ram}'], check=True)
 
-    def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=8, history=None, port=8086):
-        if not 4 <= ram <= 224 or not 1 <= ticks <= 128:
-            raise SystemExit("内存范围是 4 到 224 MiB, 定时器步长为 1 到 128")
+    def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=0, history=None, port=8086):
+        if not 4 <= ram <= 224 or not 0 <= ticks <= 128:
+            raise SystemExit("内存范围是 4 到 224 MiB, 定时器步长为 0 到 128")
         self.check()
         command = ['./ao486', '--ram', str(ram), '--ticks', str(ticks)]
         if mode == 'dos':
@@ -172,7 +172,7 @@ def main():
             m.add_argument('--port', type=int, default=8086, help='在 ARM 端转发到客机 HTTP 的回环端口')
         m.add_argument('--hdd',help='板上路径, 相对路径从 /opt/ao486 算起')
         m.add_argument('--ram',type=int,default=32)
-        m.add_argument('--ticks',type=int,default=8)
+        m.add_argument('--ticks',type=int,default=0,help='0 跟随 ARM 实时时间, 1 到 128 固定每 16 次轮询的滴答数')
         m.add_argument('--history',help='板上保留分页访存日志的路径前缀')
         m.add_argument('--writeback',action='store_true')
         m.add_argument('--no-cache',action='store_true')

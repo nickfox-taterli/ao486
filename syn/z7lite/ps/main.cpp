@@ -15,14 +15,15 @@ int main(int argc,char **argv) try {
     const char *bios="bochs_legacy", *vga="vgabios-lgpl", *floppy=nullptr, *linux_img=nullptr, *hdd=nullptr, *text=nullptr;
 #ifdef MODEL
     std::string state;
+    u32 step=8;
 #else
     std::string state="/dev/shm/ao486";
+    u32 step=0;
 #endif
     std::string history;
     bool shadow=false;
     int ram=32, http=0;
     u64 limit=0;
-    u32 step=8;
     bool cache=true, writeback=false, trace=false, log=false;
     for(int i=1;i<argc;++i) {
         std::string arg=argv[i];
@@ -49,7 +50,7 @@ int main(int argc,char **argv) try {
         else if(arg=="--io") log=true;
         else throw std::runtime_error("不认识这个选项, "+arg);
     }
-    if(ram<4 || ram>224 || step<1 || step>128) throw std::runtime_error("内存或定时器步长超出范围");
+    if(ram<4 || ram>224 || step>128) throw std::runtime_error("内存或定时器步长超出范围");
     auto guest=std::make_unique<PC>(ram);
     auto &pc=*guest;
     pc.rom(bios,0xf0000,65536);
@@ -78,8 +79,12 @@ int main(int argc,char **argv) try {
     auto start=clock::now(), last=start;
     auto frame=start, status=start;
     service.reset(pc.mem,cache);
+    auto zero=clock::now();
     for(u64 i=0;!stop && !pc.kbc.reset && (!limit || i<limit);++i) {
-        if(!(i&15)) pc.advance(step);
+        if(!(i&15)) {
+            if(step) pc.advance(step);
+            else pc.advance(pc.pit.due(std::chrono::duration_cast<std::chrono::microseconds>(clock::now()-zero).count()));
+        }
         service.step(pc);
         if(!(i&2047)) {
             if(pc.nic.link) {

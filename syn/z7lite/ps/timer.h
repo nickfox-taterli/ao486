@@ -120,6 +120,12 @@ struct Timer {
     u8 speaker=0;
     u64 ticks=0;
     static constexpr u32 hz=1193182;
+    // 用启动后的总时间算目标滴答, 每轮的不足一拍不会累计成误差.
+    // PS 被 Linux 暂停过时分批补上, 让 CPU 有机会接收中断.
+    u32 due(u64 elapsed_us) const {
+        u64 target=elapsed_us/1000000*hz+elapsed_us%1000000*hz/1000000;
+        return target>ticks ? u32(std::min<u64>(2048,target-ticks)) : 0;
+    }
     Timer() { ch[2].gate=false; }
     void advance(u32 t, Interrupts &pic) {
         ticks+=t;
