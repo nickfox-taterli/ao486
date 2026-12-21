@@ -14,6 +14,7 @@
 #include <sys/time.h>
 #include <sys/utsname.h>
 #include <unistd.h>
+#include "exchange.h"
 
 extern const unsigned char _binary_index_html_start[], _binary_index_html_end[];
 static uint32_t block[16384], cpu[4], seq;
@@ -65,24 +66,13 @@ static void probe(int fd, uint32_t seed) {
     char report[512];
     struct sysinfo info;
     if (sysinfo(&info)) return;
-    uint32_t v = seed;
-    uint32_t before = inl(0x486c);
-    uint32_t start = inl(0x4868);
-    int ok = 1;
-    for (uint32_t i = 0; i < 1024; i++) {
-        uint32_t x = v ^ (i * 1777u);
-        outl(x, 0x4864);
-        v = inl(0x4864);
-        if (v != ((x << 7) | (x >> 25)) + 0x01048610u) ok = 0;
-    }
-    uint32_t ms = inl(0x4868) - start;
-    uint32_t count = inl(0x486c) - before;
+    Result r = exchange(seed);
     int len = snprintf(report, sizeof(report),
         "{\"request\":%u,\"machine\":\"%s\",\"vendor\":\"%.12s\",\"kernel\":\"%s\","
         "\"ram_kib\":%lu,\"uptime\":%ld,\"seed\":\"%08x\",\"answer\":\"%08x\","
         "\"count\":%u,\"ms\":%u,\"ok\":%s}\n",
         ++seq, os.machine, (char *)cpu, os.release, (info.totalram*info.mem_unit)/1024,
-        info.uptime, seed, v, count, ms, (ok && count==1024) ? "true" : "false");
+        info.uptime, seed, r.value, r.count, r.ms, r.ok ? "true" : "false");
     if (len <= 0 || len >= (int)sizeof(report)) return;
     fputs(report, stdout);
     fflush(stdout);
@@ -114,7 +104,7 @@ static void serve(int fd) {
         uint32_t seed = strtoul(buf+11, NULL, 16);
         if (buf[5]=='p') probe(fd, seed);
         else {
-            for (unsigned i=0; i<16384; i++) block[i] = i*0x9e3779b9u ^ (i>>1) ^ seed;
+            fill_block(block, seed);
             reply(fd, "200 OK", "application/octet-stream", block, sizeof(block));
         }
         return;
