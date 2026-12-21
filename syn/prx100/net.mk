@@ -39,3 +39,13 @@ test-wire: lint-wire
 lint-wire:
 	iverilog -g2005 -i -tnull -s prx100 -DPRX_ETHERNET $(PC_DEFS) $(PC_RTL) rtl/*.v net/*.v
 	verilator --lint-only --language 1364-2005 --top-module pc -DPRX_ETHERNET $(PC_DEFS) $(PC_RTL)
+
+.PHONY: wire-bit program-wire
+wire-bit: build/wire/prx100.bit
+build/wire/prx100.bit: build.tcl board.xdc $(BOOT_ROM) $(wildcard net/*.v net/*.tcl net/*.xdc rtl/*.v pc/*.v ../../rtl/soc/*/*.v) \
+		../../rtl/soc/vga/vga_font.bin $(MIG) build/ao486.dcp
+	mkdir -p build/wire
+	$(BATCH) -log wire/build.log -source ../build.tcl -tclargs wire
+
+program-wire: build/wire/prx100.bit
+	openFPGALoader -c digilent $(if $(SERIAL),--ftdi-serial $(SERIAL)) --freq 15000000 $<

@@ -8,7 +8,17 @@ read_verilog [glob $here/rtl/*.v $here/pc/*.v $rtl/common/*.v \
 add_files ao486.dcp
 set_property SCOPED_TO_CELLS {computer/cpu} [get_files ao486.dcp]
 read_xdc $here/board.xdc
-synth_design -top prx100 -generic PC_DIV=$::env(PC_DIV) -verilog_define {AO486_PS2_BYTES AO486_VIDEO} -flatten_hierarchy rebuilt
+set out .
+set defines {AO486_PS2_BYTES AO486_VIDEO}
+set wired [expr {[lindex $argv 0] eq "wire"}]
+if {$wired} {
+    set out wire
+    file mkdir $out
+    read_verilog [glob $here/net/*.v]
+    read_xdc $here/net/rgmii.xdc
+    lappend defines PRX_ETHERNET
+}
+synth_design -top prx100 -generic PC_DIV=$::env(PC_DIV) -verilog_define $defines -flatten_hierarchy rebuilt
 if {[llength [get_cells -hier -quiet -filter {REF_NAME == ao486 && IS_BLACKBOX}]]} {
     read_checkpoint -cell computer/cpu ao486.dcp
 }
@@ -26,23 +36,26 @@ foreach src $domains {
         }
     }
 }
-write_checkpoint -force synth.dcp
-report_utilization -hierarchical -file utilization.rpt
+if {$wired} {
+    source $here/net/paths.tcl
+}
+write_checkpoint -force $out/synth.dcp
+report_utilization -hierarchical -file $out/utilization.rpt
 opt_design
 place_design
 phys_opt_design
 route_design
-write_checkpoint -force routed.dcp
-report_utilization -file area.rpt
-report_timing_summary -report_unconstrained -file timing.rpt
-report_clock_interaction -file clocks.rpt
-report_route_status -file route.rpt
-report_drc -file drc.rpt
+write_checkpoint -force $out/routed.dcp
+report_utilization -file $out/area.rpt
+report_timing_summary -report_unconstrained -file $out/timing.rpt
+report_clock_interaction -file $out/clocks.rpt
+report_route_status -file $out/route.rpt
+report_drc -file $out/drc.rpt
 # 提频时把失败的布线留给分析, 不让 make program 顺手下载时序没过的设计.
 foreach delay {min max} {
     set worst [get_timing_paths -delay_type $delay -max_paths 1 -nworst 1]
     if {![llength $worst] || [get_property SLACK $worst] < 0} {
-        error "$delay 时序没过, 请看 timing.rpt"
+        error "$delay 时序没过, 请看 $out/timing.rpt"
     }
 }
-write_bitstream -force prx100.bit
+write_bitstream -force $out/prx100.bit
