@@ -126,6 +126,29 @@ python3 tools/check_win95.py disk.img
 主机按首分区起点读 FAT, 对照版本, 厂商串和 16,384 个数据字. 厂商串按原版 ao486 的实际拼写 `GeniuneAO486` 校验.
 发布包内附这次从盘上导出的两份文件, 不含 Windows 镜像. 解压后在本目录执行 `python3 tools/check_win95.py ../../tests/diag95` 可离线逐字复核.
 
+### 自动启动自检并比对现场报告
+
+双机包里的新版 PRXTEST 也会把同一份报告写到 E9h 调试端口. 在本目录, 用一份已经配好标准 VGA 和桌面登录的 Win95 盘制作自检副本. 第一个命令会清掉副本里的旧验收结果, 把新程序放到启动组.
+
+```sh
+python3 ../z7lite/tools/prepare_win95.py --prx-test source.img check95.img
+python3 tools/pcctl.py --serial ME10E06D1010 boot --hdd check95.img --remote --writeback --verify
+```
+
+看到供盘进程就绪后, 在第二个终端进入同一目录等结果. 此时不要用其他程序读取 COM1.
+
+```sh
+python3 tools/check_win95.py --live build/diag95 --device /dev/video0
+```
+
+现场报告会存到 `PRXHOST.TXT`. 缺采集卡时省略 `--device`. 在 Win95 里关闭消息框并正常关机, 等提示可以关闭电源再停供盘. 然后从磁盘取回 `PRXLOG.TXT` 和 `PRXDATA.BIN`, 核对所有数据和现场报告. 最后一行可以反复离线执行.
+
+```sh
+python3 tools/pcctl.py --client stop
+python3 tools/check_win95.py check95.img --out build/diag95
+python3 tools/check_win95.py build/diag95
+```
+
 ### 这次运行的结果
 
 | 项目 | 观测结果 |
