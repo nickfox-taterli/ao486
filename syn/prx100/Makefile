@@ -146,3 +146,19 @@ check-board: build/check.img
 .PHONY: linux
 linux: linux-loader
 	bash linux/build.sh
+
+PC_DIV ?= 32
+export PC_DIV
+.PHONY: FORCE test-autoboot
+build/clock: FORCE
+	mkdir -p build
+	@echo $(PC_DIV) | cmp -s $@ - || echo $(PC_DIV) > $@
+
+build/boot00.hex: build/clock tools/firmware.py tools/autoboot.py ../../sd/bios/bochs_legacy \
+                   ../../sd/vgabios/vgabios-lgpl ../../sd/fd_1_44m/fdboot.img
+	python3 tools/autoboot.py build --divisor $(PC_DIV)
+
+test-autoboot: build/boot00.hex
+	iverilog -g2012 -s autoboot_tb -o build/autoboot_tb rtl/autoboot.v sim/autoboot_tb.v
+	cd build && vvp autoboot_tb
+	PYTHONPATH=tools python3 sim/autoboot_check.py $(PC_DIV)
