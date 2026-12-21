@@ -132,9 +132,13 @@ test-host:
 .PHONY: linux-loader
 linux-loader: build/linux.img
 
-build/linux.img: boot/linux.S
+build/%.img: boot/%.S
 	mkdir -p build
-	as --32 -o build/linux.o $<
-	ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ build/linux.o
+	as --32 -o build/$*.o $<
+	ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ build/$*.o
 	test "$$(stat -c %s $@)" = 512
 	truncate -s 1474560 $@
+
+.PHONY: check-board
+check-board: build/check.img
+	python3 tools/check_pc.py

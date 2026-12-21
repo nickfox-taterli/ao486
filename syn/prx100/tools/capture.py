@@ -17,10 +17,10 @@ def capture(device, path, skip):
         return image.convert("RGB")
 
 
-def check_bars(image):
+def check_bars(image, left=0, width=1280):
     # 只量每条中间, 留出色度抽样和采集卡缩放造成的边界误差.
     for index, bits in enumerate([7, 6, 3, 2, 5, 4, 1, 0]):
-        x = 160 * index + 80
+        x = left + (2 * index + 1) * width // 16
         sample = ImageStat.Stat(image.crop((x - 32, 100, x + 32, 620)))
         expected = [255 * bool(bits & mask) for mask in (4, 2, 1)]
         print(index, [round(c, 1) for c in sample.mean], [round(c, 1) for c in sample.stddev])
