@@ -201,7 +201,7 @@ build/net/bzImage: guest/kernel.sh ../prx100/linux/config.sh
 	mkdir -p build
 	bash guest/kernel.sh
 
-build/net/z7httpd: guest/web.c guest/exchange.h guest/index.html build/net/bzImage
+build/net/z7httpd: guest/web.c guest/exchange.h guest/request.h guest/index.html build/net/bzImage
 	cd guest && ld -m elf_i386 -r -b binary index.html -o ../build/net/index.o
 	$(LINUX)/output/bin/musl-gcc -march=i486 -Os -Wall -Wextra -fno-stack-protector -fcf-protection=none \
 		-static -no-pie -Wl,-z,noexecstack -s -o $@ $< build/net/index.o

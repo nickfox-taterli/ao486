@@ -15,6 +15,7 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 #include "exchange.h"
+#include "request.h"
 
 extern const unsigned char _binary_index_html_start[], _binary_index_html_end[];
 static uint32_t block[16384], cpu[4], seq;
@@ -67,12 +68,10 @@ static void probe(int fd, uint32_t seed) {
     struct sysinfo info;
     if (sysinfo(&info)) return;
     Result r = exchange(seed);
-    int len = snprintf(report, sizeof(report),
-        "{\"request\":%u,\"machine\":\"%s\",\"vendor\":\"%.12s\",\"kernel\":\"%s\","
-        "\"ram_kib\":%lu,\"uptime\":%ld,\"seed\":\"%08x\",\"answer\":\"%08x\","
-        "\"count\":%u,\"ms\":%u,\"ok\":%s}\n",
-        ++seq, os.machine, (char *)cpu, os.release, (info.totalram*info.mem_unit)/1024,
-        info.uptime, seed, r.value, r.count, r.ms, r.ok ? "true" : "false");
+    int len = snprintf(report, sizeof(report), PROBE_FORMAT,
+        ++seq, "Linux", os.machine, (char *)cpu, os.release,
+        (unsigned)((info.totalram*info.mem_unit)/1024), (unsigned)info.uptime,
+        seed, r.value, r.count, r.ms, r.ok ? "true" : "false");
     if (len <= 0 || len >= (int)sizeof(report)) return;
     fputs(report, stdout);
     fflush(stdout);
@@ -90,26 +89,25 @@ static void serve(int fd) {
         buf[n] = 0;
         if (strstr(buf, "\r\n\r\n")) break;
     }
-    if (!strncmp(buf, "GET / ", 6)) {
+    uint32_t seed;
+    switch (request(buf, &seed)) {
+    case HOME:
         reply(fd, "200 OK", "text/html; charset=utf-8", _binary_index_html_start,
               (size_t)(_binary_index_html_end-_binary_index_html_start));
-        return;
-    }
-    if (!strncmp(buf, "GET /favicon.ico ", 17)) {
+        break;
+    case ICON:
         reply(fd, "204 No Content", "image/x-icon", "", 0);
-        return;
+        break;
+    case PROBE:
+        probe(fd, seed);
+        break;
+    case BLOCK:
+        fill_block(block, seed);
+        reply(fd, "200 OK", "application/octet-stream", block, sizeof(block));
+        break;
+    default:
+        reply(fd, "404 Not Found", "text/plain", "Not found\n", 10);
     }
-    if ((!strncmp(buf, "GET /probe/", 11) || !strncmp(buf, "GET /block/", 11)) &&
-        strspn(buf+11, "0123456789ABCDEFabcdef")==8 && buf[19]==' ') {
-        uint32_t seed = strtoul(buf+11, NULL, 16);
-        if (buf[5]=='p') probe(fd, seed);
-        else {
-            fill_block(block, seed);
-            reply(fd, "200 OK", "application/octet-stream", block, sizeof(block));
-        }
-        return;
-    }
-    reply(fd, "404 Not Found", "text/plain", "Not found\n", 10);
 }
 
 int main(void) {

@@ -34,10 +34,10 @@ footer{font:13px var(--mono);margin-top:20px;flex-wrap:wrap;color:var(--dim)}
 <main>
 <header><strong>ao486 <small>/ Z7-Lite</small></strong><span id=state>等待客机响应</span></header>
 <h1>486 客机在线测试</h1>
-<p>这页由板上的 i486 Linux 通过 NE2000 发出. 浏览器会独立核对每次返回的数据.</p>
+<p>这页由板上的 486 客机 通过 NE2000 发出. 浏览器会独立核对每次返回的数据.</p>
 <div class=grid>
 <div><label>处理器标识</label><b id=cpu>…</b></div>
-<div><label>Linux 内核</label><b id=kernel>…</b></div>
+<div><label id=system>运行系统</label><b id=kernel>…</b></div>
 <div><label>客机总内存</label><b id=ram>…</b></div>
 </div>
 <section>
@@ -75,6 +75,7 @@ async function run(type){
       if(!d.ok||d.count!==1024||d.seed!==hex(seed)||d.answer!==hex(v))throw Error("端口数据不符");
       el("cpu").textContent=d.vendor;
       el("ram").textContent=d.ram_kib.toLocaleString()+" KiB";
+      el("system").textContent=d.system;
       el("kernel").textContent=d.kernel;
       el("seq").textContent="NE2000 / IRQ10 / #"+d.request;
       out.value="1024 轮全部通过, ARM 计时 "+d.ms+" ms";
