@@ -78,6 +78,19 @@ class Dummy:
 
 
 class HostTest(unittest.TestCase):
+    def test_wire_send(self):
+        sock = Mock()
+        data = bytes(61)
+        for result in (0, 60, BlockingIOError()):
+            sock.send.side_effect = [result, 61]
+            with self.subTest(result=result), self.assertRaises(OSError):
+                wire.transmit(sock, data)
+            sock.send.assert_called_once_with(data)
+            sock.reset_mock()
+        sock.send.side_effect = [len(data)]
+        wire.transmit(sock, data)
+        sock.send.assert_called_once_with(data)
+
     def test_wire_probe(self):
         board = Mock()
         board.register.return_value = 0

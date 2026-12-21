@@ -13,6 +13,9 @@ from board import Board
 
 MAC = bytes.fromhex('024860010001')
 TYPE = 0x88b5
+# 有些 Python 没导出这两个 Linux 常量, 数值来自 socket.h 和 if_packet.h.
+SOL_PACKET = getattr(socket,'SOL_PACKET',263)
+PACKET_QDISC_BYPASS = getattr(socket,'PACKET_QDISC_BYPASS',20)
 
 
 def info(b):
@@ -144,7 +147,14 @@ def sample(b):
     print(f'第 {value>>112} 帧, 共 {beats} 拍, 高半字节 {data}, 拼接 {steps}, 错误 {errors}')
 
 
-def check(b, device, rounds, bursts=0):
+def transmit(sock, packet):
+    # 一帧只交给网卡一次. 收不到或队列满都要报错, 重发会掩盖丢帧.
+    sent = sock.send(packet)
+    if sent != len(packet):
+        raise IOError(f'主机只发出 {sent}/{len(packet)} 字节')
+
+
+def check(b, device, rounds, bursts=0, direct=False):
     # 只在两台设备的地址间互发实验类型帧, 不用 ARP 或 DHCP.
     host = bytes.fromhex(Path('/sys/class/net',device,'address').read_text().strip().replace(':',''))
     kind = struct.pack('!H',TYPE)
@@ -161,6 +171,9 @@ def check(b, device, rounds, bursts=0):
     sizes = [1514,60,61,252,253,511,1024,127,14]
     with socket.socket(socket.AF_PACKET,socket.SOCK_RAW,socket.htons(TYPE)) as s:
         s.bind((device,TYPE))
+        if direct:
+            s.setsockopt(SOL_PACKET,PACKET_QDISC_BYPASS,1)
+            print('测试帧直接交给主机网卡, 本机抓包可能只看到板卡发来的帧',flush=True)
         s.settimeout(3)
         for i in range(rounds):
             for n in sizes:
@@ -174,14 +187,17 @@ def check(b, device, rounds, bursts=0):
                     raise IOError(f'第 {i+1} 轮发送帧不一致, 长度 {n}/{len(received)}, '
                                   f'偏移 {pos}, {received[pos:pos+12].hex()} 和 {expected[pos:pos+12].hex()}')
                 packet = (MAC+host+kind+os.urandom(n-14)).ljust(60,b'\0')
-                s.send(packet)
-                driver.receive(packet)
+                transmit(s,packet)
+                try:
+                    driver.receive(packet)
+                except TimeoutError as err:
+                    raise TimeoutError(f'第 {i+1} 轮, 主机向板卡发了 {len(packet)} 字节, {err}') from err
             print(f'第 {i+1} 轮通过, 共 {len(sizes)} 种帧长, 含前后两端的填充和接收 FCS',flush=True)
         # 一次把八个大包交给网卡. 等它收完才清一次中断, 然后连续读出环里的八个包.
         for i in range(bursts):
             packets = [MAC+host+kind+os.urandom(1500) for _ in range(8)]
             for packet in packets:
-                s.send(packet)
+                transmit(s,packet)
             target = rounds*len(sizes) + 8*(i+1)
             deadline = time.monotonic()+2
             while info(b)['rx'] != target & 65535:
@@ -213,11 +229,14 @@ if __name__=='__main__':
     p.add_argument('--serial')
     p.add_argument('--divisor',type=int,default=1)
     p.add_argument('--check',metavar='网口名',help='会停下 486, 需要本机有发以太网帧的权限')
+    p.add_argument('--direct',action='store_true',help='主机并发传大文件时, 测试帧不经过本机排队规则')
     p.add_argument('--speed',choices=['auto','10','100','1000'],help='仅独立网口探针可选, 单位 Mb/s')
     p.add_argument('--sample',action='store_true',help='读独立网口探针锁住的帧头, 低速时每拍一个半字节')
     p.add_argument('--rounds',type=int,default=1)
     p.add_argument('--bursts',type=int,default=0,help='在互发后额外测多少串连续大包')
     args = p.parse_args()
+    if args.direct and not args.check:
+        p.error('--direct 只用于 --check')
     if not 1<=args.rounds<=7000 or not 0<=args.bursts<=7000:
         p.error('互发轮数范围是 1 到 7000, 连续大包串数是 0 到 7000')
     with Board(args.serial,args.divisor) as board:
@@ -225,6 +244,6 @@ if __name__=='__main__':
         if args.speed:
             speed(board,args.speed)
         if args.check:
-            check(board,args.check,args.rounds,args.bursts)
+            check(board,args.check,args.rounds,args.bursts,args.direct)
         if args.sample:
             sample(board)
