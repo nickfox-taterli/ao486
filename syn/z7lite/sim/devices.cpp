@@ -1,5 +1,6 @@
 #include "timer.h"
 #include "input.h"
+#include "floppy.h"
 #include "vga.h"
 #include <cassert>
 #include <cstdio>
@@ -78,7 +79,24 @@ static void test_input() {
     assert(s.read(2)==4 && s.read(0)=='A' && s.read(2)==1);
 }
 
+static void test_floppy() {
+    Floppy f;
+    f.image.resize(1474560);
+    for(int i=0;i<1024;i++) f.image[17*512+i]=u8(i*7+1);
+    Interrupts pic;
+    Memory mem(2);
+    f.dma.write(4,0); f.dma.write(4,0xfe);
+    f.dma.write(5,0xff); f.dma.write(5,3);
+    f.dma.write(0x81,1);
+    f.dma.write(10,2);
+    for(u8 x:{0xe6,0,0,0,18,2,18,27,255}) f.write(0x3f5,x,mem,pic);
+    assert(f.reads==2 && pic.master.irr==64 && f.read(0x3f4)==0xd0);
+    assert(f.read(0x3f5)==4 && f.read(0x3f5)==0);
+    for(int i=0;i<1024;i++) assert(mem.ram[65536+u16(0xfe00+i)]==u8(i*7+1));
+}
+
 int main() {
+    test_floppy();
     test_input();
     test_vga();
     test_timer();
