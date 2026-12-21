@@ -1,0 +1,168 @@
+"""通过下载器启动 PRX100 上的 ao486, 查看 CPU, 磁盘和视频状态."""
+
+import argparse
+import math
+from pathlib import Path
+import sys
+import time
+
+from board import Board
+from inputs import keyboard, mouse, text_keys
+from firmware import BIOS, VGABIOS, FLOPPY, FD_BASE, EMPTY_CHS, setup
+
+
+def status(board):
+    regs = board.batch([board.packet(3, i) for i in (0, 1, 2, 3, 4, 6, 8)])
+    control, cpu, io, disk, counts, ps2, video = (int.from_bytes(v, "little") for v in regs)
+    flags = board.status()
+    print(f"板卡 {flags:02x}  CPU {control >> 32} Hz  控制 {control & 0xffff:04x}  "
+          f"内存 {(control >> 8) & 255} MiB  键鼠 {ps2:x}")
+    print(f"CS:EIP {cpu >> 32 & 0xffff:04x}:{cpu & 0xffffffff:08x}  "
+          f"EAX {cpu >> 64 & 0xffffffff:08x}  ESP {cpu >> 96:08x}  "
+          f"状态 {cpu >> 48 & 0xffff:04x}  POST {io >> 120:02x}  "
+          f"中断 {io >> 112 & 255:02x}  IRQ {io >> 96 & 0xffff:04x}")
+    print(f"周期 {counts & 0xffffffff}  访存 {counts >> 32 & 0xffffffff}  "
+          f"I/O {counts >> 64 & 0xffffffff}  显存 {counts >> 96}  "
+          f"末地址 {io & 0xffffffff:08x}  末端口 {io >> 32 & 0xffffffff:08x}")
+    print(f"磁盘 读 {disk >> 64 & 0xffffffff} 写 {disk >> 96} 扇区  "
+          f"LBA {disk >> 32 & 0xffffffff}  状态 {disk & 0xffff:04x}")
+    print(f"VGA {video & 0xffff}x{video >> 16 & 0xffff}  "
+          f"帧 {video >> 32 & 0xffffffff}  丢帧 {video >> 64 & 0xffff}  "
+          f"溢出 {video >> 80 & 0xffff}  HDMI 帧 {video >> 96 & 0xffff}  "
+          f"缺行 {video >> 112}", flush=True)
+
+
+def geometry(path, chs=None):
+    if path is None:
+        return EMPTY_CHS
+    size = path.stat().st_size
+    if size == 0 or size % 512:
+        raise ValueError("原始硬盘镜像须按 512 字节对齐")
+    # 最后一个柱面允许补零. 老系统的 CHS 要和分区时一致, 可以显式给出.
+    if chs is None:
+        chs = ((size + 516095) // 516096, 16, 63)
+    if math.prod(chs) * 512 < size:
+        raise ValueError("指定的 CHS 装不下整张硬盘镜像")
+    return chs
+
+
+def upload(board, path, address, verify, cleared=False):
+    sent = 0
+    start = time.monotonic()
+    with path.open("rb") as file:
+        while block := file.read(65536):
+            if not cleared or block.count(0) < len(block):
+                board.write(address, block)
+                sent += len(block)
+            if verify and board.read(address, len(block)) != block:
+                raise IOError(f"{path.name} 在 {address:08x} 处回读不一致")
+            address += len(block)
+    print(f"{path.name} 已传 {sent / 1024:g} KiB, {time.monotonic()-start:.2f} s", flush=True)
+
+
+def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=False):
+    if not board.status() & 1:
+        raise RuntimeError("DDR 还没校准")
+    hz = board.register(0) >> 32
+    if not 10000000 <= hz <= 100000000:
+        raise RuntimeError("请先下载整机位流")
+    chs = geometry(hdd, chs)
+    config = list(setup(hz, ram, chs, floppy is not None, remote))
+    images = [(BIOS, 65536), (VGABIOS, 32768)]
+    if floppy is not None:
+        images.append((floppy, 1474560))
+    for path, size in images:
+        if path.stat().st_size != size:
+            raise ValueError(f"{path.name} 应为 {size} 字节")
+
+    board.register(0, 0)
+    # 本地硬盘和 RAM 一起清零, 上传时可跳过大段空白扇区.
+    total = (ram << 20) + (0 if remote else math.prod(chs) * 512)
+    board.register(5, total >> 4)
+    start = time.monotonic()
+    while board.register(5):
+        if time.monotonic() - start > 60:
+            raise TimeoutError("DDR 清零超时")
+        time.sleep(0.01)
+    print(f"已清零 {total >> 10} KiB, {time.monotonic()-start:.2f} s, CHS {chs}", flush=True)
+    upload(board, BIOS, 0xf0000, verify)
+    upload(board, VGABIOS, 0xc0000, verify)
+    if floppy is not None:
+        upload(board, floppy, FD_BASE, verify)
+    if hdd and not remote:
+        upload(board, hdd, ram << 20, verify, cleared=True)
+    board.registers(config)
+    if board.register(0) & 0xffff != config[-1][1]:
+        raise IOError("启动控制字回读不匹配")
+    print(f"CPU 已运行, {hz} Hz", flush=True)
+    return chs
+
+
+def console(board):
+    # 先读一个字节看剩余长度, 再成批取出. 每读一次就会弹出一个字符.
+    overflow = False
+    while True:
+        data = board.register(7)
+        overflow |= bool(data & (1 << 24))
+        if not data & 0x100:
+            break
+        out = bytearray([data & 255])
+        left = ((data >> 9) & 0x7fff) - 1
+        while left > 0:
+            replies = board.batch([board.packet(3, 7)] * min(96, left))
+            out.extend(item[0] for item in replies if item[1] & 1)
+            left -= len(replies)
+        sys.stdout.buffer.write(out)
+        sys.stdout.buffer.flush()
+    if overflow:
+        print("COM1 输出曾经溢出", file=sys.stderr)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serial")
+    parser.add_argument("--divisor", type=int, default=0, help="TCK = 30 MHz / (1 + divisor)")
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("status", help="读 CPU 和外设计数器")
+    sub.add_parser("stop", help="让 PC 保持复位并显示彩条")
+    sub.add_parser("console", help="取走 COM1 及调试端口的输出")
+    start = sub.add_parser("boot", help="复位并启动, 不带参数就从仓库里的 FreeDOS 软盘启动")
+    start.add_argument("--ram", type=int, default=32, help="内存 MiB")
+    start.add_argument("--floppy", type=Path)
+    start.add_argument("--hdd", type=Path, help="原始 IDE 硬盘镜像, 默认从硬盘启动")
+    start.add_argument("--chs", type=int, nargs=3, metavar=("C", "H", "S"))
+    start.add_argument("--verify", action="store_true", help="逐字节核对上传内容")
+    for action in ("key", "type"):
+        entry = sub.add_parser(action, help="按组合键" if action == "key" else "输入英文文本")
+        entry.add_argument("--delay", type=float, default=0.04, help="每键间隔秒数")
+        if action == "key":
+            entry.add_argument("keys", nargs="+", help="如 alt+f4 enter")
+        else:
+            entry.add_argument("text")
+            entry.add_argument("--enter", action="store_true")
+    move = sub.add_parser("mouse", help="相对位移, 向右和向下为正")
+    move.add_argument("dx", type=int)
+    move.add_argument("dy", type=int)
+    move.add_argument("--buttons", type=int, choices=range(8), default=0, help="左 1, 右 2, 中 4")
+    move.add_argument("--click", action="store_true", help="移动后松开按键")
+    args = parser.parse_args()
+    with Board(args.serial, args.divisor) as board:
+        if args.action == "boot":
+            floppy = args.floppy or (None if args.hdd else FLOPPY)
+            boot(board, args.ram, floppy, args.hdd, args.chs, verify=args.verify)
+        elif args.action == "status":
+            status(board)
+        elif args.action == "stop":
+            board.register(0, 0)
+        elif args.action == "console":
+            console(board)
+        elif args.action == "key":
+            keyboard(board, (k.split("+") for k in args.keys), args.delay)
+        elif args.action == "type":
+            keyboard(board, text_keys(args.text + ("\n" if args.enter else "")), args.delay)
+        elif args.action == "mouse":
+            mouse(board, args.dx, args.dy, args.buttons, args.click)
+
+
+if __name__ == "__main__":
+    main()

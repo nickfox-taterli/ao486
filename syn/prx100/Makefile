@@ -124,3 +124,7 @@ test-scanout:
 	iverilog -g2012 -s scanout_tb -o build/scanout_tb rtl/pixel_queue.v rtl/vga_capture.v \
 		rtl/scanout.v rtl/ddr_mux.v ../../rtl/common/simple_fifo.v sim/scanout_tb.v
 	vvp build/scanout_tb
+
+.PHONY: test-host
+test-host:
+	PYTHONPATH=tools python3 sim/test_host.py
