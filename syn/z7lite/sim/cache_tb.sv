@@ -1,0 +1,97 @@
+// 单独测缓存的别名、跨字、全失效和编号回绕. 每次先给同步读留一拍.
+module cache_tb;
+    bit clk, rst_n, control, enable, purge;
+    bit [31:0] address, payload;
+    bit [63:0] answer;
+    bit [3:0] size;
+    bit paging, user_access, fetch, load, store, rmw, take, fill, cacheable;
+    wire can_probe, hit;
+    wire [63:0] cached;
+    wire [31:0] ihits, dhits;
+    hot_cache dut(.*);
+    always #5 clk=!clk;
+    task step;
+        @(negedge clk);
+    endtask
+    task expect_hit(input [63:0] expected);
+        step();
+        if(!hit || cached!==expected) $fatal(1,"没读对缓存, 地址 %h, 数据 %h",address,cached);
+        take=1;
+        step();
+        take=0;
+    endtask
+    task expect_miss;
+        step();
+        if(hit!==0) $fatal(1,"不该命中 %h",address);
+    endtask
+    task respond;
+        fill=1;
+        step();
+        fill=0;
+    endtask
+    initial begin
+        repeat(3) step();
+        rst_n=1; control=1; enable=1;
+        step();
+        control=0;
+        repeat(8192) step();
+        if(!can_probe) $fatal(1,"没有退出全清");
+        fetch=1; paging=1; size=8; address=32'h56780011;
+        answer=64'h0123456789abcdef; cacheable=1;
+        expect_miss();
+        respond();
+        expect_hit(answer);
+        address=32'h56780012;
+        expect_miss();
+        address=32'h56780011;
+        user_access=1;
+        expect_miss();
+        user_access=0; paging=0;
+        expect_miss();
+        paging=1; size=4;
+        expect_miss();
+        fetch=0; load=1; address=32'h00001200;
+        respond();
+        expect_hit(64'h89abcdef);
+        rmw=1;
+        expect_miss();
+        rmw=0; store=1; load=0; address=32'h00003200;
+        payload=32'hf00dcafe;
+        respond();
+        store=0; load=1; address=32'h00001200;
+        expect_miss();
+        address=32'h00003200;
+        expect_hit(64'hf00dcafe);
+        store=1; load=0; address=32'h000041fe;
+        respond();
+        step();
+        store=0; load=1; address=32'h00003200;
+        expect_miss();
+        cacheable=0;
+        respond();
+        expect_miss();
+        cacheable=1;
+        control=1; enable=0;
+        step();
+        control=0; fetch=1; load=0; size=8; address=32'h56780011;
+        expect_miss();
+        control=1; enable=1;
+        step();
+        control=0;
+        expect_miss();
+        respond();
+        expect_hit(answer);
+        purge=1;
+        repeat(16381) step();
+        purge=0;
+        if(can_probe) $fatal(1,"编号回绕没有清空");
+        repeat(8192) step();
+        purge=1;
+        repeat(2) step();
+        purge=0;
+        expect_miss();
+        if(ihits!=2 || dhits!=2) $fatal(1,"计数器多算了");
+        $display("BRAM cache PASS");
+        $finish;
+    end
+endmodule

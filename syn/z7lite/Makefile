@@ -91,3 +91,9 @@ sim-gp:
 	mkdir -p build
 	iverilog -g2012 -s gp_tb -o build/gp.vvp rtl/gp_slave.v sim/gp_tb.sv
 	vvp build/gp.vvp
+
+.PHONY: sim-cache
+sim-cache:
+	mkdir -p build
+	iverilog -g2012 -s cache_tb -o build/cache.vvp rtl/hot_cache.v sim/cache_tb.sv
+	vvp build/cache.vvp
