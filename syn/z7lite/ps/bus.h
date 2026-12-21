@@ -14,9 +14,47 @@
 struct Bus {
     Vz7_pc dut;
     u64 cycles = 0;
+#ifdef MODEL_HP
+    Memory *ddr=nullptr;
+    u32 address=0, delay=0, enables=0, word=0;
+    void share(Memory &mem) { ddr=&mem; }
+    // 和 PS 页表遍历共用同一份 RAM. 插入等待周期, 每拍只搬四个字节.
+    void beat() {
+        dut.ddr_rsp=0;
+        if(!delay || --delay>3) return;
+        auto *ptr=ddr->ram.data()+address;
+        if(enables) {
+            for(int i=0;i<4;i++) if(enables&(1u<<i)) ptr[i]=u8(word>>(8*i));
+            dut.ddr_rsp=2ull<<32;
+            delay=0;
+        } else {
+            memcpy(&word,ptr,4);
+            dut.ddr_rsp=(u64(delay ? 1 : 3)<<32)|word;
+            address+=4;
+        }
+    }
+    void issue(u64 req) {
+        if(!(req>>61)) return;
+        if(!ddr || delay || req>>61==3) throw std::runtime_error("HP0 重叠请求");
+        address=(req>>34)&0x07fffffc;
+        enables=(req>>62) ? 0 : req&15;
+        word=u32(req>>4);
+        if(!enables) address&=~15u;
+        if(address>=ddr->ram.size()) throw std::runtime_error("HP0 越界");
+        delay=6+(cycles&3);
+    }
+#else
+    void share(Memory &) { throw std::runtime_error("模型没启用 HP0"); }
+#endif
     void tick() {
         dut.clk = 0;
+#ifdef MODEL_HP
+        beat();
+#endif
         dut.eval();
+#ifdef MODEL_HP
+        if(dut.rst_n) issue(dut.ddr_req);
+#endif
         dut.clk = 1;
         dut.eval();
         ++cycles;
@@ -32,6 +70,10 @@ struct Bus {
     u32 read(u32 i) {
         dut.rd_reg = i;
         tick();
+#ifdef MODEL_HP
+        // 第 14 个寄存器在 z7_top 里接 HP0 的忙信号, 仿真由上面的延时计数代替.
+        if(i==14) return delay!=0;
+#endif
         return dut.rd_data;
     }
     void write(u32 i,u32 v) {
@@ -44,7 +86,8 @@ struct Bus {
     }
 };
 #else
-struct Bus {
+#include "shared.h"
+struct Bus : Shared {
     volatile u32 *base;
     Bus() {
         int fd = open("/dev/mem", O_RDWR|O_SYNC);
@@ -68,15 +111,26 @@ struct Service {
     bool verbose = false;
     std::unique_ptr<History> history;
     u64 purges=0;
-    bool accelerated=false;
+    bool accelerated=false, hp=false, live=false;
+    void halt() {
+        bus.write(0,0);
+        live=false;
+        for(int i=0;i<8;++i) bus.read(0);
+        if(hp) for(int i=0;bus.read(14);++i)
+            if(i==5000) throw std::runtime_error("等 HP0 排空超时");
+    }
+    ~Service() { if(live) bus.write(0,0); }
     void reset(Memory &mem,bool enabled=true) {
         u32 id=bus.read(8);
-        accelerated=id==0x5a374102;
+        hp=id==0x5a374103;
+        accelerated=hp || id==0x5a374102;
         if(!accelerated && id != 0x5a374101) throw std::runtime_error("PL 版本不符, 请先装入 pc 位流");
-        bus.write(0,0);
-        for(int i=0;i<8;++i) bus.read(0);
-        bus.write(0,1);
+        halt();
         mem.cache=enabled && accelerated;
+        mem.direct=mem.cache && hp;
+        if(mem.direct) bus.share(mem);
+        bus.write(0,1);
+        live=true;
         if(accelerated) bus.write(7,mem.cache);
     }
     void trace() {
@@ -85,6 +139,8 @@ struct Service {
                 mode&65535,ip,mode>>16,ax,sp,bus.read(0));
     }
     void stats(const Memory &mem) {
+        if(hp) fprintf(stderr,"hp=%d maps=%llu ifill=%u dfill=%u hp_store=%u\n",
+            mem.direct,(unsigned long long)mem.maps,bus.read(11),bus.read(12),bus.read(13));
         if(accelerated) fprintf(stderr,"cache=%d ihit=%u dhit=%u flush=%llu\n",
             mem.cache,bus.read(9),bus.read(10),(unsigned long long)purges);
         fprintf(stderr,"poll=%llu fetch=%llu read=%llu write=%llu check=%llu in=%llu out=%llu "
@@ -97,6 +153,7 @@ struct Service {
     template<class PC> void step(PC &pc) {
         ++polls;
         u32 status = bus.read(0);
+        if(status & BusError) throw std::runtime_error("HP0 传输失败, 请检查 DDR 和 PS 配置");
         if(status & Accepted) {
             ++irqs;
             pc.ack();
@@ -129,17 +186,30 @@ struct Service {
                 bus.write(4,vector<0 ? 0 : (0x100|vector));
             }
         }
-        else result = pc.mem.cycle(pc.video,status,cr3,addr,value);
+        else {
+            if(pc.mem.direct) __sync_synchronize();
+            result = pc.mem.cycle(pc.video,status,cr3,addr,value);
+        }
         if(history) history->record(bus,status,addr,value,cr3,result);
         if(verbose) fprintf(stderr,"%04x a=%08x v=%016llx result=%x\n",status,addr,
                             (unsigned long long)value,result);
         // 写命令完成前就通知 PL 作废旧副本, 不能等下一轮轮询.
+        if(pc.mem.direct) {
+            __sync_synchronize();
+            if(!pc.mem.flush)
+                for(u32 i=0;i<pc.mem.edits;++i) bus.write(9,pc.mem.dirty[i]);
+            pc.mem.edits=0;
+        }
         if(pc.mem.cache && pc.mem.flush) {
             bus.write(7,1);
             ++purges;
             pc.mem.flush=false;
         }
-        if(result & (Page | Retry | Alignment)) {
+        if(result==Mapped) {
+            // 这次只填页号, 事务本身会由 PL 执行, 不能重复统计或回复.
+            --counts[op];
+            bus.write(8,u32(value));
+        } else if(result & (Page | Retry | Alignment)) {
             if(result & Page) bus.write(1,u32(value));
             bus.write(3,result);
         } else if(op == Store || op == Out || op == Check) {

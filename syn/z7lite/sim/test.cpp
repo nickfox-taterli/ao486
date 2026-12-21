@@ -44,7 +44,8 @@ int main(int argc,char **argv) {
     bool pass=pc.text=="RPVFMCI" && pc.code==0xa048600d && service.irqs==1 && pc.mem.faults==1 &&
         pc.mem.pte(0x3ffe)==0x12345678 && pc.mem.pte(0x5000)==1 && pc.mem.pte(0x5004)==1;
     if(pc.mem.cache) pass=pass && service.bus.read(9)>1000 && service.bus.read(10)>1000;
-    service.bus.write(0,0);
+    if(pc.mem.direct) pass=pass && pc.mem.maps>0 && service.bus.read(13)>1000;
+    service.halt();
     puts(pass ? "Z7 x86 PASS" : "Z7 x86 FAIL");
     return pass ? 0 : 1;
 }

@@ -97,7 +97,7 @@ int main(int argc,char **argv) try {
     service.stats(pc.mem);
     if(service.history) service.history->save();
     remote.snapshot(pc,service,std::chrono::duration<double>(clock::now()-start).count(),false,true);
-    service.bus.write(0,0);
+    service.halt();
     if(text) std::ofstream(text)<<pc.video.text();
     fprintf(stderr,"%s",pc.video.text().c_str());
     if(pc.kbc.reset) fprintf(stderr,"guest reset\n");

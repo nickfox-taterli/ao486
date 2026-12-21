@@ -28,7 +28,7 @@ build/probe.rom: sim/probe.S
 CXXFLAGS := -std=c++17 -D_FILE_OFFSET_BITS=64 -O3 -Wall -Wextra -Ips
 VINC = $(shell verilator -getenv VERILATOR_ROOT)/include
 MODEL_CXX = $(CXXFLAGS) -DMODEL -Ibuild/model -isystem $(VINC) -pthread
-build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/history.h ps/memory.h ps/timer.h
+build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/history.h ps/memory.h ps/timer.h ps/shared.h
 	$(CXX) $(MODEL_CXX) $(filter-out %.h,$^) build/model/libverilated.a -o $@
 
 .PHONY: sim-test
@@ -52,7 +52,7 @@ ARM_FLAGS := $(CXXFLAGS) -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard
 build/ao486: ps/main.cpp $(wildcard ps/*.h)
 	mkdir -p build
 	$(ARM_CXX) $(ARM_FLAGS) $< -o $@
-build/probe-arm: sim/test.cpp ps/memory.h ps/bus.h ps/history.h ps/timer.h
+build/probe-arm: sim/test.cpp ps/memory.h ps/bus.h ps/history.h ps/timer.h ps/shared.h
 	mkdir -p build
 	$(ARM_CXX) $(ARM_FLAGS) $< -o $@
 
@@ -108,7 +108,7 @@ build/memory: sim/memory.cpp ps/memory.h
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) $< -o $@
 
-test: lint sim-gp sim-hp sim-physical sim-cache sim-memory sim-devices sim-test
+test: lint sim-gp sim-hp sim-physical sim-cache sim-memory sim-devices sim-test sim-direct
 
 .PHONY: runtime
 runtime: build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img
@@ -132,3 +132,19 @@ sim-physical:
 	mkdir -p build
 	iverilog -g2012 -s physical_tb -o build/physical.vvp rtl/hp_cache.v sim/physical_tb.sv
 	vvp build/physical.vvp
+
+HP_DEFS = $(CXXFLAGS) -DMODEL -DMODEL_HP -Ibuild/hp-model -isystem $(VINC) -pthread
+build/hp-model/Vz7_pc__ALL.a: $(CPU_RTL) rtl/hp_cache.v $(wildcard $(CORE)/autogen/*.v)
+	mkdir -p build/hp-model
+	verilator --cc --build -j 2 --Mdir build/hp-model $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v
+
+build/sim-direct: sim/test.cpp build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)
+	$(CXX) $(HP_DEFS) $(filter-out %.h,$^) build/hp-model/libverilated.a -o $@
+
+build/sim-pc-hp: ps/main.cpp build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)
+	$(CXX) $(HP_DEFS) $(filter-out %.h,$^) build/hp-model/libverilated.a -o $@
+
+.PHONY: sim-direct
+sim-direct: build/sim-direct build/probe.rom
+	build/sim-direct build/probe.rom
+	build/sim-direct build/probe.rom --no-cache
