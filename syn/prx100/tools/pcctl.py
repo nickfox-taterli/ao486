@@ -10,7 +10,7 @@ import bzboot
 import ide_host
 from board import Board
 from inputs import keyboard, mouse, text_keys
-from firmware import BIOS, VGABIOS, FLOPPY, FD_BASE, EMPTY_CHS, setup
+from firmware import BIOS, VGABIOS, FLOPPY, FD_BASE, EMPTY_CHS, scratch_disk, setup
 
 
 def status(board):
@@ -91,6 +91,9 @@ def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=
     upload(board, VGABIOS, 0xc0000, verify)
     if floppy is not None:
         upload(board, floppy, FD_BASE, verify)
+    if not hdd:
+        for sector, part in scratch_disk():
+            board.write((ram << 20) + 512 * sector, part)
     if hdd and not remote:
         upload(board, hdd, ram << 20, verify, cleared=True)
     for addr, data in payloads:

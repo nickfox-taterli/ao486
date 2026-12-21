@@ -29,6 +29,7 @@ class Dummy:
         if addr == 5:
             if val:
                 self.lines = val
+                self.mem = {addr: data for addr, data in self.mem.items() if addr >= 16 * val}
             return 0
         if addr == 3 and val == 1:
             self.acked = True

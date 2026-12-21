@@ -13,6 +13,29 @@ MAILBOX = 0x0f7e0000
 EMPTY_CHS = (16, 16, 63)
 
 
+def scratch_disk():
+    """空白临时硬盘上建一个 FAT16 分区, 只返回清零后还需要填的扇区."""
+    cylinders, heads, spt = EMPTY_CHS
+    sectors = (cylinders * heads - 1) * spt
+    mbr = bytearray(512)
+    mbr[:2] = bytes.fromhex("cd 18")
+    struct.pack_into("<8BII", mbr, 446, 0, 1, 1, 0, 4, heads-1, spt, cylinders-1, spt, sectors)
+    mbr[510:] = bytes.fromhex("55 aa")
+    yield 0, bytes(mbr)
+
+    # 一簇两个扇区. 两份 FAT 各 32 个扇区, 根目录留 512 项.
+    boot = bytearray(512)
+    boot[:11] = bytes.fromhex("eb 3c 90") + b"MSDOS5.0"
+    struct.pack_into("<HBHBHHBHHHII", boot, 11, 512, 2, 1, 2, 512, sectors, 0xf8,
+                     32, spt, heads, spt, 0)
+    struct.pack_into("<BBBI11s8s", boot, 36, 0x80, 0, 0x29, 0x486100, b"NO NAME    ", b"FAT16   ")
+    boot[62:64] = mbr[:2]
+    boot[510:] = mbr[510:]
+    yield spt, bytes(boot)
+    for offset in (1, 33):
+        yield spt + offset, bytes.fromhex("f8 ff ff ff") + bytes(508)
+
+
 def identify(chs):
     cylinders, heads, spt = chs
     total = cylinders * heads * spt
