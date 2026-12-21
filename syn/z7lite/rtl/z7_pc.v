@@ -1,0 +1,45 @@
+// PS 写 1 放开 CPU. 复位期间 GP0 仍然能读到版本号和状态.
+module z7_pc(
+    input clk, input rst_n,
+    input [3:0] rd_reg, output reg [31:0] rd_data,
+    input wr_en, input [3:0] wr_reg, input [31:0] wr_data
+);
+    reg run;
+    reg [7:0] vector;
+    reg pending, accepted;
+    wire done;
+    wire [127:0] trace;
+    wire [31:0] reply;
+    always @(posedge clk) begin
+        if(!rst_n) run <= 0;
+        else if(wr_en && wr_reg == 0) run <= wr_data[0];
+        // 先保持向量到应答, 再等 PS 取走. 不能漏掉一拍的 INTA.
+        if(!run) begin
+            accepted <= 0;
+            pending <= 0;
+        end else if(done) begin
+            pending <= 0;
+            accepted <= 1;
+        end else if(wr_en && wr_reg == 4) begin
+            vector <= wr_data[7:0];
+            pending <= wr_data[8];
+            accepted <= 0;
+        end
+    end
+
+    ao486 cpu(
+        .clk(clk), .rst_n(run), .trace(trace),
+        .interrupt_do(pending), .interrupt_vector(vector), .interrupt_done(done),
+        .host_rd_reg(rd_reg), .host_rd_data(reply),
+        .host_wr_en(wr_en), .host_wr_reg(wr_reg), .host_wr_data(wr_data)
+    );
+    always @(*) case(rd_reg)
+        0: rd_data = {16'd0, run, accepted, pending, reply[12:0]};
+        4: rd_data = trace[31:0];
+        5: rd_data = trace[63:32];
+        6: rd_data = trace[95:64];
+        7: rd_data = trace[127:96];
+        8: rd_data = 32'h5a374101;
+        default: rd_data = reply;
+    endcase
+endmodule

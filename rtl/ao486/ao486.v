@@ -37,7 +37,15 @@ module ao486 (
     input               interrupt_do,
     input   [7:0]       interrupt_vector,
     output              interrupt_done,
-    
+
+`ifdef AO486_SPLIT
+    // 小片子把访存和外设请求一起交给 PS.
+    input   [3:0]       host_rd_reg,
+    output  [31:0]      host_rd_data,
+    input               host_wr_en,
+    input   [3:0]       host_wr_reg,
+    input   [31:0]      host_wr_data
+`else
     //-------------------------------------------------------------------------- Altera Avalon memory bus
     output      [31:0]  avm_address,
     output      [31:0]  avm_writedata,
@@ -62,6 +70,7 @@ module ao486 (
     output  [31:0]      avalon_io_writedata,
     
     input               avalon_io_waitrequest
+`endif
 );
 
 //------------------------------------------------------------------------------
@@ -281,6 +290,7 @@ wire [2:0]  io_write_length;
 wire [31:0] io_write_data;
 wire        io_write_done;
 
+`ifndef AO486_SPLIT
 avalon_io avalon_io_inst(
     .clk                (clk),
     .rst_n              (rst_n),
@@ -313,6 +323,7 @@ avalon_io avalon_io_inst(
     .avalon_io_writedata           (avalon_io_writedata),           //output [31:0]
     .avalon_io_waitrequest         (avalon_io_waitrequest)          //input
 );
+`endif
 
 //------------------------------------------------------------------------------
 
@@ -448,7 +459,11 @@ wire        exe_reset;
 wire        wr_reset;
 
 
+`ifdef AO486_SPLIT
+split_memory memory_inst(
+`else
 memory memory_inst(
+`endif
     .clk                (clk),
     .rst_n              (rst_n),
     
@@ -547,7 +562,24 @@ memory memory_inst(
     .rd_reset                      (rd_reset),                      //input
     .exe_reset                     (exe_reset),                     //input
     .wr_reset                      (wr_reset),                      //input
-    
+
+`ifdef AO486_SPLIT
+    .io_read_do                    (io_read_do),
+    .io_read_address               (io_read_address),
+    .io_read_length                (io_read_length),
+    .io_read_data                  (io_read_data),
+    .io_read_done                  (io_read_done),
+    .io_write_do                   (io_write_do),
+    .io_write_address              (io_write_address),
+    .io_write_length               (io_write_length),
+    .io_write_data                 (io_write_data),
+    .io_write_done                 (io_write_done),
+    .host_rd_reg                   (host_rd_reg),
+    .host_rd_data                  (host_rd_data),
+    .host_wr_en                    (host_wr_en),
+    .host_wr_reg                   (host_wr_reg),
+    .host_wr_data                  (host_wr_data)
+`else
     // avalon master
     .avm_address                   (avm_address),                   //output [31:0]
     .avm_writedata                 (avm_writedata),                 //output [31:0]
@@ -558,6 +590,7 @@ memory memory_inst(
     .avm_waitrequest               (avm_waitrequest),               //input
     .avm_readdatavalid             (avm_readdatavalid),             //input
     .avm_readdata                  (avm_readdata)                   //input [31:0]
+`endif
 );
 
 //------------------------------------------------------------------------------
