@@ -32,3 +32,11 @@ build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/memory.h
 .PHONY: sim-test
 sim-test: build/sim-test build/probe.rom
 	build/sim-test build/probe.rom
+
+.PHONY: sim-devices
+sim-devices: build/devices
+	build/devices
+
+build/devices: sim/devices.cpp $(wildcard ps/*.h)
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) $< -o $@
