@@ -94,6 +94,15 @@ def check_linux(board, out, ram, device, big_file=False):
     type_line(board, "cat /mnt/test.txt && umount /mnt")
     type_line(board, """awk 'BEGIN {print 3.25*4}' >/dev/ttyS0""")
     until(lambda: received(b"\n13\r\n") or b"\n13\n" in log, 10, "浮点模拟结果不符")
+    # 老版 nanosleep 缺失时, BusyBox 也可能返回成功. 主机独立量一下两条消息间隔.
+    type_line(board, "{ echo timer-start; sleep 3; echo timer-end; } >/dev/ttyS0")
+    until(lambda: received(b"timer-start"), 10, "没有收到计时起点")
+    start = time.monotonic()
+    until(lambda: received(b"timer-end"), 10, "没有收到计时终点")
+    elapsed = time.monotonic()-start
+    if not 2.6 <= elapsed <= 5:
+        raise IOError(f"sleep 3 实际耗时 {elapsed:.2f} s")
+    print(f"Linux sleep 3 的串口标记相隔 {elapsed:.2f} s")
     type_line(board, "dd if=/dev/input/event1 of=/tmp/e bs=16 count=4")
     time.sleep(1)
     mouse(board, -17, 9, 1, True)
