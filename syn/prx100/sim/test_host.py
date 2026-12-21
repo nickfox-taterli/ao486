@@ -166,7 +166,9 @@ class HostTest(unittest.TestCase):
             self.assertFalse(check_os.file_matches(dev, 64, b"TEST    TXT", b"dato"))
 
     def test_windows(self):
-        report = b"Windows 4.00\r\nCPUID   GeniuneAO486\r\nResult   PASS\r\n"
+        report = (b"Windows 4.00   build 1111\r\nCPUID   GeniuneAO486     RAM   32272 KiB\r\n\r\n"
+                  b"1 MiB memory pattern    PASS   (1554 ms)\r\n64 KiB file round trip     PASS\r\n"
+                  b"\r\nResult   PASS\r\n")
         data = bytearray()
         value = 0
         for i in range(16384):
@@ -175,6 +177,10 @@ class HostTest(unittest.TestCase):
         check_win95.verify(report, data)
         with self.assertRaises(ValueError):
             check_win95.verify(report.replace(b"PASS", b"FAIL"), data)
+        with self.assertRaises(ValueError):
+            check_win95.verify(report.replace(b"PASS", b"FAIL", 1), data)
+        with self.assertRaises(ValueError):
+            check_win95.verify(report.replace(b"1554 ms", b"0 ms"), data)
         with self.assertRaises(ValueError):
             check_win95.verify(report, data[:-1])
         data[-1] ^= 1

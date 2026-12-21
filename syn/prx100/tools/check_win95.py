@@ -2,14 +2,25 @@
 
 import argparse
 from pathlib import Path
+import re
 import struct
 import subprocess
 
 
+def verify_report(report):
+    lines = [line for line in report.splitlines() if line]
+    checks = (rb"Windows 4\.00 +build [0-9]+", rb"CPUID +GeniuneAO486 +RAM +[1-9][0-9]* KiB",
+              rb"1 MiB memory pattern +PASS +\([1-9][0-9]* ms\)",
+              rb"64 KiB file round trip +PASS", rb"Result +PASS")
+    if len(lines) != len(checks):
+        raise ValueError("Windows 自检报告格式不对")
+    for rule,line in zip(checks,lines):
+        if not re.fullmatch(rule,line):
+            raise ValueError(f"Windows 自检未通过或格式不对, {line!r}")
+
+
 def verify(report, data):
-    for word in (b"Windows 4.00", b"GeniuneAO486", b"Result   PASS"):
-        if word not in report:
-            raise ValueError(f"Windows 报告缺少 {word!r}")
+    verify_report(report)
     if len(data) != 65536:
         raise ValueError(f"PRXDATA.BIN 应为 65536 字节, 实际为 {len(data)}")
     for index, (word,) in enumerate(struct.iter_unpack("<I", data)):
