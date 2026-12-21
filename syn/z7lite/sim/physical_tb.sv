@@ -52,10 +52,14 @@ module physical_tb;
         payload=32'hffffaa55;
         access_mem(3,32'h40000206,2,1);
         check(ddr_req[62:61]==1 && ddr_req[35:4]==32'haa550000 && ddr_req[3:0]==12);
-        step(); check(!done);
-        ddr_rsp={3'b010,32'd0}; #1; check(done);
-        step(); op=0; ddr_rsp=0;
-        access_mem(1,32'h20000204,8,1); expect_read(32'haa553211,4);
+        check(done); step(); op=0;
+        // 故意压住 B 应答. 已经在缓存里的代码能马上读到新内容.
+        access_mem(1,32'h40000204,8,0); expect_read(32'haa553211,4);
+        // 新虚拟页却必须等到写入落地才能提交给 ARM.
+        access_mem(1,32'h20000204,8,0);
+        repeat(4) begin step(); check(!visible && !done && ddr_req[62:61]==0); end
+        ddr_rsp={3'b010,32'd0}; step(); ddr_rsp=0;
+        check(mapping && visible); write_gp(8,32'h2123); expect_read(32'haa553211,4);
         access_mem(1,32'h20000200,8,0); expect_read(64'haa55321176543210,8);
         access_mem(1,32'h20000201,8,0); expect_read(64'h00aa553211765432,7);
         access_mem(2,32'h20000202,6,0); expect_read(48'haa5532117654,6);
@@ -70,7 +74,7 @@ module physical_tb;
         // PS 改完页表的 A/D 位后能单独踢掉对应的缓存行.
         write_gp(9,32'h02123206);
         access_mem(2,32'h20000204,4,0); fill_line(); expect_read(32'h76543211,4);
-        check(ihits==4 && dhits==6 && ifills==1 && dfills==1 && stores==1);
+        check(ihits==5 && dhits==6 && ifills==1 && dfills==1 && stores==1);
         op=2; size=4; address=32'h20000206; step();
         check(visible && !mapping);
         host_finish=1; step(); op=0; host_finish=0;
@@ -85,6 +89,17 @@ module physical_tb;
         check(dut.clearing); repeat(8193) step();
         access_mem(1,32'h80000200,8,1); fill_line(); expect_read(64'h7654321176543210,8);
         access_mem(1,32'h80000228,8,0); fill_line(); expect_read(64'h7654321376543212,8);
+        // 写之后紧跟写, 然后读另一行. 两次都得等前一笔排空, 计数也不能重复.
+        access_mem(3,32'h80000228,4,1); check(done && ddr_req[61]); step();
+        access_mem(3,32'h8000022c,4,0);
+        repeat(6) begin check(!done && ddr_req[62:61]==0); step(); end
+        ddr_rsp={3'b010,32'd0}; step(); ddr_rsp=0;
+        check(done && ddr_req[61]); step();
+        access_mem(2,32'h80000230,4,0);
+        repeat(4) begin check(!done && ddr_req[62:61]==0); step(); end
+        ddr_rsp={3'b010,32'd0}; step(); ddr_rsp=0;
+        fill_line(); expect_read(32'h76543210,4);
+        check(stores==3 && dfills==2);
         $display("PTE + cache PASS");
         $finish;
     end

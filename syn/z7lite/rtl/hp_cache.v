@@ -1,5 +1,5 @@
 // PS 填页表缓存, PL 命中后自己走 HP0. 指令和数据按物理地址共用缓存.
-// 写一定等到 DDR 应答. 这样改代码或通过别名读, 都能看到刚写的新内容.
+// 写完缓存就能继续从缓存读. 再碰 DDR 或 PS 之前必须收完上笔写应答.
 module hp_cache(
     input clk, input rst_n,
     input [2:0] op, input [3:0] size, input [31:0] address, payload,
@@ -13,11 +13,11 @@ module hp_cache(
 );
     localparam FETCH=3'd1, LOAD=3'd2, STORE=3'd3;
     localparam IDLE=3'd0, XLAT=3'd1, ASK=3'd2, TAG=3'd3, READ=3'd4,
-               WRITE=3'd5, COMPLETE=3'd6, PASS=3'd7;
+               COMPLETE=3'd6, PASS=3'd7;
     reg [2:0] state;
-    reg enabled;
+    reg enabled, draining;
     wire control = host_wr_en && host_wr_reg==7;
-    wire mapped = host_wr_en && host_wr_reg==8 && state==ASK;
+    wire mapped = host_wr_en && host_wr_reg==8 && mapping;
     wire invalidate = host_wr_en && host_wr_reg==9;
     wire fetch = op==FETCH;
     wire store = op==STORE;
@@ -27,8 +27,8 @@ module hp_cache(
     wire eligible = fetch || ((op==LOAD || store) && size<=left &&
                                 !(user_access && align_check && unaligned));
     assign length = size<left ? size : left;
-    assign visible = state==ASK || state==PASS;
-    assign mapping = state==ASK;
+    assign visible = !draining && (state==ASK || state==PASS);
+    assign mapping = !draining && state==ASK;
 
     // 页号一共 15 位. 标记里区分 CPL, PG, WP 和读写, 不把一次读当作写授权.
     reg [19:0] tepoch;
@@ -92,8 +92,14 @@ module hp_cache(
     wire [4:0] shift = {address[1:0],3'd0};
     wire [31:0] data = payload << shift;
     wire [3:0] mask = (size==1 ? 4'h1 : size==2 ? 4'h3 : 4'hf) << address[1:0];
-    wire issue_read = state==TAG && !store && !hit;
-    wire issue_write = state==TAG && store;
+    wire issue_read = state==TAG && !draining && !store && !hit;
+    wire issue_write = state==TAG && !draining && store;
+    // 主控有一套地址和数据寄存器, 发出一笔后可以等 B 通道慢慢回.
+    // 这期间只放行命中读, 连向 PS 申请页号也得等, 因为可能刚写了页表.
+    always @(posedge clk) begin
+        if(!rst_n || last) draining <= 0;
+        else if(issue_write) draining <= 1;
+    end
     assign ddr_req = {issue_read,issue_write,word_addr,data,mask};
     reg [1:0] beat;
     reg [63:0] saved;
@@ -121,7 +127,7 @@ module hp_cache(
         assign answer[j*8+:8] = length>j ? shifted[j*8+:8] : 8'd0;
     end endgenerate
     assign done = (state==TAG && hit && !store) || state==COMPLETE ||
-                  (state==WRITE && last) || (mapped && killed);
+                  issue_write || (mapped && killed);
 
     always @(posedge clk) begin
         if(!rst_n) begin
@@ -142,12 +148,12 @@ module hp_cache(
                 end
                 XLAT: state <= tlb_match ? TAG : ASK;
                 ASK: if(mapped) state <= TAG;
-                TAG: state <= store ? WRITE : READ;
+                TAG: if(issue_read) state <= READ;
                 READ: if(last) state <= COMPLETE;
                 default: ;
             endcase
             if(state==XLAT || mapped) ppn <= next_ppn;
-            if(state==TAG) begin
+            if(state==TAG && (done || issue_read)) begin
                 beat <= 0;
                 if(store) stores <= stores + 1'b1;
                 else if(fetch && hit) ihits <= ihits + 1'b1;
