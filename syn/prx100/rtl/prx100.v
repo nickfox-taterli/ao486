@@ -8,6 +8,14 @@ module prx100 #(
     inout wire hdmi_scl, hdmi_sda,
     output wire hdmi_clk, hdmi_hs, hdmi_vs, hdmi_de,
     output wire [23:0] hdmi_d,
+`ifdef PRX_ETHERNET
+    input wire eth_rxc, eth_rx_ctl,
+    input wire [3:0] eth_rxd,
+    output wire eth_txc, eth_tx_ctl,
+    output wire [3:0] eth_txd,
+    output wire eth_reset_n, eth_mdc,
+    inout wire eth_mdio,
+`endif
 
     output wire [13:0] ddr3_addr,
     output wire [2:0] ddr3_ba,
@@ -49,7 +57,14 @@ module prx100 #(
         .clk(clk), .status(status), .op(jtag_op), .addr(jtag_addr), .wdata(jtag_data),
         .done(loading || done), .rdata(loading ? 128'h80000000 : rdata)
     );
+`ifdef PRX_ETHERNET
+    wire [14:0] shared_addr;
+    wire [8:0] shared_q;
+`endif
     autoboot startup (
+`ifdef PRX_ETHERNET
+        .shared_addr(shared_addr), .shared_q(shared_q),
+`endif
         .clk(clk), .calibrated(ready), .busy(loading), .op(boot_op),
         .addr(boot_addr), .wdata(boot_data), .done(done), .rdata(rdata)
     );
@@ -58,11 +73,32 @@ module prx100 #(
     wire [23:0] mem_line, rgb;
     wire [15:0] mem_be;
     wire [127:0] mem_wdata, mem_rdata, video_status;
+`ifdef PRX_ETHERNET
+    wire net_enabled, net_rd, net_wr, net_irq;
+    wire [4:0] net_port;
+    wire [7:0] net_write, net_read;
+    wire [127:0] net_phy, net_stats, net_debug;
+    prx_ethernet ethernet (
+        .clk(clk), .ref200(ref200), .locked(locked), .boot(loading),
+        .boot_addr(shared_addr), .boot_data(shared_q), .enabled(net_enabled), .running(running),
+        .port(net_port), .rd(net_rd), .wr(net_wr), .wdata(net_write), .rdata(net_read), .irq(net_irq),
+        .test(op == 4 && addr[23:5] == 19'h20), .test_addr(addr[4:0]), .test_data(wdata[8:0]),
+        .phy(net_phy), .stats(net_stats), .debug(net_debug),
+        .eth_rxc(eth_rxc), .eth_rx_ctl(eth_rx_ctl), .eth_rxd(eth_rxd),
+        .eth_txc(eth_txc), .eth_tx_ctl(eth_tx_ctl), .eth_txd(eth_txd),
+        .eth_reset_n(eth_reset_n), .eth_mdc(eth_mdc), .eth_mdio(eth_mdio)
+    );
+`endif
     pc #(.SYS_HZ(1000000000 / PC_DIV), .FONT_FILE("../../../rtl/soc/vga/vga_font.bin")) computer (
         .clk(clk), .usb_tx(usb_tx), .op(op), .addr(addr), .wdata(wdata), .host_done(done), .host_data(rdata),
         .mem_valid(mem_valid), .mem_line(mem_line), .mem_be(mem_be), .mem_wdata(mem_wdata),
         .mem_done(mem_done), .mem_rdata(mem_rdata),
         .frame(frame), .active(active), .rgb(rgb), .video_status(video_status),
+`ifdef PRX_ETHERNET
+        .net_enabled(net_enabled), .net_port(net_port), .net_rd(net_rd), .net_wr(net_wr),
+        .net_write(net_write), .net_read(net_read), .net_irq(net_irq),
+        .net_phy(net_phy), .net_stats(net_stats), .net_debug(net_debug),
+`endif
         .bars(force_bars), .running(running), .indicators(indicators)
     );
 

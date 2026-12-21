@@ -33,3 +33,9 @@ wire-probe: build/wire-probe/probe.bit
 build/wire-probe/probe.bit: $(wildcard net/*.v net/*.tcl net/*.xdc) rtl/clocks.v rtl/host_port.v
 	mkdir -p build/wire-probe
 	cd build/wire-probe && TMPDIR=$$PWD $(VIVADO) -mode batch -nojournal -notrace -log probe.log -source ../../net/probe.tcl
+
+.PHONY: lint-wire
+test-wire: lint-wire
+lint-wire:
+	iverilog -g2005 -i -tnull -s prx100 -DPRX_ETHERNET $(PC_DEFS) $(PC_RTL) rtl/*.v net/*.v
+	verilator --lint-only --language 1364-2005 --top-module pc -DPRX_ETHERNET $(PC_DEFS) $(PC_RTL)

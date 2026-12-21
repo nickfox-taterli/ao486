@@ -20,6 +20,14 @@ module pc #(
     output wire frame, active,
     output wire [23:0] rgb,
     input wire [127:0] video_status,
+`ifdef PRX_ETHERNET
+    output wire net_enabled, net_rd, net_wr,
+    output wire [4:0] net_port,
+    output wire [7:0] net_write,
+    input wire [7:0] net_read,
+    input wire net_irq,
+    input wire [127:0] net_phy, net_stats, net_debug,
+`endif
     output wire bars, running,
     output wire [2:0] indicators
 );
@@ -93,7 +101,18 @@ module pc #(
     );
 
     wire irq0, irq1, irq4, irq6, irq8, irq12, irq14;
-    wire [15:0] irq = {1'b0, irq14, 1'b0, irq12, 3'd0, irq8, 1'b0, irq6,
+`ifdef PRX_ETHERNET
+    assign net_enabled = control[4] && rst_n;
+    wire sel_net = net_enabled && port[15:5] == 11'h018;
+    assign net_rd = rd && sel_net;
+    assign net_wr = wr && sel_net;
+    assign net_write = out_byte;
+    assign net_port = port[4:0];
+    wire irq10 = net_enabled && net_irq;
+`else
+    wire irq10 = 1'b0;
+`endif
+    wire [15:0] irq = {1'b0, irq14, 1'b0, irq12, 1'b0, irq10, 1'b0, irq8, 1'b0, irq6,
                        1'b0, irq4, 2'd0, irq1, irq0};
     wire [7:0] pic_master, pic_slave, pit_q, rtc_q, speaker, key_q, uart_q, storage_q;
     wire sel_pic = port[15:1] == 15'h10;
@@ -108,6 +127,9 @@ module pc #(
     wire [7:0] vga_b, vga_c, vga_d;
     assign in_byte = sel_pic ? pic_master : sel_slave ? pic_slave : sel_pit ? pit_q :
                      sel_rtc ? rtc_q : sel_key ? key_q : sel_uart ? uart_q :
+`ifdef PRX_ETHERNET
+                     sel_net ? net_read :
+`endif
                      sel_b ? vga_b : sel_c ? vga_c : sel_d ? vga_d : storage_q;
     pic irq_controller (
         .clk(clk), .rst_n(rst_n),
@@ -271,6 +293,11 @@ module pc #(
             8: host_data = video_status;
             9: host_data = cache_stats;
             10: host_data = usb_stats;
+`ifdef PRX_ETHERNET
+            11: host_data = net_phy;
+            12: host_data = net_stats;
+            13: host_data = net_debug;
+`endif
             default: host_data = 0;
         endcase
     end
