@@ -103,3 +103,35 @@ make run-linux RAM=64
 Windows 95 验收使用自备的 1 GiB 原始镜像副本, 32 MiB RAM, CHS 2081/16/63. 测试副本来自 [windows95 v5.0.1](https://github.com/felixrieseberg/windows95/releases/tag/v5.0.1). 在副本中从启动组移出 W95Tools, 关闭 3D 迷宫屏保, 在 Windows 里改用 Standard Display Adapter (VGA), 在这套硬件配置里停用 NE2000. 原镜像与测试副本均未打包. 包内的 PRX100 位流只带 FreeDOS.
 
 读写验收在 MS-DOS 窗口运行 `ver`, `echo ao486-PRX100-Win95>c:\prx100.txt` 和 `type c:\prx100.txt`. 用开始菜单关机, 看到可关闭电源后停止供盘. 这张盘的 FAT32 分区从 LBA 63 开始, 在主机上可用 `mtype -i disk.img@@32256 ::prx100.txt` 复核. 该偏移量只适用于分区起点相同的硬盘.
+
+### Win32 实机验收程序
+
+额外的 `win95/prxtest.c` 在 Windows 95 里读 CPUID 和系统版本, 用不同的数据填 1 MiB 内存再倒序核对, 写 64 KiB 文件后重新打开再读. 用 i486 指令集编译, 只导入 KERNEL32 和 USER32. Debian 可安装 gcc-mingw-w64-i686-posix 和 mtools. 发布包自带 build/prxtest.exe.
+
+```sh
+make win95-test
+mcopy -i disk.img@@32256 build/prxtest.exe ::PRXTEST.EXE
+python3 tools/pcctl.py boot --hdd disk.img --remote --ram 32 --writeback --verify
+```
+
+在已准备好的测试硬盘副本上运行, 此处仍假设分区从 LBA 63 开始. 开机等开始菜单可用后, 通过运行对话框执行 `C:\PRXTEST.EXE`. 会写入或覆盖 `C:\PRXLOG.TXT` 和 `C:\PRXDATA.BIN`. 正常关机后在第二个终端停止供盘并检查.
+
+```sh
+python3 tools/pcctl.py --client stop
+python3 tools/check_win95.py disk.img
+```
+
+主机按首分区起点读 FAT, 对照版本, 厂商串和 16,384 个数据字. 厂商串按原版 ao486 的实际拼写 `GeniuneAO486` 校验.
+
+### 这次运行的结果
+
+| 项目 | 观测结果 |
+| --- | --- |
+| 缓存和实板验收扇区 | ABBB 和 BDPMVKU. 第一个按键来自 JTAG, 第二个来自 CH9350L 字节注入 |
+| FreeDOS | 自动启动和重新装载都能进 A 盘. 文件名, 长度, 两份 FAT 和内容一致 |
+| Linux 64 MiB | 同一内核在引导扇区提前打开一级缓存前后, 从 CPU 启动到用户态报告用时 26.96 s 和 20.71 s, 都不含上传时间 |
+| Linux 224 MiB | 从启动到用户态 21.85 s, 内核报告 223316 KiB. tmpfs 上 8 MiB 零文件的 cksum 与主机相同, 为 2532515601 |
+| Windows 95 | 首次在前一版保存的文件可以在新版记事本读回. 新版两次正常关机, 分别采到 25876 和 24839 帧, 溢出及缺行都为 0, 换模式舍弃 5 和 4 帧 |
+| Win32 | Windows 4.00 build 1111 报告 32272 KiB. 1 MiB 写入及倒序核对 1554 ms, 64 KiB 文件在客机与宿主机均逐字通过. 鼠标点击正常 |
+
+每个时间都是这台实板单次运行的观测值. 版本号, CPU 厂商串和计时由客户机输出. 运行 Win32 测试程序时, 主机从 JTAG 取到了 CS:EIP 为 `0137:0040115a` 的快照, 对应到可执行文件中的倒序读取循环. 打包时保留了屏幕, 日志, 反汇编片段和时序报告. tests 下带 PC4 字样的是上一版的持久化和输入测试.
