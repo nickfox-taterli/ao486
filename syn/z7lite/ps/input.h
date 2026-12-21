@@ -19,7 +19,8 @@ struct Kbc {
             if(scan && !(config&16) && fifo.empty() && !keys.empty()) {
                 put(keys.front());
                 keys.pop_front();
-                key_wait=2400;
+                // 跟着真实时钟走时, 给慢速 BIOS 留约 5 ms 消化一个扫描码.
+                key_wait=6000;
             }
         }
         if(!raised && !fifo.empty()) {

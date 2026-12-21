@@ -78,6 +78,11 @@ static void test_input() {
     k.keys.push_back(0x1e);
     k.advance(2400,pic);
     assert(k.read(false)==0x1e && pic.master.irr==2);
+    k.keys.push_back(0x9e);
+    k.advance(5999,pic);
+    assert(k.fifo.empty());
+    k.advance(1,pic);
+    assert(k.read(false)==0x9e);
     Serial s;
     s.write(4,0x1a);
     assert(s.read(6)==0x90);

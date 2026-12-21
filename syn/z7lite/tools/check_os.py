@@ -118,6 +118,11 @@ class Check:
         print('三项中位数', tuple(map(median, zip(*results))), 'ms', flush=True)
         self.capture('bench')
         self.send(f'echo {token}>C:\\Z7CHECK.TXT')
+        # 等到 FAT 写完并且命令行重新出现. 键盘队列空了不代表 DOS 已经关好文件.
+        def written():
+            screen = self.c.ask(b'text').rstrip()
+            return token.encode() in screen and screen.endswith(b'A:\\>')
+        self.wait(written, 25, 'FreeDOS 写盘后没有回到命令行')
         self.send('type C:\\Z7CHECK.TXT')
         self.wait(lambda: token.encode() in self.c.ask(b'text').splitlines(), 25, 'FreeDOS 读写没有通过')
         print('FreeDOS 读写 IDE 通过', flush=True)
