@@ -108,7 +108,7 @@ build/memory: sim/memory.cpp ps/memory.h
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) $< -o $@
 
-test: lint sim-gp sim-hp sim-physical sim-cache sim-memory sim-devices sim-test sim-direct
+test: lint sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
 
 .PHONY: runtime
 runtime: build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img build/ddr-arm build/ddr.rom
@@ -174,3 +174,11 @@ build/sim-ddr: sim/ddr.cpp build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)
 .PHONY: sim-ddr
 sim-ddr: build/ddr.rom build/sim-ddr
 	build/sim-ddr build/ddr.rom 2
+
+.PHONY: sim-nic
+sim-nic: build/nic
+	build/nic
+
+build/nic: sim/nic.cpp $(wildcard ps/*.h)
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) $< -o $@

@@ -2,6 +2,7 @@
 #include "floppy.h"
 #include "ide.h"
 #include "input.h"
+#include "ne2000.h"
 #include "vga.h"
 #include <chrono>
 
@@ -15,6 +16,7 @@ struct PC {
     Serial serial;
     Floppy fd;
     Ide hd;
+    Ne2000 nic;
     bool io_log=false;
     u8 port92=2;
     u32 loopback=0, exchanges=0;
@@ -106,6 +108,10 @@ struct PC {
     u32 in(u16 port,u32 n) {
         u32 v=0;
         if((port&0xfff0)==0x4860 && n==4) v=link(port);
+        else if(nic.link && (port&0xffe0)==0x300) {
+            v=nic.read(port-0x300,n);
+            nic.sync(pic);
+        }
         else if((port&0xfff8)==0x1f0 || port==0x3f6) v=hd.in(port,n,pic);
         else for(u32 i=0;i<n;++i) v |= u32(input(port+i)) << (i*8);
         if(io_log && port!=0x1f0) fprintf(stderr,"in%u %04x %08x\n",n,port,v);
@@ -116,6 +122,9 @@ struct PC {
         if(port==0x4864 && n==4) {
             loopback=((v<<7)|(v>>25))+0x01048610u;
             ++exchanges;
+        } else if(nic.link && (port&0xffe0)==0x300) {
+            nic.write(port-0x300,n,v);
+            nic.sync(pic);
         } else if((port&0xfff8)==0x1f0 || port==0x3f6) hd.out(port,n,v,pic);
         else for(u32 i=0;i<n;++i) output(port+i,u8(v>>(i*8)));
     }
