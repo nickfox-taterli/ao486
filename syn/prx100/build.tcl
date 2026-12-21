@@ -38,4 +38,11 @@ report_timing_summary -report_unconstrained -file timing.rpt
 report_clock_interaction -file clocks.rpt
 report_route_status -file route.rpt
 report_drc -file drc.rpt
+# 提频时把失败的布线留给分析, 不让 make program 顺手下载时序没过的设计.
+foreach delay {min max} {
+    set worst [get_timing_paths -delay_type $delay -max_paths 1 -nworst 1]
+    if {![llength $worst] || [get_property SLACK $worst] < 0} {
+        error "$delay 时序没过, 请看 timing.rpt"
+    }
+}
 write_bitstream -force prx100.bit
