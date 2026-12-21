@@ -1,10 +1,11 @@
-"""Windows 95 关机并结束供盘后, 从主机核对 PRXTEST.EXE 留下的结果."""
+"""PRXTEST.EXE 运行时可以先读现场报告. 关机并结束供盘后再次核对硬盘结果."""
 
 import argparse
 from pathlib import Path
 import re
 import struct
 import subprocess
+import time
 
 
 def verify_report(report):
@@ -29,7 +30,50 @@ def verify(report, data):
             raise ValueError(f"偏移 {4*index:#x} 应为 {expected:08x}, 实际为 {word:08x}")
 
 
-def check(image, lba=None):
+def debug_report(console):
+    if b"PRXTEST FAIL" in console:
+        raise ValueError("Win95 自检报告失败")
+    _, begin, text = console.partition(b"PRXTEST BEGIN\r\n")
+    report, end, _ = text.partition(b"PRXTEST PASS\r\n")
+    if begin and end:
+        verify_report(report)
+        return report
+
+
+def live(folder, device):
+    import ide_host
+    import pcctl
+    folder.mkdir(exist_ok=True, parents=True)
+    start = time.monotonic()
+    console = bytearray()
+    with ide_host.Client(ide_host.SOCKET) as board:
+        while time.monotonic()-start < 240:
+            data, overflow = pcctl.read_console(board)
+            if overflow:
+                raise RuntimeError("串口溢出, 请重新启动验收")
+            console.extend(data)
+            report = debug_report(console)
+            if report:
+                (folder/"PRXHOST.TXT").write_bytes(report)
+                print(report.decode("ascii").strip())
+                if device:
+                    from capture import capture_pc
+                    # 先等消息框画完, 再检查采集卡和 VGA 帧计数.
+                    time.sleep(2)
+                    capture_pc(board, device, folder/"win95.png")
+                pcctl.status(board)
+                return
+            time.sleep(.25)
+    raise TimeoutError("没有收到完整报告, 检查启动组并使用新版 PRXTEST.EXE")
+
+
+def compare(folder, report):
+    if (folder/"PRXHOST.TXT").read_bytes() != report:
+        raise ValueError("现场报告和磁盘版本不同")
+    print("调试端口和硬盘上的两份报告逐字节一致")
+
+
+def check(image, lba=None, out=None):
     if lba is None:
         with image.open("rb") as file:
             mbr = file.read(512)
@@ -45,21 +89,35 @@ def check(image, lba=None):
 
     report = read("PRXLOG.TXT")
     print(report.decode("ascii", errors="replace").strip())
-    verify(report, read("PRXDATA.BIN"))
+    data = read("PRXDATA.BIN")
+    verify(report, data)
+    if out:
+        compare(out, report)
+        (out/"PRXLOG.TXT").write_bytes(report)
+        (out/"PRXDATA.BIN").write_bytes(data)
     print(f"FAT 分区起点 LBA {lba}, 版本, CPUID 和全部 16384 个 32 位字均通过")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("image", type=Path, help="原始硬盘镜像或已提取 PRXLOG.TXT 和 PRXDATA.BIN 的目录")
+    parser.add_argument("image", type=Path, nargs="?", help="原始硬盘镜像或已提取结果的目录")
+    parser.add_argument("--live", type=Path, help="通过供盘进程读现场报告, 写入这个目录")
+    parser.add_argument("--device", help="读现场报告后再保存 HDMI 采集图")
+    parser.add_argument("--out", type=Path, help="核对同一轮的现场报告并提取两个自检文件")
     parser.add_argument("--lba", type=int)
     args = parser.parse_args()
-    if args.image.is_dir():
-        if args.lba is not None:
-            parser.error("目录不需要 --lba")
+    if bool(args.live) == bool(args.image) or (args.device and not args.live):
+        parser.error("用 --live 记录现场或给出镜像, 只有记录现场时需要 --device")
+    if (args.live or args.image.is_dir()) and (args.lba is not None or args.out):
+        parser.error("--lba 和 --out 只在读取硬盘时使用")
+    if args.live:
+        live(args.live, args.device)
+    elif args.image.is_dir():
         report = (args.image / "PRXLOG.TXT").read_bytes()
         print(report.decode("ascii", errors="replace").strip())
         verify(report, (args.image / "PRXDATA.BIN").read_bytes())
+        if (args.image/"PRXHOST.TXT").exists():
+            compare(args.image, report)
         print("已提取的报告和 65536 字节测试数据全部通过")
     else:
-        check(args.image, args.lba)
+        check(args.image, args.lba, args.out)

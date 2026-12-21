@@ -175,6 +175,11 @@ class HostTest(unittest.TestCase):
             data.extend(struct.pack("<I", value ^ (i//2) ^ 0x486a555a))
             value = (value + 0x9e3779b9) % (1 << 32)
         check_win95.verify(report, data)
+        start = b"PRXTEST BEGIN\r\n" + report
+        self.assertIsNone(check_win95.debug_report(start + b"PRXTEST P"))
+        self.assertEqual(check_win95.debug_report(start + b"PRXTEST PASS\r\n"), report)
+        with self.assertRaises(ValueError):
+            check_win95.debug_report(start + b"PRXTEST FAIL\r\n")
         with self.assertRaises(ValueError):
             check_win95.verify(report.replace(b"PASS", b"FAIL"), data)
         with self.assertRaises(ValueError):
