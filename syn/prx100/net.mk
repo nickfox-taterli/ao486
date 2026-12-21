@@ -27,3 +27,9 @@ test-ne2000:
 	verilator --lint-only --language 1364-2005 --top-module prx_adapter $(NET_RTL)
 	iverilog -g2012 -s ne2000_tb -o build/ne2000.vvp $(NET_RTL) sim/ne2000_tb.sv
 	vvp build/ne2000.vvp
+
+.PHONY: wire-probe
+wire-probe: build/wire-probe/probe.bit
+build/wire-probe/probe.bit: $(wildcard net/*.v net/*.tcl net/*.xdc) rtl/clocks.v rtl/host_port.v
+	mkdir -p build/wire-probe
+	cd build/wire-probe && TMPDIR=$$PWD $(VIVADO) -mode batch -nojournal -notrace -log probe.log -source ../../net/probe.tcl
