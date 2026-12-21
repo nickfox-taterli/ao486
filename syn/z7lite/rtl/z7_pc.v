@@ -1,6 +1,9 @@
 // PS 写 1 放开 CPU. 复位期间 GP0 仍然能读到版本号和状态.
 module z7_pc(
     input clk, input rst_n,
+`ifdef AO486_HP
+    output [62:0] ddr_req, input [34:0] ddr_rsp,
+`endif
     input [3:0] rd_reg, output reg [31:0] rd_data,
     input wr_en, input [3:0] wr_reg, input [31:0] wr_data
 );
@@ -30,16 +33,23 @@ module z7_pc(
     ao486 cpu(
         .clk(clk), .rst_n(run), .trace(trace),
         .interrupt_do(pending), .interrupt_vector(vector), .interrupt_done(done),
+`ifdef AO486_HP
+        .ddr_req(ddr_req), .ddr_rsp(ddr_rsp),
+`endif
         .host_rd_reg(rd_reg), .host_rd_data(reply),
         .host_wr_en(wr_en), .host_wr_reg(wr_reg), .host_wr_data(wr_data)
     );
     always @(*) case(rd_reg)
-        0: rd_data = {16'd0, run, accepted, pending, reply[12:0]};
+        0: rd_data = {reply[31:16], run, accepted, pending, reply[12:0]};
         4: rd_data = trace[31:0];
         5: rd_data = trace[63:32];
         6: rd_data = trace[95:64];
         7: rd_data = trace[127:96];
+`ifdef AO486_HP
+        8: rd_data = 32'h5a374103;
+`else
         8: rd_data = 32'h5a374102;
+`endif
         default: rd_data = reply;
     endcase
 endmodule

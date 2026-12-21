@@ -39,6 +39,9 @@ module ao486 (
     output              interrupt_done,
 
 `ifdef AO486_SPLIT
+`ifdef AO486_HP
+    output [62:0] ddr_req, input [34:0] ddr_rsp,
+`endif
     // 小片子把访存和外设请求一起交给 PS.
     input   [3:0]       host_rd_reg,
     output  [31:0]      host_rd_data,
@@ -574,6 +577,9 @@ memory memory_inst(
     .io_write_length               (io_write_length),
     .io_write_data                 (io_write_data),
     .io_write_done                 (io_write_done),
+`ifdef AO486_HP
+    .ddr_req(ddr_req), .ddr_rsp(ddr_rsp),
+`endif
     .host_rd_reg                   (host_rd_reg),
     .host_rd_data                  (host_rd_data),
     .host_wr_en                    (host_wr_en),

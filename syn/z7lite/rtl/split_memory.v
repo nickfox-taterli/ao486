@@ -78,6 +78,9 @@ module split_memory(
     input [2:0] io_write_length,
     input [31:0] io_write_data,
     output reg io_write_done,
+`ifdef AO486_HP
+    output [62:0] ddr_req, input [34:0] ddr_rsp,
+`endif
     input [3:0] host_rd_reg,
     output reg [31:0] host_rd_data,
     input host_wr_en,
@@ -93,28 +96,51 @@ module split_memory(
     reg [19:0] directory;
     reg killed;
     wire [31:0] ihits, dhits;
+`ifdef AO486_HP
+    wire to_ps, mapping, ddr_fault;
+    wire [31:0] ifills, dfills, stores;
+    wire [2:0] visible = to_ps ? op : IDLE;
+`else
     reg [1:0] probe;
     wire [2:0] visible = probe == 0 ? op : IDLE;
+`endif
     always @(*) case(host_rd_reg)
+`ifdef AO486_HP
+        11: host_rd_data = ifills;
+        12: host_rd_data = dfills;
+        13: host_rd_data = stores;
+`endif
         9: host_rd_data = ihits;
         10: host_rd_data = dhits;
         1: host_rd_data = address;
         2: host_rd_data = payload;
         3: host_rd_data = {directory, 12'd0};
-        default: host_rd_data = {19'd0, at_front, align_check, wp, paging, writable, user_access, size, visible};
+`ifdef AO486_HP
+        default: host_rd_data = {14'd0,ddr_fault,mapping,3'd0,at_front,align_check,wp,paging,writable,user_access,size,visible};
+`else
+        default: host_rd_data = {19'd0,at_front,align_check,wp,paging,writable,user_access,size,visible};
+`endif
     endcase
 
     // 一般回包写 1,2 备好数据, 再写 3 交卷. 常用的单字读和双字读各省一次写.
     reg [31:0] lo, hi;
     wire fast32 = host_wr_reg == 5;
     wire fast64 = host_wr_reg == 6;
-    wire can_probe, hit;
+    wire host_finish = host_wr_en && (host_wr_reg == 3 || fast32 || fast64) && visible != IDLE;
     wire [63:0] cached;
+`ifdef AO486_HP
+    wire local_reply;
+    wire [3:0] local_bytes;
+    assign cached[63:32] = 0;
+`else
+    wire [3:0] local_bytes = size;
+    wire can_probe, hit;
     wire take = probe == 2;
     wire local_reply = take && hit;
-    wire finish = local_reply || (host_wr_en && (host_wr_reg == 3 || fast32 || fast64) && visible != IDLE);
+`endif
+    wire finish = local_reply || host_finish;
     wire [63:0] value = local_reply ? cached : fast32 ? {32'd0, host_wr_data} : {fast64 ? host_wr_data : hi, lo};
-    wire [3:0] nbytes = local_reply || fast32 || fast64 ? size : host_wr_data[3:0];
+    wire [3:0] nbytes = local_reply ? local_bytes : fast32 || fast64 ? size : host_wr_data[3:0];
     wire page_fault = !local_reply && host_wr_reg == 3 && host_wr_data[4];
     wire ac_fault = !local_reply && host_wr_reg == 3 && host_wr_data[5];
     wire retry = !local_reply && host_wr_reg == 3 && host_wr_data[6];
@@ -123,6 +149,19 @@ module split_memory(
     wire commit = finish && !cancel && !killed && !retry;
     wire success = commit && !page_fault && !ac_fault;
 
+`ifdef AO486_HP
+    hp_cache cache(
+        .clk(clk), .rst_n(rst_n), .op(op), .size(size), .address(address), .payload(payload),
+        .paging(paging), .user_access(user_access), .writable(writable), .wp(wp), .align_check(align_check),
+        .purge(tlbflushall_do || tlbflushsingle_do || invdcode_do || invddata_do || wbinvddata_do),
+        .killed(killed || cancel), .host_finish(host_finish),
+        .host_wr_en(host_wr_en), .host_wr_reg(host_wr_reg), .host_wr_data(host_wr_data),
+        .visible(to_ps), .mapping(mapping), .fault(ddr_fault),
+        .done(local_reply), .length(local_bytes), .answer(cached[31:0]),
+        .ddr_req(ddr_req), .ddr_rsp(ddr_rsp),
+        .ihits(ihits), .dhits(dhits), .ifills(ifills), .dfills(dfills), .stores(stores)
+    );
+`else
     wire bypass = host_wr_reg == 3 && host_wr_data[10];
     hot_cache cache(
         .clk(clk), .rst_n(rst_n), .control(host_wr_en && host_wr_reg == 7), .enable(host_wr_data[0]),
@@ -133,6 +172,7 @@ module split_memory(
         .cacheable(!bypass && (op!=FETCH || nbytes==8)), .answer(value), .payload(payload),
         .can_probe(can_probe), .hit(hit), .cached(cached), .ihits(ihits), .dhits(dhits)
     );
+`endif
 
     wire [31:0] pc;
     wire [4:0] room;
@@ -151,12 +191,16 @@ module split_memory(
         if(host_wr_en && host_wr_reg == 2) hi <= host_wr_data;
         if(!rst_n) begin
             op <= IDLE;
+`ifndef AO486_HP
             probe <= 0;
+`endif
             killed <= 0;
         end else if(op != IDLE) begin
             if(cancel) killed <= 1;
+`ifndef AO486_HP
             // BRAM 同步读需要一拍, 等标签比较完才让 PS 看见未命中的请求.
             if(probe != 0) probe <= probe == 1 ? 2 : 0;
+`endif
             if(finish) op <= IDLE;
         end else begin
             killed <= 0;
@@ -186,7 +230,9 @@ module split_memory(
                 writable <= tlbcheck_rw;
             end else if(read_do && pipeline_after_read_empty && !rd_reset) begin
                 op <= LOAD;
+`ifndef AO486_HP
                 if(can_probe && !read_rmw) probe <= 1;
+`endif
                 address <= read_address;
                 size <= read_length;
                 user_access <= &read_cpl;
@@ -197,7 +243,9 @@ module split_memory(
                 size <= {1'b0,io_read_length};
             end else if(prefetchfifo_accept_empty && !pr_reset && room != 0) begin
                 op <= FETCH;
+`ifndef AO486_HP
                 if(can_probe) probe <= 1;
+`endif
                 address <= pc;
                 size <= count;
                 user_access <= code_user;
@@ -264,7 +312,7 @@ module split_memory(
         tlbcheck_done <= rst_n && success && op == CHECK;
         io_read_done <= rst_n && success && op == INP;
         io_write_done <= rst_n && success && op == OUTP;
-        // PS 每次都重新走页表, 没有需要额外刷掉的脏缓存.
+        // 两种缓存都是写穿的. 这里只等旧映射失效, 不需要回写脏行.
         tlbflushsingle_done <= rst_n && tlbflushsingle_do && !tlbflushsingle_done;
         invdcode_done <= rst_n && invdcode_do && !invdcode_done;
         invddata_done <= rst_n && invddata_do && !invddata_done;
