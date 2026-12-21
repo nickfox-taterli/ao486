@@ -34,6 +34,7 @@ struct Dma {
     }
     bool transfer(Memory &mem,u8 *data,u32 n,bool store) {
         if((mask&4) || n>u32(reg[5])+1 || (u32(page)<<16)>=mem.ram.size()) return false;
+        if(!store) mem.flush=true;
         for(u32 i=0;i<n;++i) {
             u8 &b=mem.ram[(u32(page)<<16)|reg[4]];
             if(store) data[i]=b;

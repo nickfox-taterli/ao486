@@ -92,27 +92,47 @@ module split_memory(
     reg [31:0] address, payload;
     reg [19:0] directory;
     reg killed;
-    always @(*) case(host_rd_reg[1:0])
+    wire [31:0] ihits, dhits;
+    reg [1:0] probe;
+    wire [2:0] visible = probe == 0 ? op : IDLE;
+    always @(*) case(host_rd_reg)
+        9: host_rd_data = ihits;
+        10: host_rd_data = dhits;
         1: host_rd_data = address;
         2: host_rd_data = payload;
         3: host_rd_data = {directory, 12'd0};
-        default: host_rd_data = {19'd0, at_front, align_check, wp, paging, writable, user_access, size, op};
+        default: host_rd_data = {19'd0, at_front, align_check, wp, paging, writable, user_access, size, visible};
     endcase
 
     // 一般回包写 1,2 备好数据, 再写 3 交卷. 常用的单字读和双字读各省一次写.
     reg [31:0] lo, hi;
     wire fast32 = host_wr_reg == 5;
     wire fast64 = host_wr_reg == 6;
-    wire finish = host_wr_en && (host_wr_reg == 3 || fast32 || fast64) && op != IDLE;
-    wire [63:0] value = fast32 ? {32'd0, host_wr_data} : {fast64 ? host_wr_data : hi, lo};
-    wire [3:0] nbytes = fast32 || fast64 ? size : host_wr_data[3:0];
-    wire page_fault = host_wr_reg == 3 && host_wr_data[4];
-    wire ac_fault = host_wr_reg == 3 && host_wr_data[5];
-    wire retry = host_wr_reg == 3 && host_wr_data[6];
+    wire can_probe, hit;
+    wire [63:0] cached;
+    wire take = probe == 2;
+    wire local_reply = take && hit;
+    wire finish = local_reply || (host_wr_en && (host_wr_reg == 3 || fast32 || fast64) && visible != IDLE);
+    wire [63:0] value = local_reply ? cached : fast32 ? {32'd0, host_wr_data} : {fast64 ? host_wr_data : hi, lo};
+    wire [3:0] nbytes = local_reply || fast32 || fast64 ? size : host_wr_data[3:0];
+    wire page_fault = !local_reply && host_wr_reg == 3 && host_wr_data[4];
+    wire ac_fault = !local_reply && host_wr_reg == 3 && host_wr_data[5];
+    wire retry = !local_reply && host_wr_reg == 3 && host_wr_data[6];
     wire cancel = (op == FETCH && pr_reset) || ((op == LOAD || op == INP) && rd_reset)
                || ((op == STORE || op == OUTP) && wr_reset) || (op == CHECK && exe_reset);
     wire commit = finish && !cancel && !killed && !retry;
     wire success = commit && !page_fault && !ac_fault;
+
+    wire bypass = host_wr_reg == 3 && host_wr_data[10];
+    hot_cache cache(
+        .clk(clk), .rst_n(rst_n), .control(host_wr_en && host_wr_reg == 7), .enable(host_wr_data[0]),
+        .purge(tlbflushall_do || tlbflushsingle_do || invdcode_do || invddata_do || wbinvddata_do),
+        .address(address), .size(size), .paging(paging), .user_access(user_access),
+        .fetch(op==FETCH), .load(op==LOAD), .store(op==STORE), .rmw(writable),
+        .take(take && !cancel && !killed), .fill(success && !local_reply),
+        .cacheable(!bypass && (op!=FETCH || nbytes==8)), .answer(value), .payload(payload),
+        .can_probe(can_probe), .hit(hit), .cached(cached), .ihits(ihits), .dhits(dhits)
+    );
 
     wire [31:0] pc;
     wire [4:0] room;
@@ -131,9 +151,12 @@ module split_memory(
         if(host_wr_en && host_wr_reg == 2) hi <= host_wr_data;
         if(!rst_n) begin
             op <= IDLE;
+            probe <= 0;
             killed <= 0;
         end else if(op != IDLE) begin
             if(cancel) killed <= 1;
+            // BRAM 同步读需要一拍, 等标签比较完才让 PS 看见未命中的请求.
+            if(probe != 0) probe <= probe == 1 ? 2 : 0;
             if(finish) op <= IDLE;
         end else begin
             killed <= 0;
@@ -163,6 +186,7 @@ module split_memory(
                 writable <= tlbcheck_rw;
             end else if(read_do && pipeline_after_read_empty && !rd_reset) begin
                 op <= LOAD;
+                if(can_probe && !read_rmw) probe <= 1;
                 address <= read_address;
                 size <= read_length;
                 user_access <= &read_cpl;
@@ -173,6 +197,7 @@ module split_memory(
                 size <= {1'b0,io_read_length};
             end else if(prefetchfifo_accept_empty && !pr_reset && room != 0) begin
                 op <= FETCH;
+                if(can_probe) probe <= 1;
                 address <= pc;
                 size <= count;
                 user_access <= code_user;

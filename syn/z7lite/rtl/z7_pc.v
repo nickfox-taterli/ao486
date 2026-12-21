@@ -39,7 +39,7 @@ module z7_pc(
         5: rd_data = trace[63:32];
         6: rd_data = trace[95:64];
         7: rd_data = trace[127:96];
-        8: rd_data = 32'h5a374101;
+        8: rd_data = 32'h5a374102;
         default: rd_data = reply;
     endcase
 endmodule

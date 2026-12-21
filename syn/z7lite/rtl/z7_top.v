@@ -9,8 +9,8 @@ module z7_top(
     output [3:0] eth_txd, output eth_tx_en, eth_mdc, eth_resetn, inout eth_mdio
 );
     wire fclk, resetn, clk, locked, raw, fb;
-    // FCLK0 是 100 MHz. 先降到 25 MHz, GP0 和 CPU 共用同一个时钟.
-    PLLE2_BASE #(.CLKIN1_PERIOD(10.0), .CLKFBOUT_MULT(10), .CLKOUT0_DIVIDE(40))
+    // FCLK0 是 100 MHz. 降到 33.33 MHz, GP0 和 CPU 共用同一个时钟.
+    PLLE2_BASE #(.CLKIN1_PERIOD(10.0), .CLKFBOUT_MULT(10), .CLKOUT0_DIVIDE(30))
         pll(.CLKIN1(fclk), .CLKFBIN(fb), .CLKFBOUT(fb), .RST(!resetn),
             .PWRDWN(1'b0), .CLKOUT0(raw), .LOCKED(locked));
     BUFG g(.I(raw), .O(clk));

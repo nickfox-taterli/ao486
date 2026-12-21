@@ -21,7 +21,26 @@ struct Memory {
     u32 mask = ~0u;
     bool protect_rom = true;
     u64 walks = 0, faults = 0, retries = 0;
-    explicit Memory(unsigned mb) : ram(mb << 20) {}
+    // PL 只缓存 PS 确认过的普通内存. 用物理块追踪代码写入, 不受虚拟地址别名影响.
+    std::vector<u8> executable;
+    bool cache=false, flush=false, bypass=false;
+    explicit Memory(unsigned mb) : ram(mb << 20), executable(mb << 13) {}
+    void code(u32 a,u32 n) {
+        executable[a>>7]=1;
+        executable[(a+n-1)>>7]=1;
+    }
+    void modified(u32 a,u32 n) {
+        if(executable[a>>7] || executable[(a+n-1)>>7]) {
+            flush=true;
+            executable[a>>7]=0;
+            executable[(a+n-1)>>7]=0;
+        }
+    }
+    void a20(bool on) {
+        u32 next=on ? ~0u : ~(1u<<20);
+        if(mask!=next) flush=true;
+        mask=next;
+    }
 
     // 上电从 0xfffffff0 取指. 低端 ROM 同时映射到最顶上的 64 KiB.
     u32 phys(u32 a) const {
@@ -35,7 +54,10 @@ struct Memory {
     }
     void mark(u32 a, u8 bits) {
         a = phys(a);
-        if (a < ram.size() && (a < 0xa0000 || a >= 0x100000)) ram[a] |= bits;
+        if (a < ram.size() && (a < 0xa0000 || a >= 0x100000) && (ram[a]&bits)!=bits) {
+            ram[a] |= bits;
+            flush=true;
+        }
     }
     // 486 两级 4 KiB 页表. 权限取两级交集, CR0.WP 只改变内核写保护.
     u32 translate(u32 &a, u32 status, u32 cr3) {
@@ -101,6 +123,15 @@ struct Memory {
         if (first != n) {
             fault = translate(b, status, cr3);
             if (fault) { value=addr+first; return fault; }
+        }
+        if (cache) {
+            bypass = a>=ram.size() || (a>=0xa0000 && a<0xc0000) || first!=n;
+            if (op==Store && protect_rom && a>=0xc0000 && a<0x100000) bypass=true;
+            if (op==Fetch && !bypass && n==8) code(a,n);
+            if (op==Store) {
+                if (a<ram.size()) modified(a,first);
+                if (n!=first && b<ram.size()) modified(b,n-first);
+            }
         }
         if (op == Store) {
             put(video,a,first,u32(value));

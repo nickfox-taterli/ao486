@@ -12,7 +12,7 @@ int main(int argc,char **argv) try {
     int ram=32;
     u64 limit=0;
     u32 step=8;
-    bool writeback=false, trace=false, log=false;
+    bool cache=true, writeback=false, trace=false, log=false;
     for(int i=1;i<argc;++i) {
         std::string arg=argv[i];
         auto next=[&] {
@@ -29,6 +29,7 @@ int main(int argc,char **argv) try {
         else if(arg=="--polls") limit=std::stoull(next());
         else if(arg=="--ticks") step=std::stoul(next());
         else if(arg=="--text") text=next();
+        else if(arg=="--no-cache") cache=false;
         else if(arg=="--trace") trace=true;
         else if(arg=="--io") log=true;
         else throw std::runtime_error("不认识这个选项, "+arg);
@@ -50,7 +51,7 @@ int main(int argc,char **argv) try {
     signal(SIGTERM,interrupt);
     using clock=std::chrono::steady_clock;
     auto start=clock::now(), last=start;
-    service.reset();
+    service.reset(pc.mem,cache);
     for(u64 i=0;!stop && !pc.kbc.reset && (!limit || i<limit);++i) {
         if(!(i&15)) pc.advance(step);
         service.step(pc);

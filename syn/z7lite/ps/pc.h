@@ -79,13 +79,13 @@ struct PC {
             if(p==0x60) kbc.data(v);
             else kbc.command(v);
             port92=(port92&~2)|(kbc.output&2);
-            mem.mask=(port92&2) ? ~0u : ~(1u<<20);
+            mem.a20(port92&2);
         } else if(p==0x70) rtc.index=v&127;
         else if(p==0x71 && rtc.index!=12 && rtc.index!=13) rtc.ram[rtc.index]=v;
         else if(p==0x92) {
             port92=v;
             kbc.output=(kbc.output&~2)|(v&2);
-            mem.mask=(v&2) ? ~0u : ~(1u<<20);
+            mem.a20(v&2);
             if(v&1) kbc.reset=true;
         } else if(p>=0x3b0 && p<=0x3df) video.out(p,v);
         else if(p>=0x3f0 && p<=0x3f7) fd.write(p,v,mem,pic);

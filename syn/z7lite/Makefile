@@ -7,7 +7,7 @@ pc probe:
 	python3 tools/bin.py build/$@/$@.bin build/$@/$@.bin.swap
 
 CORE := ../../rtl/ao486
-CPU_RTL := $(wildcard ../../rtl/common/*.v) $(addprefix $(CORE)/,ao486.v exception.v global_regs.v memory/prefetch.v) $(wildcard $(CORE)/pipeline/*.v) rtl/split_memory.v rtl/z7_pc.v
+CPU_RTL := $(wildcard ../../rtl/common/*.v) $(addprefix $(CORE)/,ao486.v exception.v global_regs.v memory/prefetch.v) $(wildcard $(CORE)/pipeline/*.v) rtl/hot_cache.v rtl/split_memory.v rtl/z7_pc.v
 DEFS := --language 1364-2005 --top-module z7_pc -I$(CORE) -DAO486_SPLIT -DAO486_TRACE
 
 .PHONY: lint

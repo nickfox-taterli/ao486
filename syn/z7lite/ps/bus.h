@@ -64,11 +64,17 @@ struct Service {
     u64 counts[7] = {};
     u64 polls = 0, irqs = 0;
     bool verbose = false;
-    void reset() {
-        if(bus.read(8) != 0x5a374101) throw std::runtime_error("PL 版本不符, 请先装入 pc 位流");
+    u64 purges=0;
+    bool accelerated=false;
+    void reset(Memory &mem,bool enabled=true) {
+        u32 id=bus.read(8);
+        accelerated=id==0x5a374102;
+        if(!accelerated && id != 0x5a374101) throw std::runtime_error("PL 版本不符, 请先装入 pc 位流");
         bus.write(0,0);
         for(int i=0;i<8;++i) bus.read(0);
         bus.write(0,1);
+        mem.cache=enabled && accelerated;
+        if(accelerated) bus.write(7,mem.cache);
     }
     void trace() {
         u32 ip=bus.read(4), mode=bus.read(5), ax=bus.read(6), sp=bus.read(7);
@@ -76,6 +82,8 @@ struct Service {
                 mode&65535,ip,mode>>16,ax,sp,bus.read(0));
     }
     void stats(const Memory &mem) {
+        if(accelerated) fprintf(stderr,"cache=%d ihit=%u dhit=%u flush=%llu\n",
+            mem.cache,bus.read(9),bus.read(10),(unsigned long long)purges);
         fprintf(stderr,"poll=%llu fetch=%llu read=%llu write=%llu check=%llu in=%llu out=%llu "
                 "irq=%llu walk=%llu fault=%llu retry=%llu\n",
                 (unsigned long long)polls,(unsigned long long)counts[1],(unsigned long long)counts[2],
@@ -104,16 +112,27 @@ struct Service {
         u32 addr = bus.read(1);
         u64 value = (op == Store || op == Out) ? bus.read(2) : 0;
         u32 result = n;
+        pc.mem.bypass=false;
         if(op == In) value = pc.in(addr,n);
         else if(op == Out) pc.out(addr,n,u32(value));
         else result = pc.mem.cycle(pc.video,status,(status & Paging) ? bus.read(3) : 0,addr,value);
         if(verbose) fprintf(stderr,"%04x a=%08x v=%016llx result=%x\n",status,addr,
                             (unsigned long long)value,result);
+        // 写命令完成前就通知 PL 作废旧副本, 不能等下一轮轮询.
+        if(pc.mem.cache && pc.mem.flush) {
+            bus.write(7,1);
+            ++purges;
+            pc.mem.flush=false;
+        }
         if(result & (Page | Retry | Alignment)) {
             if(result & Page) bus.write(1,u32(value));
             bus.write(3,result);
         } else if(op == Store || op == Out || op == Check) {
-            bus.write(3,0);
+            bus.write(3,pc.mem.bypass ? 1024 : 0);
+        } else if(pc.mem.bypass) {
+            bus.write(1,u32(value));
+            bus.write(2,u32(value>>32));
+            bus.write(3,result|1024);
         } else if(result == n && n <= 4) {
             bus.write(5,u32(value));
         } else {

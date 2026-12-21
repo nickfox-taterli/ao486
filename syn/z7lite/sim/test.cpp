@@ -30,7 +30,7 @@ int main(int argc,char **argv) {
     if(!file.read(reinterpret_cast<char*>(&pc.mem.ram[0xf0000]),65536)) return 2;
     Service service;
     service.verbose=argc>2;
-    service.reset();
+    service.reset(pc.mem);
     for(int i=0;!pc.code && i<200000;++i) service.step(pc);
     fprintf(stderr," code=%08x\n",pc.code);
     service.trace();
