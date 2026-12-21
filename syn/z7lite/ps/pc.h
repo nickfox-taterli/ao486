@@ -1,0 +1,82 @@
+#pragma once
+#include "floppy.h"
+#include "input.h"
+#include "vga.h"
+
+struct PC {
+    Memory mem;
+    Vga video;
+    Interrupts pic;
+    Timer pit;
+    Rtc rtc;
+    Kbc kbc;
+    Serial serial;
+    Floppy fd;
+    bool io_log=false;
+    u8 port92=2;
+    explicit PC(int mb) : mem(mb) {}
+    void rom(const char *file,u32 addr,u32 size) {
+        std::ifstream f(file,std::ios::binary);
+        if(!f.read(reinterpret_cast<char*>(mem.ram.data()+addr),size) || f.peek()!=EOF)
+            throw std::runtime_error(std::string("ROM 缺失或长度错误, ")+file);
+    }
+    int interrupt() {
+        if(!(pic.master.irr|pic.slave.irr)) return -1;
+        return pic.vector();
+    }
+    void ack() { pic.ack(); }
+    void advance(u32 ticks) {
+        pit.advance(ticks,pic);
+        rtc.advance(ticks,pic);
+        kbc.advance(ticks,pic);
+        serial.advance(pic);
+    }
+    u8 input(u16 p) {
+        if(p<16 || p==0x81) return fd.dma.read(p);
+        if(p==0x20 || p==0x21) return pic.master.read(p&1);
+        if(p==0xa0 || p==0xa1) return pic.slave.read(p&1);
+        if((p>=0x40 && p<=0x43) || p==0x61) return pit.read(p);
+        if(p==0x60 || p==0x64) return kbc.read(p==0x64);
+        if(p==0x70) return rtc.index;
+        if(p==0x71) return rtc.read();
+        if(p==0x92) return port92;
+        if(p>=0x3b0 && p<=0x3df) return video.in(p,pit.ticks);
+        if(p>=0x3f0 && p<=0x3f7) return fd.read(p);
+        if(p>=0x3f8 && p<=0x3ff) return serial.read(p&7);
+        if(p==0x88e || p==0x888e) return 1;
+        return 0xff;
+    }
+    void output(u16 p,u8 v) {
+        if(p<16 || p==0x81) fd.dma.write(p,v);
+        else if(p==0x20 || p==0x21) pic.master.write(p&1,v);
+        else if(p==0xa0 || p==0xa1) pic.slave.write(p&1,v);
+        else if((p>=0x40 && p<=0x43) || p==0x61) pit.write(p,v);
+        else if(p==0x60 || p==0x64) {
+            if(p==0x60) kbc.data(v);
+            else kbc.command(v);
+            port92=(port92&~2)|(kbc.output&2);
+            mem.mask=(port92&2) ? ~0u : ~(1u<<20);
+        } else if(p==0x70) rtc.index=v&127;
+        else if(p==0x71 && rtc.index!=12 && rtc.index!=13) rtc.ram[rtc.index]=v;
+        else if(p==0x92) {
+            port92=v;
+            kbc.output=(kbc.output&~2)|(v&2);
+            mem.mask=(v&2) ? ~0u : ~(1u<<20);
+            if(v&1) kbc.reset=true;
+        } else if(p>=0x3b0 && p<=0x3df) video.out(p,v);
+        else if(p>=0x3f0 && p<=0x3f7) fd.write(p,v,mem,pic);
+        else if(p>=0x3f8 && p<=0x3ff) serial.write(p&7,v);
+        else if(p==0xe9 || p==0x8888 || p==0x402 || p==0x403) fputc(v,stderr);
+    }
+    // x86 的 outw 常把 VGA 索引和数据一起写, 按低字节在前拆开.
+    u32 in(u16 port,u32 n) {
+        u32 v=0;
+        for(u32 i=0;i<n;++i) v |= u32(input(port+i)) << (i*8);
+        if(io_log) fprintf(stderr,"in%u %04x %08x\n",n,port,v);
+        return v;
+    }
+    void out(u16 port,u32 n,u32 v) {
+        if(io_log) fprintf(stderr,"out%u %04x %08x\n",n,port,v);
+        for(u32 i=0;i<n;++i) output(port+i,u8(v>>(i*8)));
+    }
+};

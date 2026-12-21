@@ -40,3 +40,6 @@ sim-devices: build/devices
 build/devices: sim/devices.cpp $(wildcard ps/*.h)
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) $< -o $@
+
+build/sim-pc: ps/main.cpp build/model/Vz7_pc__ALL.a $(wildcard ps/*.h)
+	$(CXX) $(MODEL_CXX) $(filter-out %.h,$^) build/model/libverilated.a -o $@

@@ -1,0 +1,75 @@
+#include "bus.h"
+#include "pc.h"
+#include <chrono>
+#include <csignal>
+#include <memory>
+
+static volatile sig_atomic_t stop=0;
+static void interrupt(int) { stop=1; }
+
+int main(int argc,char **argv) try {
+    const char *bios="bochs_legacy", *vga="vgabios-lgpl", *floppy=nullptr, *text=nullptr;
+    int ram=32;
+    u64 limit=0;
+    u32 step=8;
+    bool trace=false, log=false;
+    for(int i=1;i<argc;++i) {
+        std::string arg=argv[i];
+        auto next=[&] {
+            if(++i==argc) throw std::runtime_error("选项缺参数");
+            return argv[i];
+        };
+        if(arg=="--bios") bios=next();
+        else if(arg=="--vga") vga=next();
+        else if(arg=="--fd") floppy=next();
+        else if(arg=="--ram") ram=std::stoi(next());
+        else if(arg=="--polls") limit=std::stoull(next());
+        else if(arg=="--ticks") step=std::stoul(next());
+        else if(arg=="--text") text=next();
+        else if(arg=="--trace") trace=true;
+        else if(arg=="--io") log=true;
+        else throw std::runtime_error("不认识这个选项, "+arg);
+    }
+    if(ram<4 || ram>224 || step<1 || step>128) throw std::runtime_error("内存或定时器步长超出范围");
+    auto guest=std::make_unique<PC>(ram);
+    auto &pc=*guest;
+    pc.rom(bios,0xf0000,65536);
+    pc.rom(vga,0xc0000,32768);
+    if(floppy) pc.fd.open(floppy);
+    pc.rtc.setup(ram,floppy,0,0,0);
+    pc.io_log=log;
+    Service service;
+    service.verbose=trace;
+    signal(SIGINT,interrupt);
+    signal(SIGTERM,interrupt);
+    using clock=std::chrono::steady_clock;
+    auto start=clock::now(), last=start;
+    service.reset();
+    for(u64 i=0;!stop && !pc.kbc.reset && (!limit || i<limit);++i) {
+        if(!(i&15)) pc.advance(step);
+        service.step(pc);
+        if(!(i&16383)) {
+            auto now=clock::now();
+            if(now-last>std::chrono::seconds(3)) {
+                double sec=std::chrono::duration<double>(now-start).count();
+                fprintf(stderr,"t=%.2f rate=%.0f/s fd=%llu+%llu ticks=%llu ",sec,i/sec,
+                        (unsigned long long)pc.fd.reads,(unsigned long long)pc.fd.writes,
+                        (unsigned long long)pc.pit.ticks);
+                service.trace();
+                if(text) std::ofstream(text)<<pc.video.text();
+                fflush(stdout);
+                last=now;
+            }
+        }
+    }
+    service.trace();
+    service.stats(pc.mem);
+    service.bus.write(0,0);
+    if(text) std::ofstream(text)<<pc.video.text();
+    fprintf(stderr,"%s",pc.video.text().c_str());
+    if(pc.kbc.reset) fprintf(stderr,"guest reset\n");
+    return pc.kbc.reset ? 3 : 0;
+} catch(const std::exception &e) {
+    fprintf(stderr,"%s\n",e.what());
+    return 1;
+}
