@@ -1,4 +1,4 @@
-// PC 短请求优先. HDMI 预取一整行时, 每四个空位给 VGA 写回留一个.
+// PC 短请求优先. HDMI 尽量连续读完一行, 这段时间 VGA 写回先留在队列, 少切换 DDR 方向.
 module ddr_mux (
     input wire ui_clk, ready,
     input wire req,
@@ -19,23 +19,20 @@ module ddr_mux (
     output reg [127:0] data
 );
     reg pending = 0, video = 0;
-    reg [1:0] slot = 0;
     wire full, from_video;
     wire room = ready && (!pending || app_en);
-    wire select_read = read_req && (slot != 3 || !write_req);
     assign accepted = room && req;
-    assign read_accept = room && !req && select_read;
-    assign write_accept = room && !req && !select_read && write_req;
+    assign read_accept = room && !req && read_req;
+    assign write_accept = room && !req && !read_req && write_req;
     always @(posedge ui_clk) begin
         if (!ready)
             pending <= 0;
         else if (room) begin
             pending <= req || read_req || write_req;
             video <= !req;
-            line <= req ? req_line : select_read ? read_line : write_line;
-            be <= req ? req_be : {16{!select_read}};
+            line <= req ? req_line : read_req ? read_line : write_line;
+            be <= req ? req_be : {16{!read_req}};
             data <= req ? req_data : write_data;
-            if (!req) slot <= slot + 1'b1;
         end
     end
 
