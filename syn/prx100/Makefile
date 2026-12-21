@@ -223,3 +223,7 @@ test-hid:
 .PHONY: test
 test: lint test-host test-host-port test-fifo test-io test-memory test-ddr test-disk test-ch9350 test-hid \
       test-keyboard test-pit test-hdmi test-capture test-vga test-autoboot test-scanout
+
+.PHONY: audit
+audit: bit
+	$(BATCH) -log audit.log -source ../audit.tcl
