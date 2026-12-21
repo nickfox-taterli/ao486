@@ -3,6 +3,7 @@
 #include "ide.h"
 #include "input.h"
 #include "vga.h"
+#include <chrono>
 
 struct PC {
     Memory mem;
@@ -16,6 +17,15 @@ struct PC {
     Ide hd;
     bool io_log=false;
     u8 port92=2;
+    u32 loopback=0, exchanges=0;
+    // 给客机留一组试验端口. 时间来自 ARM 的单调时钟, 不受客机 PIT 分频影响.
+    u32 link(u16 port) const {
+        using namespace std::chrono;
+        if(port==0x4860) return 0x3031375a;
+        if(port==0x4864) return loopback;
+        if(port==0x4868) return u32(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+        return exchanges;
+    }
     explicit PC(int mb) : mem(mb) {}
     void rom(const char *file,u32 addr,u32 size) {
         std::ifstream f(file,std::ios::binary);
@@ -95,14 +105,18 @@ struct PC {
     // x86 的 outw 常把 VGA 索引和数据一起写, 按低字节在前拆开.
     u32 in(u16 port,u32 n) {
         u32 v=0;
-        if((port&0xfff8)==0x1f0 || port==0x3f6) v=hd.in(port,n,pic);
+        if((port&0xfff0)==0x4860 && n==4) v=link(port);
+        else if((port&0xfff8)==0x1f0 || port==0x3f6) v=hd.in(port,n,pic);
         else for(u32 i=0;i<n;++i) v |= u32(input(port+i)) << (i*8);
         if(io_log) fprintf(stderr,"in%u %04x %08x\n",n,port,v);
         return v;
     }
     void out(u16 port,u32 n,u32 v) {
         if(io_log) fprintf(stderr,"out%u %04x %08x\n",n,port,v);
-        if((port&0xfff8)==0x1f0 || port==0x3f6) hd.out(port,n,v,pic);
+        if(port==0x4864 && n==4) {
+            loopback=((v<<7)|(v>>25))+0x01048610u;
+            ++exchanges;
+        } else if((port&0xfff8)==0x1f0 || port==0x3f6) hd.out(port,n,v,pic);
         else for(u32 i=0;i<n;++i) output(port+i,u8(v>>(i*8)));
     }
 };

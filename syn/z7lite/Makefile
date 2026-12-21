@@ -74,3 +74,14 @@ build/initramfs.cpio.gz: ../prx100/linux/init ../prx100/linux/files
 
 build/linux-%.az7: build/initramfs.cpio.gz tools/media.py $(LINUX)/bzImage ../prx100/build/linux.img
 	python3 tools/media.py $@ --ram $* --kernel $(LINUX)/bzImage --initrd $<
+
+MINGW_CC ?= i686-w64-mingw32-gcc
+.PHONY: win95-test
+win95-test: build/z7test.exe
+
+build/z7test.exe: ../prx100/win95/prxtest.c
+	mkdir -p build
+	$(MINGW_CC) -DAO486_Z7 -march=i486 -msoft-float -Wall -Wextra -Os -ffreestanding -fno-stack-protector \
+		-nostdlib -mwindows -Wl,-e,_start,--major-subsystem-version,4,--minor-subsystem-version,0 \
+		-Wl,--major-os-version,4,--minor-os-version,0,--disable-dynamicbase,--disable-nxcompat \
+		-Wl,--no-insert-timestamp -s -o $@ $< -lkernel32 -luser32
