@@ -153,6 +153,8 @@ def main():
     if a.gp and a.keep_z7:
         p.error("--keep-z7 不能同时切换位流")
     a.system = None if a.keep_z7 or a.hdd else "Linux"
+    a.local_system = "Linux"
+    a.client = False
     if a.port in (7010,8086) or not free_port(a.port):
         p.error("联调网页端口已占用, 或与 Z7 控制台冲突")
     media = [bzboot.LOADER, BUILD/"wire/bzImage", BUILD/"wire/initramfs.cpio.gz"]

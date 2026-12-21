@@ -45,7 +45,7 @@ footer{padding-top:16px;flex-wrap:wrap}
 a{color:var(--green);text-underline-offset:3px}
 @media(max-width:710px){
  main{padding:18px 16px}.map{grid-template-columns:1fr 1fr;gap:12px 5px;padding:20px 16px}
- .map span{font-size:12px}.map b{font-size:23px}.map h3{font-size:14px}
+ .map span{font-size:12px}.map b{font-size:23px}.map h3{font-size:14px;min-height:3.3em}
  .bridge{grid-row:2;grid-column:1/-1;display:flex;align-items:center;gap:9px}.bridge svg{width:auto;min-width:5px;flex:1}
  .map article:not(.bridge){min-width:0}.bridge span{white-space:nowrap}
  dl{grid-template-columns:1fr 1fr;gap:13px 0}dl div:nth-child(3){border:0}dl div{padding:0 16px}
@@ -57,7 +57,7 @@ a{color:var(--green);text-underline-offset:3px}
 <h1>两台 486, 一次往返</h1>
 <p>PRX100 接收浏览器的输入, 通过网线向 Z7-Lite 请求计算, 再独立核对返回值.</p>
 <div class=map id=map>
-<article><span>01 / ARTIX-7</span><b>PRX100</b><h3 id=local>Linux</h3><span id=localcpu>i486</span></article>
+<article><span>01 / ARTIX-7</span><b>PRX100</b><h3 id=local>…</h3><span id=localcpu>i486</span></article>
 <div class=bridge>Ethernet
 <svg viewBox="0 0 240 21" fill=none aria-hidden=true>
 <path stroke="#789c8c" d="M8 7H232M8 14H232"/>
@@ -78,7 +78,7 @@ a{color:var(--green);text-underline-offset:3px}
 <button id=probe>再算一轮</button></section>
 <section><div><h2>数据传输</h2><p id=file aria-live=polite>Z7-Lite 生成数据, PRX100 逐字检查并变换, 浏览器再次核对.</p></div>
 <button id=block>校验 64 KiB</button></section>
-<footer><span>页面由 PRX100 上的 Linux 客机提供</span><a href="http://127.0.0.1:7010/" target=_blank rel=noopener>打开 Z7-Lite 控制台 ↗</a></footer>
+<footer><span>页面由 PRX100 上的 486 客机提供</span><a href="http://127.0.0.1:7010/" target=_blank rel=noopener>打开 Z7-Lite 控制台 ↗</a></footer>
 </main>
 <script>
 const el = id => document.getElementById(id);
@@ -121,8 +121,8 @@ async function test(binary) {
             for (const v of [row,peer])
                 if (v.vendor!=='GeniuneAO486'||v.machine!=='i486'||v.seed!==hex(seed)||
                     v.answer!==hex(compare(seed))) throw Error('校验值不符');
-            if (peer.count!==1024 || peer.ok!==true || row.system!=='Linux' ||
-                !['Linux','Windows 95'].includes(peer.system)) throw Error('对端状态异常');
+            if (peer.count!==1024 || peer.ok!==true ||
+                ![row,peer].every(v=>['Linux','Windows 95'].includes(v.system))) throw Error('客机状态异常');
             for (const [id,v] of [['local',row],['remote',peer]]) {
                 show(id,v.system+' '+v.kernel);
                 show(id+'cpu',v.machine+' · '+(v.ram_kib/1024).toFixed(1)+' MiB');

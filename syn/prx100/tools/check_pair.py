@@ -11,6 +11,7 @@ import subprocess
 import time
 
 from board import Board
+import ide_host
 from wire import info
 
 
@@ -34,12 +35,12 @@ def get(port, route):
         conn.close()
 
 
-def verify_probe(row, seed, system):
+def verify_probe(row, seed, system, local_system):
     value = seed
     for i in range(1024):
         x = value ^ (i*1777)
         value = ((x << 7 | x >> 25) + 0x01048610) & 0xffffffff
-    for report, name in ((row, "Linux"), (row["peer"], system)):
+    for report, name in ((row, local_system), (row["peer"], system)):
         if (report["system"] != name or report["vendor"] != "GeniuneAO486" or
                 report["machine"] != "i486" or report["answer"] != f"{value:08x}" or
                 report["seed"] != f"{seed:08x}" or report["ram_kib"] <= 0):
@@ -58,18 +59,19 @@ def verify_block(data, seed):
             raise ValueError(f"第 {i} 个字有误, 期望 {b:08x}, 实收 {v:08x}")
 
 
-def verify(record, data, system=None):
+def verify(record, data, system=None, local_system=None):
     rows = record["probes"]
     seeds = record["inputs"]
     if len(rows) < 3 or len(rows) != len(seeds) or seeds[:2] != [0, 0xffffffff]:
         raise ValueError("缺少边界或随机输入")
     system = system or rows[0]["peer"]["system"]
-    if system not in ("Windows 95", "Linux"):
+    local_system = local_system or rows[0]["system"]
+    if any(s not in ("Windows 95", "Linux") for s in (local_system, system)):
         raise ValueError("未知客机系统")
     for i, (row, seed) in enumerate(zip(rows, seeds)):
         if not 0 <= seed < 2**32:
             raise ValueError("输入超出 32 位")
-        verify_probe(row, seed, system)
+        verify_probe(row, seed, system, local_system)
         if (row["request"] != rows[0]["request"]+i or
                 row["peer"]["request"] != rows[0]["peer"]["request"]+i or
                 row["errors"] != rows[0]["errors"]):
@@ -89,14 +91,15 @@ def verify(record, data, system=None):
             any(end[k] != start[k] for k in ("bad", "overrun", "missed", "mac", "phy")) or
             not delta["irq_count"] or min(delta["rx"], delta["tx"]) < len(rows)+45):
         raise ValueError(f"PRX100 链路, 中断或丢包计数异常, {delta}")
-    print(f"PRX100 Linux 和 Z7 {system} 共 {len(rows)} 轮, ARM 端口交换 {count} 次")
+    print(f"PRX100 {local_system} 和 Z7 {system} 共 {len(rows)} 轮, ARM 端口交换 {count} 次")
     print(f"两端 64 KiB 的 16384 个字通过, 用时 {record['block_seconds']:.3f} 秒")
     print(f"PRX100 收 {delta['rx']} 发 {delta['tx']} 中断 {delta['irq_count']}, "
           f"Z7 收 {b['rx']-a['rx']} 发 {b['tx']-a['tx']}, 均无新增丢包")
 
 
 def acquire(args):
-    with Board(args.serial, 0) as jtag:
+    connection = ide_host.Client(ide_host.SOCKET) if args.client else Board(args.serial, 0)
+    with connection as jtag:
         before = board_state(jtag, args.board)
         page = get(args.port,"/")
         if "双机联调".encode() not in page:
@@ -105,7 +108,7 @@ def acquire(args):
         probes = []
         for i, seed in enumerate(inputs):
             row = json.loads(get(args.port,f"/probe/{seed:08x}"))
-            verify_probe(row,seed,args.system or row["peer"]["system"])
+            verify_probe(row,seed,args.system or row["peer"]["system"],args.local_system or row["system"])
             probes.append(row)
             print(f"{i+1:4}  {seed:08x}  {row['answer']}  {row['peer']['system']}",flush=True)
         start = time.monotonic()
@@ -117,7 +120,7 @@ def acquire(args):
     args.out.mkdir(exist_ok=True,parents=True)
     (args.out/"pair.json").write_text(json.dumps(record,indent=2)+"\n")
     (args.out/"block.bin").write_bytes(data)
-    verify(record,data,args.system)
+    verify(record,data,args.system,args.local_system)
 
 
 def run(args):
@@ -134,9 +137,11 @@ def run(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--serial",help="PRX100 下载器序列号")
+    p.add_argument("--client", action="store_true", help="从 PRX100 的供盘进程读取 JTAG 计数器")
     p.add_argument("--board",default=os.getenv("Z7_BOARD"),help="Z7 的 SSH 目标")
     p.add_argument("--count",type=int,default=5)
-    p.add_argument("--system",choices=["Windows 95","Linux"])
+    p.add_argument("--system",choices=["Windows 95","Linux"],help="指定 Z7 客机的系统")
+    p.add_argument("--local-system",choices=["Windows 95","Linux"],help="指定 PRX100 客机的系统")
     p.add_argument("--port",type=int,default=8048)
     p.add_argument("--trace",action="store_true",help="用板上 tcpdump 记录板间两条 HTTP 路径并逐条核对")
     mode = p.add_mutually_exclusive_group(required=True)
@@ -145,7 +150,7 @@ def main():
     args = p.parse_args()
     if args.replay:
         verify(json.loads((args.replay/"pair.json").read_bytes()),
-               (args.replay/"block.bin").read_bytes(),args.system)
+               (args.replay/"block.bin").read_bytes(),args.system,args.local_system)
         if args.trace:
             from pair_trace import evidence
             evidence(args.replay, recheck=False)

@@ -50,6 +50,8 @@ class PairTest(unittest.TestCase):
             target["answer"] = old
         with self.assertRaises(ValueError):
             check_pair.verify(self.data, self.payload, "Linux")
+        with self.assertRaises(ValueError):
+            check_pair.verify(self.data, self.payload, "Windows 95", "Windows 95")
         self.payload[-1] ^= 1
         with self.assertRaisesRegex(ValueError, "16383"):
             check_pair.verify(self.data, self.payload)
