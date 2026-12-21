@@ -36,21 +36,16 @@ module prx_rgmii (
     wire [4:0] output_ddr;
     assign {eth_tx_ctl, eth_txd} = output_ddr;
     (* ASYNC_REG = "TRUE" *) reg [1:0] media = 0;
-    reg rx_half = 0, tx_half = 0, low_error;
-    reg [3:0] low;
+    reg tx_half = 0;
     wire mii = media[1];
-    wire error_now = rise[4] ^ fall[4];
-    assign rx_byte = mii ? {rise[3:0], low} : {fall[3:0], rise[3:0]};
-    assign rx_step = !mii || rx_half || !rise[4];
-    assign rx_valid = rise[4];
-    assign rx_error = error_now || (mii && rx_half && low_error);
+    prx_rx_octet align (
+        .clk(net_clk), .mii(mii), .rise(rise), .fall(fall), .rx_byte(rx_byte),
+        .rx_step(rx_step), .rx_valid(rx_valid), .rx_error(rx_error)
+    );
     assign tx_step = !mii || tx_half;
 
     always @(posedge net_clk) begin
         media <= {media[0], slow};
-        rx_half <= mii && rise[4] && !rx_half;
-        low <= rise[3:0];
-        low_error <= error_now;
         tx_half <= mii && !tx_half;
     end
     wire [4:0] first = {tx_valid, mii && tx_half ? tx_byte[7:4] : tx_byte[3:0]};
@@ -77,4 +72,28 @@ module prx_rgmii (
             .R(1'b0), .S(1'b0), .Q(output_ddr[i])
         );
     end endgenerate
+endmodule
+
+// 十兆实测同一帧会比百兆多一拍 5. 用前导码末尾的 D 定字节边界,
+// 后面的数据即使有连续的 55 和 D5 也不能再改相位.
+module prx_rx_octet (
+    input wire clk, mii,
+    input wire [4:0] rise, fall,
+    output wire [7:0] rx_byte,
+    output wire rx_step, rx_valid, rx_error
+);
+    reg half = 0, preamble = 1, low_error = 0;
+    reg [3:0] low = 0;
+    wire sfd = preamble && rise[3:0] == 4'hd;
+    wire error_now = rise[4] ^ fall[4];
+    assign rx_byte = mii ? {rise[3:0],low} : {fall[3:0],rise[3:0]};
+    assign rx_step = !mii || !rise[4] || half || sfd;
+    assign rx_valid = rise[4];
+    assign rx_error = error_now || (mii && half && (low_error || !rise[4]));
+    always @(posedge clk) begin
+        half <= mii && rise[4] && !half && !sfd;
+        preamble <= !mii || !rise[4] || (preamble && rise[3:0] == 5);
+        low <= rise[3:0];
+        low_error <= error_now;
+    end
 endmodule

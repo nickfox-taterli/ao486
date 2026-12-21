@@ -14,8 +14,12 @@ test-shared-boot: $(BOOT_ROM) build/dos.img
 	cd build && vvp boot_net
 	PYTHONPATH=tools python3 sim/autoboot_check.py $(PC_DIV) build/autoboot-net.bin
 
-.PHONY: test-mac
-test-wire: test-mac
+.PHONY: test-mac test-rgmii
+test-wire: test-mac test-rgmii
+test-rgmii:
+	mkdir -p build
+	iverilog -g2012 -s rgmii_rx_tb -o build/rgmii.vvp net/rgmii.v sim/rgmii_rx_tb.sv
+	vvp build/rgmii.vvp
 test-mac:
 	mkdir -p build
 	iverilog -g2012 -s mac_tb -o build/mac.vvp net/mac.v sim/mac_tb.sv
