@@ -60,6 +60,34 @@ python3 tools/pair_trace.py build/demo
 
 用 `--trace` 时会在 Z7 上以非混杂模式记录 .70 和 .86 之间端口 80 与 8086 的 TCP 流量到 `pair.pcap`. 离线工具核对 IP 和两块板的硬件地址, 按客户端初始序号区分复用的端口, 重组两条路径的每份 HTTP 报文, 将变换前后的 16384 个字分别重算. 没有抓包时只运行第一行并去掉 `--trace`. 16 位网卡计数按模 65536 求差. 不把客机上显示的一行 PASS 当作全部验收依据.
 
+## 单独测 PRX100 网口
+
+已运行 PC 时, `python3 tools/wire.py --serial "$SERIAL" --divisor 0` 只读状态, 主机供盘时则用 `python3 tools/pcctl.py --client status`. 下面的 `--check` 会停下 PC, 让 JTAG 代替 NE2000 驱动, 对端用同交换机的 Linux 主机网口. 帧只在两端硬件地址之间传输, 类型为 88b5h. 主机需要 AF_PACKET 权限. 普通整机位流没有网卡, 联网整机使用自动协商. 要逐档测试需下载独立探针.
+
+```sh
+make wire-probe
+openFPGALoader -c digilent --ftdi-serial "$SERIAL" --freq 15000000 build/wire-probe/probe.bit
+for m in 10 100 1000 auto; do
+    python3 tools/wire.py --serial "$SERIAL" --divisor 0 --speed "$m" \
+        --check enp1s0 --rounds 256 --bursts 128 --sample || break
+done
+```
+
+`--speed` 通过管理线改变全双工通告能力, 保持自协商, 需交换机支持. `--sample` 读最近一帧的前 16 拍. 10 Mb/s 实测有时比 100 Mb/s 多一个前导半字节, 接收器在前导码末尾的 D 重新对齐, 帧内不会再改相位. 探针和联网版共用 MAC, RGMII 和 NE2000. 探针没有 CPU 和 HDMI, 检查结束后用 `make program-wire` 或双机脚本恢复联网整机.
+
+| 探针档位 | 互发轮数 | 连续八帧组数 | 板卡发出 | 板卡收到 | 中断 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 Mb/s | 256 | 128 | 2304 | 3328 | 4736 |
+| 100 Mb/s | 256 | 128 | 2304 | 3328 | 4736 |
+| 1000 Mb/s | 512 | 256 | 4608 | 6656 | 9472 |
+| 自动, 协商到 1000 Mb/s | 512 | 256 | 4608 | 6656 | 9472 |
+
+每轮检查 9 种帧长, 比较全部字节, 短帧填充, 接收 FCS 和中断. 每组突发由主机连续送 8 个 1514 字节的包, 接收完只清一次中断. 表中四次独立测试的坏帧, 溢出和漏包计数都为 0. 表里是协商档位和测试帧数, 数据经 JTAG 逐帧检查, 无法据此推算吞吐上限.
+
+另做了并发压力测试. 这台主机持续向 Z7 传大文件时, 混用系统的 fq_codel 发送队列曾在千兆档超时. 一次复现中, 主机队列累计丢包数从 5 增至 19, 本机抓到来自 PRX 的 1142 帧, 反向只抓到 1141 帧, 与 PRX 收发计数相符. 重测时加 `--direct` 使用 Linux 的 PACKET_QDISC_BYPASS. 这只影响测试套接字, 不改主机网口配置. 384 轮加 128 组突发实测发 3456 帧, 收 4480 帧, 中断 7040 次, 不补发. 这种模式下本机 tcpdump 可能只看到来自板卡的方向. 运行双机联调时仍使用正常的 TCP/IP.
+
+PHY 地址为 1, 读出的 ID 为 `001cc915`. [RTL8211E 数据手册 9.6.1](https://www.t-firefly.com/download/firefly-rk3288/hardware/RTL8211E%28G%29-xx-CG_DataSheet_1.3.pdf#page=62) 给出的 MDC 周期下限 400 ns, MDIO 读出上限 300 ns, 建立和保持各需 10 ns. `net/paths.tcl` 按 32 分频和 PC 时钟的真实采样位置约束, 额外留 2 ns 走线偏差. RGMII 双沿各有输入输出延时, IDELAYE2 取第 11 档. 延时取值来自手册, 板卡接法和布线扫描, 没有示波器测量. 探针的 WNS +0.343 ns, WHS +0.114 ns. `tools/check_reports.py build/wire-probe` 检查最小和最大延时是否都覆盖端点, 脚本也可读发布包内的报告.
+
 ## 换成 Windows 95
 
 两份磁盘都要是已安装好系统的原始盘. 不随包提供 Windows. 本次用 [windows95 v5.0.1 的本地副本](https://github.com/felixrieseberg/windows95/releases/tag/v5.0.1), 采用 Standard Display Adapter (VGA), 关闭屏保, 从启动组移出原来的集成工具, 设成能直接进入桌面. 在两份盘中启用 ISA NE2000, 端口 300h, IRQ 10, 安装并绑定 TCP/IP.
