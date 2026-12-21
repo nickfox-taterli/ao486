@@ -187,3 +187,5 @@ python3 tools/check_net.py --replay ../../tests/fast/net/stress --system Linux
 | 1024 次 PL 与 PS 端口往返 | 3 ms | 9 ms |
 
 布局接近器件上限. 布线后仍有 15 项 DRC 警告, 包括 DSP 流水级, Slice 共享输入和 MII TX 时钟在普通引脚 L14 上的 PLCK-12. `mii.xdc` 按 [RTL8201F Rev 1.4](https://datasheet.lcsc.com/datasheet/pdf/c2e7c60ebc65f98d7d231878ebe1d643.pdf?productCode=C45044#page=56) 的 9.2.1 和 9.2.2 设置百兆收发时序. RX 偏差 1 ns 和 TX 往返 2 ns 为走线估计值, 尚未用示波器测量. MII 收发在这个约束下通过, 实板网口协商为 100 Mb/s 全双工. 网页耗时包含 SSH, libslirp 和客机处理时间.
+
+32 MiB 联网 Linux 又跑了两组各 1024 次请求, 两次各完成 1,048,576 次端口往返, 没有新增丢包. 第一组发现 HTTP 日志会插在两行串口计时标记之间. 改为一行报告时间和标记后, 第二组传输时并发运行的 40 秒睡眠, 主机观测为 40.256 s, 客机 uptime 相差 40.240 s. 记录见 `tests/fast/net32/joint`.
