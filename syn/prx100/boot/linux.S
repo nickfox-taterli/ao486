@@ -45,6 +45,11 @@ done:
     movw %ax, %es
     movw %ax, %fs
     movw %ax, %gs
+    /* 软盘 DMA 已经结束. 刷掉旧缓存, 清掉 CR0 的 CD 和 NW, 让内核解压也用上 L1. */
+    wbinvd
+    movl %cr0, %eax
+    andl $0x9fffffff, %eax
+    movl %eax, %cr0
     ljmp $0x8020, $0
 
 .org 510
