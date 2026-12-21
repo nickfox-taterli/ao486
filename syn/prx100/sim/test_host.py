@@ -11,6 +11,7 @@ from PIL import Image
 
 import capture
 import check_os
+import check_win95
 import firmware
 import inputs
 import ide_host
@@ -120,6 +121,22 @@ class HostTest(unittest.TestCase):
             dev.write(base + 96*512, fat)
             self.assertTrue(check_os.file_matches(dev, 64, b"TEST    TXT", b"data"))
             self.assertFalse(check_os.file_matches(dev, 64, b"TEST    TXT", b"dato"))
+
+    def test_windows(self):
+        report = b"Windows 4.00\r\nCPUID   GeniuneAO486\r\nResult   PASS\r\n"
+        data = bytearray()
+        value = 0
+        for i in range(16384):
+            data.extend(struct.pack("<I", value ^ (i//2) ^ 0x486a555a))
+            value = (value + 0x9e3779b9) % (1 << 32)
+        check_win95.verify(report, data)
+        with self.assertRaises(ValueError):
+            check_win95.verify(report.replace(b"PASS", b"FAIL"), data)
+        with self.assertRaises(ValueError):
+            check_win95.verify(report, data[:-1])
+        data[-1] ^= 1
+        with self.assertRaises(ValueError):
+            check_win95.verify(report, data)
 
     def test_input(self):
         self.assertEqual(list(inputs.key_events(["win", "r"])),
