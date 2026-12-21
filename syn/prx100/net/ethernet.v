@@ -3,6 +3,9 @@ module prx_ethernet #(
     parameter STARTUP = 1
 ) (
     input wire clk, ref200, locked,
+`ifdef PRX_RATE_PROBE
+    input wire [1:0] rate,
+`endif
     input wire boot, enabled, running,
     input wire [14:0] boot_addr,
     output wire [8:0] boot_data,
@@ -30,6 +33,9 @@ module prx_ethernet #(
     (* ASYNC_REG = "TRUE" *) reg [1:0] ready = 0;
     always @(posedge clk) ready <= {ready[0], calibrated};
     prx_mdio management (
+`ifdef PRX_RATE_PROBE
+        .rate(rate),
+`endif
         .clk(clk), .eth_reset_n(eth_reset_n), .eth_mdc(eth_mdc), .eth_mdio(eth_mdio),
         .phy_id(phy_id), .phy_status(phy_status), .present(present)
     );

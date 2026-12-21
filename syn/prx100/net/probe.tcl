@@ -3,7 +3,7 @@ set_param general.maxThreads 1
 create_project -in_memory -part xc7a100tfgg676-2
 read_verilog [glob $here/*.v $here/../rtl/clocks.v $here/../rtl/host_port.v]
 read_xdc $here/rgmii.xdc
-synth_design -top prx_wire_probe
+synth_design -top prx_wire_probe -verilog_define PRX_RATE_PROBE
 set_property CONFIG_VOLTAGE 3.3 [current_design]
 set_property CFGBVS VCCO [current_design]
 set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]

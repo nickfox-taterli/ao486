@@ -5,6 +5,8 @@ test-mdio:
 	mkdir -p build
 	iverilog -g2012 -s mdio_tb -o build/mdio.vvp net/mdio.v sim/mdio_tb.sv
 	vvp build/mdio.vvp
+	iverilog -g2012 -DPRX_RATE_PROBE -s mdio_rate_tb -o build/mdio_rate.vvp net/mdio.v sim/mdio_rate_tb.sv
+	vvp build/mdio_rate.vvp
 
 .PHONY: test-shared-boot
 test-shared-boot: $(BOOT_ROM) build/dos.img
