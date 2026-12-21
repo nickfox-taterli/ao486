@@ -37,12 +37,12 @@ static BOOL test_link(void) {
 #define LOG_NAME "C:\\PRXLOG.TXT"
 #define TITLE "ao486   /   PRX100-D"
 #define SEED 0x486a555au
+#endif
 
-/* 启动组可以自己跑. 给下载器也留一份现场报告, 关机后再跟盘上的内容对照. */
+/* 启动组可以自己跑. 现场报告走 E9h 调试口, 关机后再跟盘上的内容对照. */
 static void debug_text(const char *p) {
     for (; *p; ++p) __asm__ volatile ("outb %0,$0xe9" : : "a"(*p));
 }
-#endif
 
 static DWORD pattern(DWORD i) {
     return (i * 0x9e3779b9u) ^ (i >> 1) ^ SEED;
@@ -92,6 +92,7 @@ void start(void) {
     mem.dwLength = sizeof(mem);
     GlobalMemoryStatus(&mem);
 #ifdef AO486_Z7
+    debug_text("Z7TEST BEGIN\r\n");
     BOOL link = test_link();
     DWORD start_ms = input_port(0x4868);
 #else
@@ -133,8 +134,10 @@ void start(void) {
         lstrcatA(report, "Cannot write " LOG_NAME "\r\n");
         ok = FALSE;
     }
-#ifndef AO486_Z7
     debug_text(report);
+#ifdef AO486_Z7
+    debug_text(ok ? "Z7TEST PASS\r\n" : "Z7TEST FAIL\r\n");
+#else
     debug_text(ok ? "PRXTEST PASS\r\n" : "PRXTEST FAIL\r\n");
 #endif
     MessageBoxA(NULL, report, TITLE, MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONERROR));
