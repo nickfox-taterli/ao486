@@ -49,3 +49,10 @@ build/wire/prx100.bit: build.tcl board.xdc $(BOOT_ROM) $(wildcard net/*.v net/*.
 
 program-wire: build/wire/prx100.bit
 	openFPGALoader -c digilent $(if $(SERIAL),--ftdi-serial $(SERIAL)) --freq 15000000 $<
+
+.PHONY: test-pair
+test-wire: test-pair
+test-pair:
+	mkdir -p build
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Inet -I../z7lite/guest sim/pair_test.c -o build/pair_test
+	build/pair_test
