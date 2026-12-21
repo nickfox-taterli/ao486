@@ -105,6 +105,7 @@ def serve(board, drive, path=SOCKET):
         print(f"主机供盘中, 本地管理口 {path}", flush=True)
         idle = 0
         report = time.monotonic()
+        last_reported = (0, 0)
         try:
             while True:
                 request = board.register(3)
@@ -129,7 +130,8 @@ def serve(board, drive, path=SOCKET):
                 if time.monotonic() - report >= 1:
                     if not board.register(0) & 2:
                         break
-                    if idle < 1000:
+                    if last_reported != (drive.reads, drive.writes):
+                        last_reported = (drive.reads, drive.writes)
                         print(f"已读 {drive.reads}, 已写 {drive.writes} 扇区", flush=True)
                     report = time.monotonic()
         except KeyboardInterrupt:
