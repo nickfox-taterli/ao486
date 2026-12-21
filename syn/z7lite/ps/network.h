@@ -87,7 +87,8 @@ public:
         cfg.restricted=1;
         cfg.in_enabled=true;
         cfg.disable_dns=true;
-        cfg.disable_dhcp=true;
+        // Linux 用静态地址. Windows 95 的 TCP/IP 驱动向这条私有链路要地址.
+        cfg.disable_dhcp=false;
         cfg.disable_host_loopback=true;
         cfg.vnetwork.s_addr=inet_addr("10.0.2.0");
         cfg.vnetmask.s_addr=inet_addr("255.255.255.0");

@@ -114,21 +114,23 @@ class Board:
         self.stop()
         subprocess.run(self.ssh+[f'cd {HOME} && taskset -c 1 ./ddr ddr.rom {ram}'], check=True)
 
-    def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=0, history=None, port=8086):
+    def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=0, history=None, port=None):
         if not 4 <= ram <= 224 or not 0 <= ticks <= 128:
             raise SystemExit("内存范围是 4 到 224 MiB, 定时器步长为 0 到 128")
         self.check()
         command = ['./ao486', '--ram', str(ram), '--ticks', str(ticks)]
+        if mode=='net' and port is None:
+            port = 8086
+        if port is not None:
+            if not 1 <= port <= 65535:
+                raise SystemExit('端口范围是 1 到 65535')
+            command += ['--http',str(port)]
         if mode == 'dos':
             command += ['--fd','dos.img']
         elif mode in ('linux','net'):
             name = f'{mode}-{ram}.az7'
             if not (BUILD/name).is_file():
                 raise SystemExit(f"缺少 {name}, 请先执行 make {mode} RAM={ram}")
-            if mode == 'net':
-                if not 1 <= port <= 65535:
-                    raise SystemExit('端口范围是 1 到 65535')
-                command += ['--http',str(port)]
             self.copy(BUILD/name)
             command += ['--linux',name]
         elif mode != 'disk' or not hdd:
@@ -168,8 +170,8 @@ def main():
     sub.add_parser('ddr').add_argument('--ram', type=int, default=128)
     for cmd in ['dos','linux','net','disk']:
         m = sub.add_parser(cmd)
-        if cmd=='net':
-            m.add_argument('--port', type=int, default=8086, help='在 ARM 端转发到客机 HTTP 的回环端口')
+        if cmd in ('net','disk'):
+            m.add_argument('--port', type=int, help='挂载 NE2000 并转发到客机 HTTP, net 默认使用 8086')
         m.add_argument('--hdd',help='板上路径, 相对路径从 /opt/ao486 算起')
         m.add_argument('--ram',type=int,default=32)
         m.add_argument('--ticks',type=int,default=0,help='0 跟随 ARM 实时时间, 1 到 128 固定每 16 次轮询的滴答数')
@@ -188,7 +190,7 @@ def main():
         board.ddr(a.ram)
     else:
         print(board.start(a.cmd,a.ram,a.hdd,a.writeback,not a.no_cache,a.ticks,a.history,
-                          getattr(a,'port',8086)),end='')
+                          getattr(a,'port',None)),end='')
 
 
 if __name__ == '__main__':
