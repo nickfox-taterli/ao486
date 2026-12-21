@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 from PIL import Image
 
+import bench
 import capture
 import check_os
 import check_win95
@@ -20,6 +21,23 @@ import ide_host
 import pcctl
 import view
 import wire
+
+
+class Bench(unittest.TestCase):
+    def test_samples(self):
+        rows = b"".join(b"RUN %d  " % n + (b"%10d" % (n*40000))*5 + b"\r\n"
+                        for n in range(1, 6))
+        data = b"AO486 BENCH 1 " + bench.GO + rows + b"\r\nTOTAL     3001000\r\n\r\n" + bench.PASS
+        seconds = 3001000/bench.HZ
+        result = bench.parse(data, seconds)
+        self.assertEqual(result["median_ms"]["alu"], round(120000000/bench.HZ, 3))
+        for old, new in ((b"RUN 2", b"RUN 4"), (b"40000", b"4000"), (b" 40000", b" -1000"),
+                         (b"3001000", b"2999999"), (b"PASS", b"FAIL"), (bench.GO, b"")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                bench.parse(data.replace(old, new), seconds)
+        for bad in (.25, 3, float("nan")):
+            with self.assertRaises(ValueError):
+                bench.parse(data, bad)
 
 
 class Dummy:
