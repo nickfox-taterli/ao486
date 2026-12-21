@@ -24,9 +24,15 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-module vga(
+module vga #(
+    parameter FONT_FILE = "./../soc/vga/vga_font.bin"
+) (
     input               clk_26,
     input               rst_n,
+`ifdef AO486_VIDEO
+    output reg          vga_active,
+    output reg          vga_frame,
+`endif
     
     //avalon slave for system overlay
     input       [7:0]   sys_address,
@@ -1376,7 +1382,7 @@ end
 simple_single_rom #(
     .widthad    (11),
     .width      (8),
-    .datafile   ("./../soc/vga/vga_font.bin")
+    .datafile   (FONT_FILE)
 )
 vga_font_rom_inst (
     .clk        (clk_26),
@@ -1443,6 +1449,23 @@ assign vga_vert_sync  = vgareg1_vert_sync;
 assign vga_r = vgareg_r;
 assign vga_g = vgareg_g;
 assign vga_b = vgareg_b;
+
+`ifdef AO486_VIDEO
+// DAC 查表和 RGB 输出各占一拍. 只把 CRTC 的可见区域给帧缓冲,
+// 帧开始标志提前一拍送出, 这样就不用猜各个模式的同步极性.
+reg active_dac;
+always @(posedge clk_26 or negedge rst_n) begin
+    if (!rst_n) begin
+        vga_frame <= 0;
+        active_dac <= 0;
+        vga_active <= 0;
+    end else begin
+        vga_frame <= screen_last_dot;
+        active_dac <= !vgaprep_overscan;
+        vga_active <= active_dac;
+    end
+end
+`endif
 
 //------------------------------------------------------------------------------
 

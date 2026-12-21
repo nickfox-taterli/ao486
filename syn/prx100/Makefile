@@ -71,3 +71,10 @@ test-disk:
 	mkdir -p build
 	iverilog -g2012 -s disk_engine_tb -o build/disk_tb pc/disk_engine.v sim/disk_engine_tb.v
 	vvp build/disk_tb
+
+.PHONY: test-vga
+test-vga:
+	mkdir -p build
+	iverilog -g2012 -DAO486_VIDEO -s vga_tb -o build/vga_tb \
+		../../rtl/common/*.v ../../rtl/soc/vga/vga.v sim/vga_tb.v
+	vvp build/vga_tb
