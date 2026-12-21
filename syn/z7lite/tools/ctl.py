@@ -31,7 +31,7 @@ for line in sys.stdin.buffer:
             latest=vga.stat().st_mtime_ns
             data=zlib.compress(vga.read_bytes(),1) if stamp!=latest else b''
             stamp=latest
-        elif action in (b'status',b'vga',b'text'):
+        elif action in (b'status',b'vga',b'text',b'com1'):
             data=(root/action.decode()).read_bytes()
             if action==b'vga': data=zlib.compress(data,1)
         else:
@@ -134,7 +134,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     options(p)
     sub = p.add_subparsers(dest='cmd', required=True)
-    for cmd in ['status', 'text', 'stop']:
+    for cmd in ['status', 'text', 'com1', 'stop']:
         sub.add_parser(cmd)
     sub.add_parser('key').add_argument('keys', nargs='+')
     for cmd in ['type', 'line', 'serial', 'frame']:
@@ -149,8 +149,8 @@ if __name__ == '__main__':
     try:
         if a.cmd == 'status':
             print(json.dumps(c.status(), indent=2))
-        elif a.cmd == 'text':
-            print(c.ask(b'text').decode(), end='')
+        elif a.cmd in ('text', 'com1'):
+            sys.stdout.buffer.write(c.ask(a.cmd.encode()))
         elif a.cmd == 'frame':
             c.frame().save(a.value)
         elif a.cmd == 'key':
