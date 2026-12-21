@@ -38,7 +38,7 @@ public:
 struct Memory {
     GuestRam ram;
     u32 mask = ~0u;
-    bool protect_rom = true;
+    bool protect_rom = true, flat = false;
     u64 walks = 0, faults = 0, retries = 0;
     // PL 只缓存 PS 确认过的普通内存. 用物理块追踪代码写入, 不受虚拟地址别名影响.
     std::vector<u8> executable;
@@ -117,7 +117,7 @@ struct Memory {
 
     template<class Video> u64 get(Video &video, u32 a, u32 n) const {
         u64 v = 0;
-        if (a >= 0xa0000 && a < 0xc0000) {
+        if (!flat && a >= 0xa0000 && a < 0xc0000) {
             for (u32 i=0;i<n;++i) v |= u64(video.read(a+i)) << (8*i);
         } else if (a < ram.size()) {
             memcpy(&v, ram.data()+a, n);
@@ -127,7 +127,7 @@ struct Memory {
         return v;
     }
     template<class Video> void put(Video &video, u32 a, u32 n, u32 v) {
-        if (a >= 0xa0000 && a < 0xc0000) {
+        if (!flat && a >= 0xa0000 && a < 0xc0000) {
             for (u32 i=0;i<n;++i) video.write(a+i, u8(v >> (8*i)));
         } else if (a < ram.size() && !(protect_rom && a >= 0xc0000 && a < 0x100000)) {
             memcpy(ram.data()+a, &v, n);
@@ -154,7 +154,7 @@ struct Memory {
         if (direct) {
             // 只有这页能放进 HP0 的窗口, 也确实允许这种访问, 才发回物理页号.
             // 含写意图的读也不能把只读 ROM 变成可写页.
-            bool vga=a>=0xa0000 && a<0xc0000;
+            bool vga=!flat && a>=0xa0000 && a<0xc0000;
             bool rom=protect_rom && a>=0xc0000 && a<0x100000;
             if ((status&Mapping) && a<ram.size() && first==n && !vga &&
                 !(rom && (status&Write))) {

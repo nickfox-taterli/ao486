@@ -4,3 +4,6 @@ probe: ../sim/test.cpp bus.h history.h memory.h timer.h shared.h
 
 ao486: main.cpp $(wildcard *.h)
 	$(CXX) $(CXXFLAGS) $< -o $@
+
+ddr: ../sim/ddr.cpp $(wildcard *.h)
+	$(CXX) $(CXXFLAGS) $< -o $@

@@ -64,7 +64,7 @@ class Board:
         self.run(STOP)
 
     def deploy(self, hp=False):
-        files = [BUILD/'board'/x for x in ('load.sh','probe','probe.rom','ao486','dos.img',
+        files = [BUILD/'board'/x for x in ('load.sh','probe','probe.rom','ao486','dos.img','ddr','ddr.rom',
                                           'bochs_legacy','vgabios-lgpl')]
         kind = 'hp' if hp else 'pc'
         image = BUILD/kind/(kind+'.bin.swap')
@@ -106,6 +106,13 @@ class Board:
         self.stop()
         arg = '' if cache else ' --no-cache'
         print(self.run(f'cd {HOME} && ./probe probe.rom{arg}'),end='')
+
+    def ddr(self, ram):
+        if not 2 <= ram <= 128:
+            raise SystemExit('直访测试范围是 2 到 128 MiB')
+        self.check()
+        self.stop()
+        subprocess.run(self.ssh+[f'cd {HOME} && taskset -c 1 ./ddr ddr.rom {ram}'], check=True)
 
     def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=8, history=None):
         if not 4 <= ram <= 224 or not 1 <= ticks <= 128:
@@ -154,6 +161,7 @@ def main():
     for cmd in ['program','stop']:
         sub.add_parser(cmd)
     sub.add_parser('probe').add_argument('--no-cache',action='store_true')
+    sub.add_parser('ddr').add_argument('--ram', type=int, default=128)
     for cmd in ['dos','linux','disk']:
         m = sub.add_parser(cmd)
         m.add_argument('--hdd',help='板上路径, 相对路径从 /opt/ao486 算起')
@@ -170,6 +178,8 @@ def main():
         getattr(board,a.cmd)()
     elif a.cmd == 'probe':
         board.probe(not a.no_cache)
+    elif a.cmd == 'ddr':
+        board.ddr(a.ram)
     else:
         print(board.start(a.cmd,a.ram,a.hdd,a.writeback,not a.no_cache,a.ticks,a.history),end='')
 
