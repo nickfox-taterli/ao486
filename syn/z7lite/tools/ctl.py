@@ -169,10 +169,16 @@ if __name__ == '__main__':
         elif a.cmd in ('line', 'type'):
             c.write(a.value + ('\n' if a.cmd == 'line' else ''))
         elif a.cmd == 'mouse':
-            c.mouse(a.x, a.y, 1 if a.click else a.buttons)
+            # Win95 在同一包里先处理按下再挪动. 要点落点, 就把移动和按下分开发.
             if a.click:
+                if a.x or a.y:
+                    c.mouse(a.x, a.y)
+                    time.sleep(0.1)
+                c.mouse(0, 0, 1)
                 time.sleep(0.1)
                 c.mouse(0, 0)
+            else:
+                c.mouse(a.x, a.y, a.buttons)
         elif a.cmd == 'serial':
             c.send(b'S'+a.value.encode())
         else:
