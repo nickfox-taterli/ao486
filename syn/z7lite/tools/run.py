@@ -78,6 +78,8 @@ class Board:
         self.copy(*files)
         self.copy(image, name='pc.bin.swap')
         self.copy(scratch, keep=True)
+        # 有些 ZIP 解压工具不保留执行位. 在板上把这几个文件的权限补齐.
+        self.run(f'cd {HOME} && chmod u+x ao486 probe ddr load.sh')
         self.program()
 
     def program(self):
