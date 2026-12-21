@@ -57,6 +57,10 @@ test-fifo:
 	mkdir -p build
 	iverilog -g2012 -s fifo_tb -o build/fifo_tb ../../rtl/common/simple_fifo.v sim/fifo_tb.v
 	vvp build/fifo_tb
+	for spare in 0 1; do \
+		iverilog -g2012 -s fifo_tb -Pfifo_tb.BITS=4 -Pfifo_tb.WIDTH=136 -Pfifo_tb.SPARE=$$spare \
+			-o build/fifo_small ../../rtl/common/simple_fifo.v sim/fifo_tb.v && vvp build/fifo_small || exit 1; \
+	done
 
 CORE_FILES = $(wildcard ../../rtl/common/*.v ../../rtl/ao486/*.v ../../rtl/ao486/*/*.v)
 .PHONY: core
