@@ -1,0 +1,116 @@
+#pragma once
+#include "bus.h"
+#include "pc.h"
+#include <array>
+#include <cerrno>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <sys/file.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+
+// ARM 本地只收 Unix 数据报. 主机工具通过 SSH 拿快照, PS 不用开 HTTP 端口.
+class Control {
+    std::string dir;
+    int sock=-1, lock=-1;
+    u32 changes=~0u;
+    void publish(const std::string &name,const void *ptr,size_t n) const {
+        auto file=dir+"/"+name;
+        auto temp=file+".tmp";
+        std::ofstream out(temp,std::ios::binary);
+        out.write(static_cast<const char*>(ptr),n);
+        out.close();
+        if(!out || rename(temp.c_str(),file.c_str())) throw std::runtime_error("发布客机快照失败");
+    }
+public:
+    void start(const std::string &path) {
+        if(path.empty()) return;
+        dir=path;
+        if(mkdir(dir.c_str(),0700) && errno!=EEXIST) throw std::runtime_error("创建会话目录失败");
+        lock=open((dir+"/lock").c_str(),O_WRONLY|O_CREAT,0600);
+        if(lock<0 || flock(lock,LOCK_EX|LOCK_NB)) throw std::runtime_error("已有一个 PC 在运行");
+        sockaddr_un addr{};
+        addr.sun_family=AF_UNIX;
+        auto name=dir+"/input";
+        if(name.size()>=sizeof(addr.sun_path)) throw std::runtime_error("会话目录路径太长");
+        strcpy(addr.sun_path,name.c_str());
+        unlink(addr.sun_path);
+        sock=socket(AF_UNIX,SOCK_DGRAM|SOCK_NONBLOCK,0);
+        if(sock<0 || bind(sock,reinterpret_cast<sockaddr*>(&addr),sizeof(addr)))
+            throw std::runtime_error("打开键鼠接口失败");
+    }
+    ~Control() {
+        if(sock>=0) { close(sock); unlink((dir+"/input").c_str()); }
+        if(lock>=0) close(lock);
+    }
+    bool commands(PC &pc) {
+        if(sock<0) return true;
+        auto &kbd=pc.kbc;
+        for(int i=0;i<32;++i) {
+            u8 data[4096];
+            ssize_t len=recv(sock,data,sizeof(data),0);
+            if(len<=0) break;
+            if(data[0]=='Q') return false;
+            if(data[0]=='S') {
+                pc.serial.rx.insert(pc.serial.rx.end(),data+1,data+len);
+            } else if(data[0]=='M' && len==4) {
+                kbd.mouse(int8_t(data[1]),-int8_t(data[2]),data[3]);
+            } else if(data[0]=='K') {
+                // 每个事件带上两套扫描码. 控制器开了翻译就发第一套.
+                for(ssize_t j=1;j+2<len;j+=3) {
+                    if(data[j+2]&2) kbd.keys.push_back(0xe0);
+                    bool up=data[j+2]&1;
+                    if((kbd.config&64) || kbd.scan_set==1) kbd.keys.push_back(data[j]|(up<<7));
+                    else {
+                        if(up) kbd.keys.push_back(0xf0);
+                        kbd.keys.push_back(data[j+1]);
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    void snapshot(PC &pc,Service &s,double sec,bool running,bool status) {
+        if(sock<0) return;
+        if(changes!=pc.video.changes) {
+            changes=pc.video.changes;
+            // 帧格式固定, 不把 C++ 结构填充或指针扔进文件里.
+            struct Frame {
+                u8 plane[4][65536], seq[8], crtc[32], gfx[16], attr[32], dac[768], mask;
+            };
+            auto frame=std::make_unique<Frame>();
+            auto &v=pc.video;
+            memcpy(frame->plane,v.plane,sizeof(v.plane));
+            memcpy(frame->seq,v.seq,sizeof(v.seq));
+            memcpy(frame->crtc,v.crtc,sizeof(v.crtc));
+            memcpy(frame->gfx,v.gfx,sizeof(v.gfx));
+            memcpy(frame->attr,v.attr,sizeof(v.attr));
+            memcpy(frame->dac,v.dac,sizeof(v.dac));
+            frame->mask=v.mask;
+            publish("vga",frame.get(),sizeof(*frame));
+            auto text=v.text();
+            publish("text",text.data(),text.size());
+        }
+        if(!status) return;
+        char buf[1024];
+        using ll=unsigned long long;
+        auto &b=s.bus;
+        u32 ip=b.read(4), mode=b.read(5), ax=b.read(6), sp=b.read(7);
+        int len=snprintf(buf,sizeof(buf),
+            "{\"pid\":%d,\"run\":%d,\"ram\":%u,\"hz\":%u,\"cs\":%u,\"ip\":%u,"
+            "\"eax\":%u,\"esp\":%u,\"mode\":%u,\"mouse\":%d,\"keyboard\":%u,"
+            "\"seconds\":%.3f,\"polls\":%llu,\"fetch\":%llu,\"reads\":%llu,\"writes\":%llu,"
+            "\"irq\":%llu,\"pf\":%llu,\"ide_read\":%llu,\"ide_write\":%llu,"
+            "\"fd_read\":%llu,\"fd_write\":%llu,\"exchanges\":%u,\"cache\":%u,"
+            "\"ihit\":%u,\"dhit\":%u,\"flush\":%llu,\"video\":%u}\n",
+            getpid(),running,unsigned(pc.mem.ram.size()>>20),s.accelerated ? 33333333u : 25000000u,
+            mode&65535,ip,ax,sp,mode>>16,!!(pc.kbc.mouse_status&32),unsigned(pc.kbc.keys.size()),
+            sec,ll(s.polls),ll(s.counts[1]),ll(s.counts[2]),ll(s.counts[3]),ll(s.irqs),ll(pc.mem.faults),
+            ll(pc.hd.reads),ll(pc.hd.writes),ll(pc.fd.reads),ll(pc.fd.writes),pc.exchanges,unsigned(pc.mem.cache),
+            s.accelerated ? b.read(9) : 0,s.accelerated ? b.read(10) : 0,ll(s.purges),pc.video.changes);
+        if(len<0 || size_t(len)>=sizeof(buf)) throw std::runtime_error("状态太长");
+        publish("status",buf,len);
+    }
+};

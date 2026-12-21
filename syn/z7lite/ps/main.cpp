@@ -1,5 +1,6 @@
 #include "bus.h"
 #include "pc.h"
+#include "control.h"
 #include <chrono>
 #include <csignal>
 #include <memory>
@@ -9,6 +10,11 @@ static void interrupt(int) { stop=1; }
 
 int main(int argc,char **argv) try {
     const char *bios="bochs_legacy", *vga="vgabios-lgpl", *floppy=nullptr, *linux_img=nullptr, *hdd=nullptr, *text=nullptr;
+#ifdef MODEL
+    std::string state;
+#else
+    std::string state="/dev/shm/ao486";
+#endif
     int ram=32;
     u64 limit=0;
     u32 step=8;
@@ -28,6 +34,7 @@ int main(int argc,char **argv) try {
         else if(arg=="--ram") ram=std::stoi(next());
         else if(arg=="--polls") limit=std::stoull(next());
         else if(arg=="--ticks") step=std::stoul(next());
+        else if(arg=="--state") state=next();
         else if(arg=="--text") text=next();
         else if(arg=="--no-cache") cache=false;
         else if(arg=="--trace") trace=true;
@@ -45,18 +52,28 @@ int main(int argc,char **argv) try {
     if(hdd) pc.hd.open(hdd,writeback);
     pc.rtc.setup(ram,!pc.fd.image.empty(),pc.hd.cylinders,pc.hd.heads,pc.hd.spt);
     pc.io_log=log;
+    Control remote;
+    remote.start(state);
     Service service;
     service.verbose=trace;
     signal(SIGINT,interrupt);
     signal(SIGTERM,interrupt);
     using clock=std::chrono::steady_clock;
     auto start=clock::now(), last=start;
+    auto frame=start, status=start;
     service.reset(pc.mem,cache);
     for(u64 i=0;!stop && !pc.kbc.reset && (!limit || i<limit);++i) {
         if(!(i&15)) pc.advance(step);
         service.step(pc);
-        if(!(i&16383)) {
+        if(!(i&2047)) {
+            if(!remote.commands(pc)) break;
             auto now=clock::now();
+            if(!i || now-frame>std::chrono::milliseconds(66)) {
+                bool update=!i || now-status>std::chrono::milliseconds(400);
+                remote.snapshot(pc,service,std::chrono::duration<double>(now-start).count(),true,update);
+                if(update) status=now;
+                frame=now;
+            }
             if(now-last>std::chrono::seconds(3)) {
                 double sec=std::chrono::duration<double>(now-start).count();
                 fprintf(stderr,"t=%.2f rate=%.0f/s fd=%llu+%llu hd=%llu+%llu ticks=%llu ",sec,i/sec,
@@ -72,6 +89,7 @@ int main(int argc,char **argv) try {
     }
     service.trace();
     service.stats(pc.mem);
+    remote.snapshot(pc,service,std::chrono::duration<double>(clock::now()-start).count(),false,true);
     service.bus.write(0,0);
     if(text) std::ofstream(text)<<pc.video.text();
     fprintf(stderr,"%s",pc.video.text().c_str());
