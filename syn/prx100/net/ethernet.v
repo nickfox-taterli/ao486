@@ -5,6 +5,7 @@ module prx_ethernet #(
     input wire clk, ref200, locked,
 `ifdef PRX_RATE_PROBE
     input wire [1:0] rate,
+    output reg [127:0] sample = 0,
 `endif
     input wire boot, enabled, running,
     input wire [14:0] boot_addr,
@@ -51,6 +52,28 @@ module prx_ethernet #(
         .rx_byte(rx_byte), .rx_step(rx_step), .rx_valid(rx_valid), .rx_error(rx_error),
         .tx_byte(tx_byte), .tx_valid(tx_valid), .tx_step(tx_step)
     );
+
+`ifdef PRX_RATE_PROBE
+    // 只在独立探针里看帧头. 低速每拍一个半字节, 连同拼接使能和错误位一起存.
+    reg [95:0] front = 0;
+    reg [15:0] beats = 0, frames = 0;
+    reg [127:0] snapshot = 0;
+    always @(posedge net_clk) begin
+        if (rx_valid) begin
+            beats <= beats + 1'b1;
+            if (beats < 16) front <= {front[89:0], rx_step, rx_error, rx_byte[7:4]};
+        end else if (beats != 0) begin
+            snapshot <= {frames + 1'b1, beats, front};
+            frames <= frames + 1'b1;
+            beats <= 0;
+        end
+    end
+    (* ASYNC_REG = "TRUE" *) reg [2:0] arrived = 0;
+    always @(posedge clk) begin
+        arrived <= {arrived[1:0], frames[0]};
+        if (arrived[1] != arrived[2]) sample <= snapshot;
+    end
+`endif
 
     wire [15:0] good, bad, overrun;
     reg [7:0] answer = 0;

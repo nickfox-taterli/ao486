@@ -16,11 +16,12 @@ module prx_wire_probe (
     reg [15:0] control = 0;
 `ifdef PRX_RATE_PROBE
     reg [1:0] rate = 0;
+    wire [127:0] sample;
     always @(posedge clk) if (op == 4 && addr == 14) rate <= wdata[1:0];
 `endif
     wire [127:0] rdata = addr == 11 ? phy : addr == 12 ? stats : addr == 13 ? debug :
 `ifdef PRX_RATE_PROBE
-                         addr == 14 ? {80'd0, 32'h4d44494f, 14'd0, rate} :
+                         addr == 14 ? {80'd0, 32'h4d44494f, 14'd0, rate} : addr == 15 ? sample :
 `endif
                          {80'd0, 32'h4e494321, control};
     always @(posedge clk) if (op == 4 && addr == 0) control <= wdata[15:0];
@@ -29,7 +30,7 @@ module prx_wire_probe (
     );
     prx_ethernet #(.STARTUP(0)) ethernet (
 `ifdef PRX_RATE_PROBE
-        .rate(rate),
+        .rate(rate), .sample(sample),
 `endif
         .clk(clk), .ref200(ref200), .locked(locked), .boot(1'b0), .enabled(control[4]),
         .running(1'b0), .boot_addr(15'd0),
