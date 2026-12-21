@@ -11,14 +11,15 @@ BUILD = Path(__file__).resolve().parents[1]/'build'
 STARTUP = 'WINDOWS/Start Menu/Programs/StartUp'
 
 
-def prepare(source, output, web=False, lba=None, startup=STARTUP):
+def prepare(source, output, web=False, lba=None, startup=STARTUP, prx=False):
     lba = partition(source, lba)
     startup = startup.strip('/')
     if not startup or any(c in startup for c in '*?:'):
         raise ValueError('请用从 C 盘根目录算起的启动组路径')
     target = f'::/{startup}/'
-    name = 'Z7WEB.EXE' if web else 'Z7TEST.EXE'
-    binary = BUILD/name.lower()
+    name = 'PRXPAIR.EXE' if prx else ('Z7WEB.EXE' if web else 'Z7TEST.EXE')
+    folder = BUILD.parents[1]/'prx100/build/wire' if prx else BUILD
+    binary = folder/name.lower()
     data = binary.read_bytes()
     if len(data)<512 or data[:2]!=b'MZ':
         raise ValueError('找不到有效的 Win32 测试程序')
@@ -28,7 +29,8 @@ def prepare(source, output, web=False, lba=None, startup=STARTUP):
     with output.open('xb') as dst:
         with source.open('rb') as src:
             shutil.copyfileobj(src, dst, 1024*1024)
-    for path in [target+'Z7WEB.EXE',target+'Z7TEST.EXE'] + ['::/'+f for f in FILES]:
+    programs = ('Z7WEB.EXE', 'Z7TEST.EXE', 'PRXPAIR.EXE', 'PRXTEST.EXE')
+    for path in [target+f for f in programs] + ['::/'+f for f in FILES]:
         exists = subprocess.run(['mdir','-i',device,path], stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL).returncode==0
         if exists:
@@ -46,10 +48,12 @@ def main():
     p.add_argument('output',type=Path,help='尚不存在的输出文件')
     p.add_argument('--lba',type=int,help='默认取 MBR 第一个 FAT 分区的起点')
     p.add_argument('--startup',default=STARTUP,help='启动组目录, 默认使用英文 Windows 的路径')
-    p.add_argument('--web',action='store_true',help='启动网页服务, 要在 Win95 里先把网卡配好')
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--web',action='store_true',help='启动 Z7 网页服务, Win95 先配 DHCP')
+    mode.add_argument('--prx',action='store_true',help='启动 PRX100 联调程序, Win95 先配 192.0.2.86/24')
     args = p.parse_args()
     try:
-        prepare(args.source,args.output,args.web,args.lba,args.startup)
+        prepare(args.source,args.output,args.web,args.lba,args.startup,args.prx)
     except (ValueError, OSError, subprocess.CalledProcessError) as e:
         raise SystemExit(str(e)) from None
 
