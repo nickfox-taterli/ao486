@@ -111,6 +111,8 @@ struct Service {
         counts[op]++;
         u32 addr = bus.read(1);
         u64 value = (op == Store || op == Out) ? bus.read(2) : 0;
+        // OUT AL 和 OUT AX 也会带着 EAX 的高位, 外设只该看本次写出的字节.
+        if(op == Out && n<4) value &= (1u<<(8*n))-1;
         u32 result = n;
         pc.mem.bypass=false;
         if(op == In) value = pc.in(addr,n);

@@ -32,6 +32,7 @@ build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/memory.h
 .PHONY: sim-test
 sim-test: build/sim-test build/probe.rom
 	build/sim-test build/probe.rom
+	build/sim-test build/probe.rom --no-cache
 
 .PHONY: sim-devices
 sim-devices: build/devices

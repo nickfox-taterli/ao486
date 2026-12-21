@@ -29,15 +29,16 @@ int main(int argc,char **argv) {
     std::ifstream file(argv[1], std::ios::binary);
     if(!file.read(reinterpret_cast<char*>(&pc.mem.ram[0xf0000]),65536)) return 2;
     Service service;
-    service.verbose=argc>2;
-    service.reset(pc.mem);
-    for(int i=0;!pc.code && i<200000;++i) service.step(pc);
+    service.verbose=argc>2 && std::string(argv[2])=="--trace";
+    service.reset(pc.mem,argc<3 || std::string(argv[2])!="--no-cache");
+    for(int i=0;!pc.code && i<500000;++i) service.step(pc);
     fprintf(stderr," code=%08x\n",pc.code);
     service.trace();
     service.stats(pc.mem);
-    service.bus.write(0,0);
-    bool pass=pc.text=="RPVFMI" && pc.code==0xa048600d && service.irqs==1 && pc.mem.faults==1 &&
+    bool pass=pc.text=="RPVFMCI" && pc.code==0xa048600d && service.irqs==1 && pc.mem.faults==1 &&
         pc.mem.pte(0x3ffe)==0x12345678 && pc.mem.pte(0x5000)==1 && pc.mem.pte(0x5004)==1;
+    if(pc.mem.cache) pass=pass && service.bus.read(9)>1000 && service.bus.read(10)>1000;
+    service.bus.write(0,0);
     puts(pass ? "Z7 x86 PASS" : "Z7 x86 FAIL");
     return pass ? 0 : 1;
 }

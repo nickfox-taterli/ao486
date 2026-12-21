@@ -76,6 +76,31 @@ pm:
     jne fail
     mov $'M',%al
     out %al,$0xe9
+    /* 两个虚拟页指向同一物理页. 先跑热循环, 再通过别名改掉立即数. */
+    movl $0x6063,0x201c
+    movl $0x6063,0x2018
+    movl $0x123456b8,0x6000
+    movw $0xc300,0x6004
+    movl $0x76543210,0x6100
+    mov $4096,%ecx
+hot:
+    mov $0x6000,%edx
+    call *%edx
+    cmp $0x123456,%eax
+    jne fail
+    cmpl $0x76543210,0x6100
+    jne fail
+    loop hot
+    movb $0x78,0x7001
+    call *%edx
+    cmp $0x123478,%eax
+    jne fail
+    movl 0x6100,%eax
+    movl $0x11223344,0x70fe
+    cmpl $0x76541122,0x6100
+    jne fail
+    mov $'C',%al
+    out %al,$0xe9
     mov $0x20,%al
     out %al,$0xe8
     sti
