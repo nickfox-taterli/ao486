@@ -31,3 +31,9 @@ test-ddr:
 	mkdir -p build
 	iverilog -g2012 -s ddr_bridge_tb -o build/ddr_tb rtl/ddr_bridge.v sim/ddr_bridge_tb.v
 	vvp build/ddr_tb
+
+.PHONY: test-memory
+test-memory:
+	mkdir -p build
+	iverilog -g2012 -s pc_memory_tb -o build/pc_memory_tb pc/pc_memory.v sim/pc_memory_tb.v
+	vvp build/pc_memory_tb
