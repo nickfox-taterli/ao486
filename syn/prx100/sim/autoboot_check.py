@@ -20,7 +20,8 @@ def expected(divisor):
         yield 0x4000000 | addr, val
 
 
-actual = struct.iter_unpack("<I16s", Path("build/autoboot.bin").read_bytes())
+record = Path(sys.argv[2] if len(sys.argv)>2 else "build/autoboot.bin")
+actual = struct.iter_unpack("<I16s", record.read_bytes())
 for n, ((addr, data), ref) in enumerate(zip(actual, expected(int(sys.argv[1])), strict=True)):
     if (addr, int.from_bytes(data, "little")) != ref:
         raise ValueError(f"第 {n+1} 笔不符, 实际 {addr:08x} {data.hex()}, 预期 {ref}")

@@ -2,12 +2,22 @@
 module boot_rom (
     input wire clk, enable,
     input wire [17:0] addr,
+`ifdef PRX_ETHERNET
+    input wire [8:0] shared_q,
+`endif
     output wire [8:0] q
 );
     wire [314:0] bank;
     reg [5:0] selected;
+`ifdef PRX_ETHERNET
+    // 前八块独立放在网卡里, 那边已经按低 15 位选好数据.
+    localparam FIRST = 8;
+    assign bank[71:0] = {8{shared_q}};
+`else
+    localparam FIRST = 0;
+`endif
     genvar i;
-    generate for (i = 0; i < 35; i = i + 1) begin : banks
+    generate for (i = FIRST; i < 35; i = i + 1) begin : banks
         localparam integer TENS = 48 + i / 10, ONES = 48 + i % 10;
         (* rom_style = "block" *) reg [8:0] mem [0:4095];
         reg [8:0] out;
@@ -23,6 +33,10 @@ endmodule
 // 上电后临时借用管理口, 解出 BIOS 和软盘. 最后一条命令交还给 JTAG, 以后由主机接管.
 module autoboot (
     input wire clk, calibrated,
+`ifdef PRX_ETHERNET
+    output wire [14:0] shared_addr,
+    input wire [8:0] shared_q,
+`endif
     output wire busy,
     output wire [7:0] op,
     output wire [23:0] addr,
@@ -41,7 +55,12 @@ module autoboot (
     reg [44:0] param_in;
     wire [44:0] param_next = {param_in[35:0], token};
 
+`ifdef PRX_ETHERNET
+    assign shared_addr = ip[14:0];
+    boot_rom rom (.clk(clk), .enable(state == FETCH), .addr(ip), .shared_q(shared_q), .q(q));
+`else
     boot_rom rom (.clk(clk), .enable(state == FETCH), .addr(ip), .q(q));
+`endif
 
     reg [27:0] pos;
     reg [17:0] distance, left;

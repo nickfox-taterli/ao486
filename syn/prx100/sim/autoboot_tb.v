@@ -10,10 +10,24 @@ module autoboot_tb;
     integer cycles = 0, file, i, clearing = 0;
     wire done = op >= 3 || (op != 0 && cycles % 7 == 0);
     wire [127:0] rdata = op == 3 ? {96'd0, clearing[31:0]} : ram[addr[17:0]];
+`ifdef PRX_ETHERNET
+    wire [14:0] shared_addr;
+    wire [8:0] shared_q;
+    prx_packet_ram packets (
+        .clk(clk), .boot(busy), .boot_addr(shared_addr), .boot_data(shared_q),
+        .isa_addr(14'd0), .dma_addr(14'd0), .isa_wr(1'b0), .dma_wr(1'b0),
+        .isa_in(8'd0), .dma_in(8'd0), .frame_addr(14'd0),
+        .net_clk(clk), .save(1'b0), .save_addr(14'd0), .save_data(8'd0)
+    );
+`endif
     autoboot dut (.*);
 
     initial begin
+`ifdef PRX_ETHERNET
+        file = $fopen("autoboot-net.bin", "wb");
+`else
         file = $fopen("autoboot.bin", "wb");
+`endif
         #42 calibrated = 1;
     end
     always @(posedge clk) begin
