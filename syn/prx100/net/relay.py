@@ -24,7 +24,7 @@ async def relay(client, reply):
         response, server = await asyncio.open_connection("127.0.0.1", PORT)
         await asyncio.wait_for(asyncio.gather(copy(client, server), copy(response, reply)), 45)
     except (OSError, asyncio.TimeoutError) as e:
-        print("转发中断,", e, flush=True)
+        print("转发中断,", e, file=sys.stderr, flush=True)
     finally:
         reply.close()
         if server:
@@ -46,12 +46,15 @@ async def main():
     loop.add_reader(sys.stdin, stop.set)
     address("add")
     try:
+        # Linux 和 Win95 从 NE2000 的 PROM 取地址的方式不同. 换系统时只刷新这一台的动态记录.
+        subprocess.run(["ip", "-4", "neigh", "flush", "to", PEER+"/32", "dev", "eth0"], check=True)
         async with await asyncio.start_server(relay, LOCAL, PORT, backlog=4):
+            # 标准输出只发一次就绪信号. SSH 开好本地端口时, 临时路由还不一定装好了.
             print("Z7 已接通,", f"{PEER} -> {LOCAL}:{PORT} -> 127.0.0.1:{PORT}", flush=True)
             await stop.wait()
     finally:
         address("del")
-        print("Z7 临时地址已撤掉", flush=True)
+        print("Z7 临时地址已撤掉", file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

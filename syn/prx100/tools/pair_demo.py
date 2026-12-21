@@ -6,6 +6,7 @@ import ctypes
 import http.client
 import os
 from pathlib import Path
+import select
 import signal
 import socket
 import subprocess
@@ -144,8 +145,15 @@ def z7_ready(c):
 def connect(args, drive):
     link = ROOT/"tools/pair_link.py"
     with child([sys.executable, "-u", link, "--board", args.board,
-                "--port", str(args.port)]) as proc:
+                "--port", str(args.port)], stdout=subprocess.PIPE) as proc:
         try:
+            # 先等 ARM 确认地址和监听口都可用, 免得第一条连接跑到原来的默认路由.
+            if not select.select([proc.stdout], [], [], 15)[0]:
+                raise TimeoutError("Z7-Lite 的临时转发没有就绪")
+            ready = proc.stdout.readline().decode(errors="replace").rstrip()
+            if not ready.startswith("Z7 已接通,"):
+                raise RuntimeError(f"Z7-Lite 的临时转发启动失败, {ready}")
+            print(ready, flush=True)
             # 用网页本身探测, 这样连 SSH 隧道, 临时地址和客机网口一起检查了.
             start = time.monotonic()
             while time.monotonic()-start < 25:

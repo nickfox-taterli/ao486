@@ -6,6 +6,7 @@ from pathlib import Path
 import shlex
 import signal
 import subprocess
+import sys
 
 RELAY = Path(__file__).resolve().parents[1]/"net/relay.py"
 
@@ -21,7 +22,7 @@ def main():
     cmd = ["ssh", "-T", "-oBatchMode=yes", "-oExitOnForwardFailure=yes",
            "-oServerAliveInterval=10", "-oServerAliveCountMax=3", "-L", forward,
            "--", args.board, "python3 -u -c "+shlex.quote(RELAY.read_text())]
-    print(f"浏览器使用 http://127.0.0.1:{args.port}/ , Ctrl+C 断开", flush=True)
+    print(f"浏览器使用 http://127.0.0.1:{args.port}/ , Ctrl+C 断开", file=sys.stderr, flush=True)
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, start_new_session=True) as proc:
         stopping = False
 
