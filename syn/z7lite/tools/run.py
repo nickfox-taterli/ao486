@@ -54,25 +54,27 @@ class Board:
                                 stderr=None if check else subprocess.DEVNULL)
         return result.stdout if not result.returncode else None
 
-    def copy(self, *paths, keep=False):
+    def copy(self, *paths, keep=False, name=''):
         args = ['rsync', '-azS', '-e', 'ssh -oBatchMode=yes -oConnectTimeout=5']
         if keep:
             args.append('--ignore-existing')
-        subprocess.run(args+list(paths)+[self.target+':'+HOME+'/'], check=True)
+        subprocess.run(args+list(paths)+[self.target+':'+HOME+'/'+name], check=True)
 
     def stop(self):
         self.run(STOP)
 
-    def deploy(self):
+    def deploy(self, hp=False):
         files = [BUILD/'board'/x for x in ('load.sh','probe','probe.rom','ao486','dos.img',
                                           'bochs_legacy','vgabios-lgpl')]
-        files.append(BUILD/'pc/pc.bin.swap')
+        kind = 'hp' if hp else 'pc'
+        image = BUILD/kind/(kind+'.bin.swap')
         scratch = BUILD/'board/scratch.img'
-        if any(not f.is_file() for f in files+[scratch]):
-            raise SystemExit("缺少运行文件, 先执行 make pc runtime 或解压完整发行包")
+        if any(not f.is_file() for f in files+[scratch,image]):
+            raise SystemExit(f"缺少运行文件, 先执行 make {kind} runtime 或解压完整发行包")
         self.run(f'mkdir -p {HOME}')
         self.stop()
         self.copy(*files)
+        self.copy(image, name='pc.bin.swap')
         self.copy(scratch, keep=True)
         self.program()
 
@@ -148,7 +150,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--board',default=os.environ.get('Z7_BOARD','root@z7lite'))
     sub = p.add_subparsers(dest='cmd',required=True)
-    for cmd in ['deploy','program','stop']:
+    sub.add_parser('deploy').add_argument('--hp', action='store_true', help='装入直访预留 DDR 的版本')
+    for cmd in ['program','stop']:
         sub.add_parser(cmd)
     sub.add_parser('probe').add_argument('--no-cache',action='store_true')
     for cmd in ['dos','linux','disk']:
@@ -161,7 +164,9 @@ def main():
         m.add_argument('--no-cache',action='store_true')
     a = p.parse_args()
     board = Board(a.board)
-    if a.cmd in ('deploy','program','stop'):
+    if a.cmd == 'deploy':
+        board.deploy(a.hp)
+    elif a.cmd in ('program','stop'):
         getattr(board,a.cmd)()
     elif a.cmd == 'probe':
         board.probe(not a.no_cache)
