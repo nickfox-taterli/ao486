@@ -1,0 +1,84 @@
+`timescale 1ns/1ps
+module physical_tb;
+    bit clk, rst_n;
+    always #5 clk=~clk;
+    bit [2:0] op;
+    bit [3:0] size;
+    bit [31:0] address,payload;
+    bit paging=1,user_access,writable,wp=1,align_check,purge,killed,host_finish;
+    bit host_wr_en;
+    bit [3:0] host_wr_reg;
+    bit [31:0] host_wr_data;
+    wire visible,mapping,fault,done;
+    wire [3:0] length;
+    wire [31:0] answer,ihits,dhits,ifills,dfills,stores;
+    wire [62:0] ddr_req;
+    bit [34:0] ddr_rsp;
+    hp_cache dut(.*);
+    task automatic step;
+        @(negedge clk);
+    endtask
+    task automatic check(input bit good);
+        if(!good) $fatal(1,"缓存结果不对, t=%0t, state=%0d, addr=%08x, ans=%08x",
+                         $time,dut.state,address,answer);
+    endtask
+    task automatic write_gp(input [3:0] r, input [31:0] data);
+        host_wr_en=1; host_wr_reg=r; host_wr_data=data; step();
+        host_wr_en=0;
+    endtask
+    task automatic access_mem(input [2:0] cmd,input [31:0] addr,input [3:0] n,input bit expect_map);
+        op=cmd; address=addr; size=n; writable=cmd==3;
+        step(); step();
+        check(visible==expect_map && mapping==expect_map);
+        if(expect_map) write_gp(8,32'h2123);
+    endtask
+    task automatic fill_line;
+        check(ddr_req[62:61]==2 && ddr_req[60:36]=={15'h2123,address[11:2]});
+        step();
+        for(integer i=0;i<4;i++) begin
+            step(); ddr_rsp={1'b0,i==3,1'b1,32'h76543210+i}; step(); ddr_rsp=0;
+        end
+    endtask
+    task automatic expect_read(input [31:0] a,input [3:0] n);
+        check(done && length==n && answer==a && !fault);
+        step(); op=0;
+    endtask
+    initial begin
+        step(); rst_n=1; write_gp(7,1); repeat(8193) step();
+        access_mem(1,32'h40000205,8,1); fill_line(); expect_read(32'h765432,3);
+        access_mem(2,32'h40000204,4,0); expect_read(32'h76543211,4);
+        // 同一个虚拟页读过不等于可以写. 重新申请, 然后检查字节使能.
+        payload=32'hffffaa55;
+        access_mem(3,32'h40000206,2,1);
+        check(ddr_req[62:61]==1 && ddr_req[35:4]==32'haa550000 && ddr_req[3:0]==12);
+        step(); check(!done);
+        ddr_rsp={3'b010,32'd0}; #1; check(done);
+        step(); op=0; ddr_rsp=0;
+        access_mem(1,32'h20000204,8,1); expect_read(32'haa553211,4);
+        user_access=1;
+        access_mem(2,32'h20000206,2,1); expect_read(32'haa55,2);
+        wp=0;
+        access_mem(2,32'h20000206,1,1); expect_read(32'h55,1);
+        purge=1; step(); purge=0;
+        access_mem(1,32'h20000205,2,1); expect_read(32'h5532,2);
+        // PS 改完页表的 A/D 位后能单独踢掉对应的缓存行.
+        write_gp(9,32'h02123206);
+        access_mem(2,32'h20000204,4,0); fill_line(); expect_read(32'h76543211,4);
+        check(ihits==2 && dhits==3 && ifills==1 && dfills==1 && stores==1);
+        op=2; size=4; address=32'h20000206; step();
+        check(visible && !mapping);
+        host_finish=1; step(); op=0; host_finish=0;
+        align_check=1; op=2; size=2; address=32'h20000205; step();
+        check(visible && !mapping);
+        host_finish=1; step(); op=0; host_finish=0;
+        align_check=0; op=1; size=8; address=32'h80000200; step(); step();
+        check(mapping); killed=1; write_gp(8,0);
+        killed=0; op=0; step();
+        access_mem(1,32'h80000200,8,1); expect_read(32'h76543210,4);
+        dut.tepoch=20'hfffff; purge=1; step(); purge=0;
+        check(dut.clearing); repeat(8193) step();
+        access_mem(1,32'h80000200,8,1); fill_line(); expect_read(32'h76543210,4);
+        $display("PTE + cache PASS");
+        $finish;
+    end
+endmodule
