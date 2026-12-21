@@ -5,3 +5,10 @@ test-mdio:
 	mkdir -p build
 	iverilog -g2012 -s mdio_tb -o build/mdio.vvp net/mdio.v sim/mdio_tb.sv
 	vvp build/mdio.vvp
+
+.PHONY: test-mac
+test-wire: test-mac
+test-mac:
+	mkdir -p build
+	iverilog -g2012 -s mac_tb -o build/mac.vvp net/mac.v sim/mac_tb.sv
+	vvp build/mac.vvp
