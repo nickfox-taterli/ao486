@@ -6,7 +6,7 @@
 #include <sys/socket.h>
 #include "request.h"
 
-#define PS "192.0.2.70"
+#include "service.h"
 
 static int send_all(int fd, const void *buf, size_t n) {
     const char *ptr = buf;

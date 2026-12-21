@@ -67,11 +67,11 @@ build/wire/bzImage: ../z7lite/guest/kernel.sh linux/config.sh
 	mkdir -p build/wire
 	cp ../z7lite/build/net/bzImage $@
 
-build/wire/pair: net/pair.c net/pair.h net/pair_http.h net/pair.html ../z7lite/guest/request.h build/wire/bzImage
+build/wire/pair: net/pair.c net/service.h net/service.c net/pair.h net/pair_http.h net/pair.html ../z7lite/guest/request.h build/wire/bzImage
 	test -x build/linux/output/bin/musl-gcc || $(MAKE) linux
 	cd net && ld -m elf_i386 -r -b binary pair.html -o ../build/wire/pair-html.o
 	build/linux/output/bin/musl-gcc -march=i486 -Os -I../z7lite/guest -Wall -Wextra -Werror \
-		-fno-stack-protector -fcf-protection=none -static -no-pie -Wl,-z,noexecstack -s -o $@ $< build/wire/pair-html.o
+		-fno-stack-protector -fcf-protection=none -static -no-pie -Wl,-z,noexecstack -s -o $@ $< net/service.c build/wire/pair-html.o
 
 build/wire/initramfs.cpio.gz: build/wire/pair linux/init linux/files
 	sed '/^export PS1/i /bin/pair \&' linux/init > build/wire/init

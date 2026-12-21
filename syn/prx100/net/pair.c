@@ -11,14 +11,11 @@
 #include <sys/time.h>
 #include <sys/utsname.h>
 #include <unistd.h>
-#include "pair.h"
+#include <stdio.h>
+#include <string.h>
+#include "service.h"
 
-#define LOCAL "192.0.2.86"
-#include "pair_http.h"
-extern const unsigned char _binary_pair_html_start[], _binary_pair_html_end[];
-
-static uint32_t cpu[4], block[WORDS];
-static unsigned serial, probes, blocks, failures;
+static unsigned serial;
 static struct utsname os;
 static FILE *com;
 
@@ -53,93 +50,41 @@ static void timeout(int fd, int seconds) {
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof(t));
 }
 
-static size_t query(int binary, uint32_t seed, void *data, size_t limit) {
+int connect_peer(void) {
     int fd=socket(AF_INET,SOCK_STREAM,0);
-    if (fd<0) return 0;
+    if (fd<0) return -1;
     timeout(fd,12);
     // 网卡的接收环只有 13 KiB. 把 TCP 窗口限在四个大包, 别让高速发送端一口气灌满它.
     int window=4*1460;
     if (setsockopt(fd,IPPROTO_TCP,TCP_WINDOW_CLAMP,&window,sizeof(window))) {
         close(fd);
-        return 0;
+        return -1;
     }
     struct sockaddr_in target={.sin_family=AF_INET,.sin_port=htons(8086),
                                .sin_addr.s_addr=inet_addr(PS)};
-    size_t n=0;
-    if (connect(fd,(struct sockaddr *)&target,sizeof(target))==0)
-        n=read_peer(fd,binary,seed,data,limit);
+    if (!connect(fd,(struct sockaddr *)&target,sizeof(target))) return fd;
     close(fd);
-    return n;
+    return -1;
 }
 
-static void reply(int fd, const char *status, const char *type, const void *data, size_t size) {
-    char buf[256];
-    int len=snprintf(buf,sizeof(buf),"HTTP/1.0 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\n"
-                     "Cache-Control: no-store\r\nConnection: close\r\n\r\n",status,type,size);
-    if (len>0 && len<(int)sizeof(buf) && send_all(fd,buf,len)) send_all(fd,data,size);
+void close_peer(int fd) {
+    close(fd);
 }
 
-static void report(const char *result, uint32_t seed, const char *value) {
+int describe(struct system_info *info) {
+    struct sysinfo s;
+    if (sysinfo(&s)) return 0;
+    *info=(struct system_info){"Linux",os.machine,os.release,
+        (unsigned)(s.totalram*s.mem_unit/1024),(unsigned)s.uptime};
+    return 1;
+}
+
+void report(const char *result, uint32_t seed, const char *value) {
     char line[144];
     snprintf(line,sizeof(line)," %5u  %-10s %08x  %-13s   Port %u   Data %u   Err %u",
              ++serial,result,seed,value,probes,blocks,failures);
     puts(line);
     if (com) fprintf(com,"%s\n",line);
-}
-
-static int probe(int fd, uint32_t seed) {
-    char json[512], result[1024];
-    size_t size=query(0,seed,json,sizeof(json)-1);
-    json[size]=0;
-    struct peer p;
-    struct sysinfo info;
-    if (!size || !verify_peer(&p,json,size,seed) || sysinfo(&info)) return 0;
-    int len=snprintf(result,sizeof(result),
-        "{\"request\":%u,\"system\":\"Linux\",\"machine\":\"%s\",\"vendor\":\"%.12s\","
-        "\"kernel\":\"%s\",\"ram_kib\":%u,\"uptime\":%u,\"seed\":\"%08x\","
-        "\"answer\":\"%08x\",\"blocks\":%u,\"errors\":%u,\"peer\":%s}\n",
-        ++probes,os.machine,(char *)cpu,os.release,(unsigned)(info.totalram*info.mem_unit/1024),
-        (unsigned)info.uptime,seed,p.value,blocks,failures,json);
-    if (len<=0 || len>=(int)sizeof(result)) return 0;
-    reply(fd,"200 OK","application/json",result,len);
-    snprintf(result,sizeof(result),"%08x OK",p.value);
-    report(p.system,seed,result);
-    return 1;
-}
-
-static void serve(int fd) {
-    char buf[4096];
-    size_t extra;
-    timeout(fd,5);
-    if (!header(fd,buf,sizeof(buf),&extra)) return;
-    uint32_t seed;
-    switch (request(buf,&seed)) {
-    case HOME:
-        reply(fd,"200 OK","text/html; charset=utf-8",_binary_pair_html_start,
-              (size_t)(_binary_pair_html_end-_binary_pair_html_start));
-        return;
-    case ICON:
-        reply(fd,"204 No Content","image/x-icon","",0);
-        return;
-    case PROBE:
-        if (probe(fd,seed)) return;
-        break;
-    case BLOCK:
-        if (query(1,seed,block,sizeof(block))==sizeof(block) && transform(block,seed)) {
-            reply(fd,"200 OK","application/octet-stream",block,sizeof(block));
-            ++blocks;
-            report("64 KiB",seed,"16384/16384");
-            return;
-        }
-        break;
-    default:
-        reply(fd,"404 Not Found","text/plain","Not found\n",10);
-        return;
-    }
-    ++failures;
-    report("ERROR",seed,"Z7 response");
-    static const char error[]="Z7 request or verification failed\n";
-    reply(fd,"502 Bad Gateway","text/plain",error,sizeof(error)-1);
 }
 
 int main(void) {
@@ -168,7 +113,10 @@ int main(void) {
             fatal("accept");
         }
         /* 只接板上中转口发来的请求, 不让网页指定上游地址. */
-        if (peer.sin_addr.s_addr==inet_addr(PS)) serve(client);
+        if (peer.sin_addr.s_addr==inet_addr(PS)) {
+            timeout(client,5);
+            serve(client);
+        }
         close(client);
     }
 }
