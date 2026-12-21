@@ -46,21 +46,30 @@ def capture(board, path):
             print(proc.stderr.read().decode(errors="replace"),end="")
 
 
-def batches(stream):
+def batches(stream, prx=None, ps=None):
     hdr=stream.read(24)
     if len(hdr)!=24 or hdr[:4]!=b"\xd4\xc3\xb2\xa1" or struct.unpack_from("<I",hdr,20)[0]!=1:
         raise ValueError("不是 Z7 以太网接口的 pcap 文件")
     while record:=stream.read(16):
+        if len(record)!=16:
+            raise ValueError("pcap 记录头截断")
         _,_,saved,total=struct.unpack("<4I",record)
         if saved!=total or not 54<=saved<=65549:
             raise ValueError("记录的以太网帧长度不对")
         frame=stream.read(total)
         if len(frame)!=total or frame[12:14]!=b"\x08\x00" or frame[23]!=6:
             raise ValueError("不是完整的 IPv4 TCP 帧")
-        ip=frame[14:14+int.from_bytes(frame[16:18],"big")]
+        length=int.from_bytes(frame[16:18],"big")
+        ip=frame[14:14+length]
+        header=(ip[0]&15)*4 if ip else 0
+        if len(ip)!=length or header<20 or length<header+20 or ip[0]>>4!=4:
+            raise ValueError("IPv4 长度或版本不对")
         if int.from_bytes(ip[6:8],"big") & 0x3fff:
             raise ValueError("本演示没有处理 IP 分片")
-        tcp=ip[(ip[0]&15)*4:]
+        tcp=ip[header:]
+        offset=(tcp[12]>>4)*4
+        if not 20<=offset<=len(tcp):
+            raise ValueError("TCP 头长度不对")
         src,dst,seq=struct.unpack_from("!HHI",tcp)
         service=dst if dst in (80,8086) else src
         client=src if dst==service else dst
@@ -69,7 +78,14 @@ def batches(stream):
                 bytes([192,0,2,70,192,0,2,86]) if (service==80)==request else
                 bytes([192,0,2,86,192,0,2,70])):
             raise ValueError("记录中出现了板间连接以外的流量")
-        yield (service,client), request, seq, tcp[13]&2, tcp[(tcp[12]>>4)*4:]
+        # 两条 HTTP 连接都得经过同一对实体口. 以管理通道读到的地址为准.
+        dst_mac,src_mac=frame[:6].hex(":"),frame[6:12].hex(":")
+        a,b=(dst_mac,src_mac) if ip[15]==70 else (src_mac,dst_mac)
+        if prx is None: prx=a
+        if ps is None: ps=b
+        if (a,b)!=(prx,ps) or a==b:
+            raise ValueError(f"板间 MAC 不符, 实收 {a} 和 {b}, 预期 {prx} 和 {ps}")
+        yield (service,client), request, seq, tcp[13]&2, tcp[offset:]
 
 
 class Direction:
@@ -107,8 +123,9 @@ def evidence(root, recheck=True):
     if recheck:
         verify(obj,block)
     sessions={}
+    before=obj["before"]
     with (root/"pair.pcap").open("rb") as f:
-        for key,request,seq,syn,body in batches(f):
+        for key,request,seq,syn,body in batches(f, before["prx"]["mac"], before.get("eth0")):
             # 上一轮建立就绪探测的 FIN 可能迟到, 它没有数据.
             if not syn and not body:
                 continue
@@ -116,14 +133,24 @@ def evidence(root, recheck=True):
                 sessions[key]=[Direction(),Direction()]
             sessions[key][int(request)].add(seq,syn,body)
     routes={80:[],8086:[]}
+    homepage=False
     for (port,_),(response,request) in sessions.items():
-        uri=request.read().split(b" ",2)[1].decode("ascii")
+        first=request.read().split(b"\r\n",1)[0].split(b" ")
+        if len(first)!=3 or first[0]!=b"GET" or first[2] not in (b"HTTP/1.0",b"HTTP/1.1"):
+            raise ValueError("没有收到完整的 GET 请求")
+        uri=first[1].decode("ascii")
         head,body=response.read().split(b"\r\n\r\n",1)
         if (not head.startswith(b"HTTP/1.0 200 OK\r\n") or
                 f"Content-Length: {len(body)}".encode() not in head.split(b"\r\n")):
             raise ValueError(f"{uri} 的回复不完整")
-        if uri!="/":
+        if uri=="/":
+            if port!=80 or "双机联调".encode() not in body:
+                raise ValueError("主页面内容或端口不对")
+            homepage=True
+        else:
             routes[port].append((uri,body))
+    if not homepage:
+        raise ValueError("实线记录里缺少 PRX100 主页面")
     for port,results in routes.items():
         if len(results)!=len(obj["inputs"])+1:
             raise ValueError(f"端口 {port} 的请求数不符")

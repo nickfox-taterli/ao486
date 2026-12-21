@@ -18,8 +18,10 @@ from wire import info
 def board_state(jtag, address):
     # 单独走管理通道, 不让网页自己证明收发计数.
     raw = subprocess.check_output(["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=8",
-                                   "--", address, "cat /dev/shm/ao486/status"], timeout=15)
-    return {"prx": info(jtag), "ps": json.loads(raw)}
+                                   "--", address, "cat /sys/class/net/eth0/address /dev/shm/ao486/status"],
+                                  timeout=15)
+    mac, status = raw.split(b"\n", 1)
+    return {"prx": info(jtag), "ps": json.loads(status), "eth0": mac.decode("ascii")}
 
 
 def get(port, route, timeout=60):
@@ -78,6 +80,8 @@ def verify(record, data, system=None, local_system=None):
             raise ValueError("两端请求序号中断或校验错误增加")
     verify_block(data, seeds[-1])
     before, after = record["before"], record["after"]
+    if before.get("eth0") != after.get("eth0"):
+        raise ValueError("Z7 实体网口地址中途变化")
     a, b = before["ps"], after["ps"]
     count = b["exchanges"] - a["exchanges"]
     if (a["pid"] != b["pid"] or not all(s["run"] and s["nic"] for s in (a,b)) or

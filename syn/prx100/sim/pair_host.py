@@ -1,12 +1,12 @@
 """喂给离线检查器一组已知值, 再故意改坏不同的字段."""
 from copy import deepcopy
 from contextlib import redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
 import struct
 import unittest
 
 import check_pair
-from pair_trace import Direction
+from pair_trace import Direction, batches
 
 
 class PairTest(unittest.TestCase):
@@ -69,6 +69,26 @@ class PairTest(unittest.TestCase):
         d.add(1, False, b"EFG")
         with self.assertRaises(ValueError):
             d.read()
+
+    def test_wire(self):
+        # 造一条从 ARM 到 PRX100 的小请求. 把地址或长度改坏, 不能再当作验收数据.
+        prx, ps = "02:48:60:01:00:01", "02:70:10:00:00:01"
+        head = struct.pack("<IHHIIII",0xa1b2c3d4,2,4,0,0,65535,1)
+        link = bytes.fromhex((prx+ps).replace(":","")+"0800")
+        ip = bytes.fromhex("4500002b0000400040060000c0000246c0000256")
+        tcp = struct.pack("!HHIIHHHH",57901,80,12345,0,0x5002,512,0,0)
+        frame = link + ip + tcp + b"GET"
+        tag = struct.pack("<IIII",0,0,len(frame),len(frame))
+        data = head + tag + frame
+        self.assertEqual(list(batches(BytesIO(data),prx,ps)),[((80,57901),True,12345,2,b"GET")])
+        for off in (0,6,13,14,17,20,23,26,33,37,46):
+            broken = bytearray(data)
+            broken[len(head)+len(tag)+off] ^= 0x20 if off==20 else 0x40
+            with self.assertRaises(ValueError, msg=f"改坏第 {off} 个字节"):
+                list(batches(BytesIO(broken),prx,ps))
+        for broken in (head+tag[:15],data[:-1]):
+            with self.assertRaises(ValueError):
+                list(batches(BytesIO(broken)))
 
 
 if __name__=="__main__":
