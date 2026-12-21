@@ -30,6 +30,25 @@ ARM clock   3047 ms    1024 PL-PS I/O tests   PASS
 Result   PASS'''
         data = block(0x7a37b1a5)
         check_win95.verify(report,data)
+        status = dict(ram=32, run=1, exchanges=1024, ide_write=313)
+        check_win95.check_status(report,status)
+        raw = b'Z7TEST BEGIN\r\n'+report+b'\r\nZ7TEST PASS\r\n'
+        for i in range(len(raw)):
+            self.assertIsNone(check_win95.debug_report(raw[:i]))
+        self.assertEqual(check_win95.debug_report(raw),report+b'\r\n')
+        trace = (b't=85.13 rate=2233035/s fd=0+0 hd=2030+456 ticks=98234001 '
+                 b'cs:ip=0137:00401008 mode=0240 eax=00000000 esp=0073fd9c status=18240\n')
+        for i in (1, 12, 25, len(raw)-3):
+            self.assertEqual(check_win95.debug_report(raw[:i]+trace+raw[i:]),report+b'\r\n')
+        with self.assertRaises(ValueError):
+            check_win95.debug_report(raw.replace(b'Z7TEST PASS',b'Z7TEST FAIL'))
+        for field, bad in (('ram',128),('run',0),('exchanges',1025),('ide_write',0)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check_win95.check_status(report, dict(status, **{field:bad}))
+        for old, new in ((b'4.00',b'4.10'), (b'32272',b'0'), (b'3047',b'47'),
+                         (b'1024',b'10240'), (b'PASS',b'PASSFAIL')):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                check_win95.verify(report.replace(old,new),data)
         with self.assertRaises(ValueError):
             check_win95.verify(report.replace(b'ARM clock   3047',b'ARM clock   0'),data)
         with self.assertRaises(ValueError):
@@ -94,6 +113,8 @@ class Control(unittest.TestCase):
             with com.open('ab') as out:
                 out.write(b'second\n')
             self.assertEqual(c.serial_since(cursor),b'second\n')
+            (Path(root)/'log').write_bytes(b'first\nE9\n')
+            self.assertEqual(c.debug_since(cursor),b'E9\n')
             c.write('A\n')
             self.assertEqual(sock.recv(256),b'K'+chord(['shift','a'])+chord(['\n']))
             c.mouse(-200,140,1)

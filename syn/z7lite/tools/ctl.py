@@ -35,9 +35,10 @@ for line in sys.stdin.buffer:
             stamp=latest
         elif action==b'cursor':
             data=str((root/'com1').stat().st_size).encode()
-        elif action.startswith(b'com1:'):
-            with (root/'com1').open('rb') as stream:
-                stream.seek(int(action[5:]))
+        elif action.startswith((b'com1:',b'log:')):
+            name,pos=action.split(b':',1)
+            with (root/name.decode()).open('rb') as stream:
+                stream.seek(int(pos))
                 data=stream.read()
         elif action in (b'status',b'vga',b'text',b'com1'):
             data=(root/action.decode()).read_bytes()
@@ -118,6 +119,9 @@ class Console:
 
     def serial_since(self, offset):
         return self.ask(f'com1:{offset}'.encode())
+
+    def debug_since(self, offset):
+        return self.ask(f'log:{offset}'.encode())
 
     def frame(self):
         # 双机验收从仓库的另一个目录导入控制台, 这时按包名找渲染器.
