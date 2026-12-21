@@ -130,8 +130,8 @@ python3 tools/check_win95.py disk.img
 | --- | --- |
 | 缓存和实板验收扇区 | ABBB 和 BDPMVKU. 第一个按键来自 JTAG, 第二个来自 CH9350L 字节注入 |
 | FreeDOS | 自动启动和重新装载都能进 A 盘. 文件名, 长度, 两份 FAT 和内容一致 |
-| Linux 64 MiB | 同一内核在引导扇区提前打开一级缓存前后, 从 CPU 启动到用户态报告用时 26.96 s 和 20.71 s, 都不含上传时间 |
-| Linux 224 MiB | 从启动到用户态 21.85 s, 内核报告 223316 KiB. tmpfs 上 8 MiB 零文件的 cksum 与主机相同, 为 2532515601 |
+| Linux 64 MiB | 开启两套时间接口的内核从 CPU 启动到用户态报告用时 21.35 s, 不含上传时间. `sleep 3` 由主机计时 3.11 s |
+| Linux 224 MiB | 从启动到用户态 22.11 s, 内核报告 223308 KiB. `sleep 3` 用时 3.11 s. tmpfs 上 8 MiB 零文件的 cksum 与主机相同, 为 2532515601 |
 | Windows 95 | 首次在前一版保存的文件可以在新版记事本读回. 新版两次正常关机, 分别采到 25876 和 24839 帧, 溢出及缺行都为 0, 换模式舍弃 5 和 4 帧 |
 | Win32 | Windows 4.00 build 1111 报告 32272 KiB. 1 MiB 写入及倒序核对 1554 ms, 64 KiB 文件在客机与宿主机均逐字通过. 鼠标点击正常 |
 
@@ -149,5 +149,6 @@ python3 tools/check_win95.py disk.img
 
 ## 补充检查
 
+- i486 的 musl 1.2.5 在短时间睡眠时会调用 32 位 nanosleep. 初版精简内核缺 `COMPAT_32BIT_TIME`, BusyBox 的 sleep 会提前结束. 已经打开这个选项, 并在两块板上按串口消息的实际间隔复核. PRX100 第二版工程包里 `tests/linux-clock` 和 `tests/linux-clock64` 是修复后的日志. 位流和自启动固件没变.
 - `python3 tools/check_os.py linux --ram 24 --big-file` 还会在 tmpfs 中建立 8 MiB 的文件, 把校验值送到串口, 与宿主机计算的值比较后清除文件. 这份内核和 initramfs 用 16 MiB 无法装入, 建议先用 64 MiB.
 - 最终位流在 CPU 保持复位时从主机写满 DDR 再全部读回, 全部 256 MiB 一致, 加上探针测试共用约 425 秒. 这一步会覆盖内存和临时盘. 完成后重新下载位流可以恢复自启动的 FreeDOS.
