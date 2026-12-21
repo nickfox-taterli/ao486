@@ -14,6 +14,7 @@ import firmware
 import inputs
 import ide_host
 import pcctl
+import view
 
 
 class Dummy:
@@ -117,6 +118,20 @@ class HostTest(unittest.TestCase):
                                  [bytes([i, 1]) for i in range(97, 100)]]
         self.assertEqual(pcctl.read_console(dev), (bytes(range(101)), True))
         self.assertEqual([len(args[0][0]) for args in dev.batch.call_args_list], [96, 3])
+
+    def test_viewer(self):
+        dev = Mock()
+        dev.register.return_value = 4
+        data = []
+        dev.registers.side_effect = lambda pairs: data.extend(v for _, v in pairs)
+        controls = view.Controls(dev)
+        controls.event("down", "rctrl")
+        controls.event("down", "a")
+        controls.event("mouse", 3, -6, 1)
+        controls.event("reset")
+        controls.event("up", "a")
+        self.assertEqual(data, [0xe0, 0x14, 0x1c, 0x109, 0x103, 0x106,
+                                0xf0, 0x1c, 0xe0, 0xf0, 0x14, 0x108, 0x100, 0x100])
 
     @patch("capture.capture")
     def test_hdmi(self, grab):

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ao486 · PRX100</title>
+<style>
+* {box-sizing:border-box}
+body {background:#101416; color:#e4ecee; font:15px system-ui,sans-serif; margin:auto;
+      width:min(94vw,calc((100vh - 168px) * 16 / 9),1280px); min-width:min(94vw,580px)}
+header,footer,.row {display:flex; align-items:center; gap:14px; flex-wrap:wrap}
+header {height:72px}
+h1 {margin:0; font:700 25px ui-monospace,monospace; letter-spacing:-1px}
+sub {font:500 14px system-ui,sans-serif; color:#9cb1b8; vertical-align:middle; letter-spacing:1px}
+#status {margin-left:auto; color:#9cb1b8; font:14px ui-monospace,monospace}
+#led {width:9px; height:9px; background:#e4ae42; border-radius:50%; display:inline-block}
+#led.ready {background:#5eedb8; box-shadow:0 0 13px #5eedb858}
+#screen {display:block; width:100%; aspect-ratio:16/9; background:#040608; outline:1px solid #344145;
+         border-radius:4px; cursor:crosshair}
+#screen:focus {outline-color:#5eedb8}
+footer {justify-content:space-between; margin:18px 0; gap:10px; color:#9cb1b8; font-size:14px}
+.row {gap:8px}
+button {font:14px system-ui,sans-serif; padding:7px 12px; border:1px solid #405154;
+        border-radius:6px; background:#20282b; color:#edf5f5; cursor:pointer}
+button:hover {border-color:#5eedb8}
+button:active {background:#334441}
+button.primary {background:#5eedb8; border-color:#5eedb8; color:#062a1b}
+@media(max-width:620px){header {height:auto; margin:14px 0} #status {margin-left:0}}
+</style>
+<header>
+  <h1>ao486 <sub>PRX100-D</sub></h1>
+  <span id="status">正在连接板卡...</span><i id="led"></i>
+</header>
+<img id="screen" src="/live" tabindex="0" draggable="false" alt="HDMI 采集卡, 1280 x 720">
+<footer>
+  <span id="tip">点击画面接管键鼠, Esc 释放鼠标</span>
+  <div class="row">
+    <button data-keys="esc">Esc</button>
+    <button data-keys="alt tab">Alt + Tab</button>
+    <button data-keys="alt f4">Alt + F4</button>
+    <button data-keys="ctrl alt del">Ctrl + Alt + Del</button>
+    <button class="primary" id="fullscreen">全屏</button>
+  </div>
+</footer>
+<script>
+"use strict";
+const screenImage = document.querySelector("#screen");
+const info = document.querySelector("#status");
+const tip = document.querySelector("#tip");
+const led = document.querySelector("#led");
+const keys = {
+    Escape:"esc", Backquote:"`", Minus:"-", Equal:"=", BracketLeft:"[", BracketRight:"]",
+    Backslash:"\\", Semicolon:";", Quote:"'", Comma:",", Period:".", Slash:"/",
+    ControlLeft:"ctrl", ControlRight:"rctrl", AltLeft:"alt", AltRight:"ralt", ShiftLeft:"shift",
+    ShiftRight:"rshift", MetaLeft:"win", MetaRight:"rwin", PageUp:"pgup", PageDown:"pgdn"
+};
+const simple = /^(Backspace|Enter|Space|Tab|CapsLock|NumLock|Home|End|Insert|Delete|F[1-9]|F1[0-2])$/;
+function nameOf(code) {
+    if (keys[code]) return keys[code];
+    if (simple.test(code)) return code.toLowerCase();
+    if (/^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right))$/.test(code))
+        return code.replace(/^(Key|Digit|Arrow)/,"").toLowerCase();
+}
+
+// 一个请求回来再发下一个, 不能让松开的消息抢到按下前面.
+const pending = [];
+let busy = false;
+async function push(...event) {
+    const prev = pending.at(-1);
+    if (event[0] === "mouse" && prev?.[0] === "mouse" && event[3] === prev[3]) {
+        for (const i of [1, 2]) prev[i] = Math.max(-2048, Math.min(2048, prev[i]+event[i]));
+    } else pending.push(event);
+    if (busy) return;
+    busy = true;
+    try {
+        while (pending.length) {
+            const response = await fetch("/input", {method:"POST", headers:{"Content-Type":"application/json"},
+                body:JSON.stringify(pending.splice(0,96)), keepalive:true});
+            if (!response.ok) throw Error(response.status);
+        }
+    } catch {
+        tip.textContent = "未能发送输入, 请检查下载器和客户机";
+    } finally {busy = false}
+}
+for (const event of ["keydown", "keyup"]) screenImage.addEventListener(event, e => {
+    const key = nameOf(e.code);
+    if (key) {
+        e.preventDefault();
+        push(event === "keydown" ? "down" : "up", key);
+    }
+});
+screenImage.onblur = () => push("reset");
+screenImage.oncontextmenu = event => event.preventDefault();
+screenImage.onclick = () => {
+    screenImage.focus();
+    if (!document.pointerLockElement) screenImage.requestPointerLock();
+};
+document.onpointerlockchange = () => {
+    tip.textContent = document.pointerLockElement ? "已接管键鼠, 按 Esc 释放" : "点击画面接管键鼠, Esc 释放鼠标";
+    if (!document.pointerLockElement) push("reset");
+};
+for (const event of ["mousemove", "mousedown", "mouseup"]) document.addEventListener(event, e => {
+    if (document.pointerLockElement === screenImage) {
+        e.preventDefault();
+        push("mouse", Math.trunc(e.movementX), Math.trunc(e.movementY), e.buttons & 7);
+    }
+});
+for (const button of document.querySelectorAll("[data-keys]")) button.onclick = async () => {
+    screenImage.focus();
+    const chord = button.dataset.keys.split(" ");
+    for (const key of chord) push("down", key);
+    await new Promise(done => setTimeout(done,100));
+    for (const key of chord.reverse()) push("up", key);
+};
+document.querySelector("#fullscreen").onclick = () => {
+    screenImage.focus();
+    screenImage.requestFullscreen();
+};
+async function statusPoll() {
+    try {
+        const [hz,ram,w,h,mouse,run] = await (await fetch("/status")).json();
+        info.textContent = run ? [(hz/1e6).toFixed(2)+" MHz",ram+" MiB",w+" x "+h,mouse?"键鼠":"键盘"].join(" · ") : "CPU 复位";
+        led.classList.toggle("ready",run);
+    } catch {
+        led.classList.remove("ready");
+        info.textContent = "板卡未连接";
+    }
+    setTimeout(statusPoll,1500);
+}
+statusPoll();
+</script>
+</html>

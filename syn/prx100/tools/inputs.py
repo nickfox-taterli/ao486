@@ -9,6 +9,7 @@ CODES = {
     "up": 0xe075, "down": 0xe072, "left": 0xe06b, "right": 0xe074, "home": 0xe06c,
     "end": 0xe069, "pgup": 0xe07d, "pgdn": 0xe07a, "insert": 0xe070,
     "delete": 0xe071, "del": 0xe071, "win": 0xe01f,
+    "rshift": 0x59, "rctrl": 0xe014, "ralt": 0xe011, "rwin": 0xe027,
 }
 for letters, codes in [
     ("`1234567890-=", "0e 16 1e 26 25 2e 36 3d 3e 46 45 4e 55"),
