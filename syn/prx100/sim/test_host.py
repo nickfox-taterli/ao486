@@ -17,11 +17,32 @@ import check_os
 import check_reports
 import check_win95
 import firmware
+import hdmi_stream
 import inputs
 import ide_host
 import pcctl
 import view
 import wire
+
+
+class HDMI(unittest.TestCase):
+    def test_multipart(self):
+        jpeg = b"\xff\xd8test\r\n\r\n\xff\xd9"
+        frame = b"--ffmpeg\r\nContent-type: image/jpeg\r\nContent-length: %d\r\n\r\n" % len(jpeg)
+        stream = (frame+jpeg+b"\r\n")*3
+        # 头和数据都可能跨几次管道读取, 也可能一口气读出多帧.
+        for width in (1, 3, 11, len(frame), len(stream)):
+            buf = bytearray()
+            out = []
+            for i in range(0, len(stream), width):
+                buf.extend(stream[i:i+width])
+                out.extend(hdmi_stream.packets(buf))
+            self.assertEqual(out, [jpeg]*3)
+            self.assertEqual(buf, b"\r\n")
+        for raw in (b"x"*1025, frame+b"x"*len(jpeg), b"Content-type: image/jpeg\r\n\r\n",
+                    b"--ffmpeg\r\nContent-length: 4194304\r\n\r\n"):
+            with self.assertRaises(IOError):
+                list(hdmi_stream.packets(bytearray(raw)))
 
 
 class Reports(unittest.TestCase):

@@ -4,10 +4,11 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
-import subprocess
+from contextlib import closing
 from threading import Lock
 
 from board import Board
+from hdmi_stream import Video
 from ide_host import Client, SOCKET
 from inputs import key_events, mouse_packets, send
 
@@ -57,7 +58,8 @@ class Viewer(BaseHTTPRequestHandler):
         pass
 
     def end_headers(self):
-        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        # 仅允许本机同站的联调页显示预览. 键鼠仍要求同源.
+        self.send_header("Cross-Origin-Resource-Policy", "same-site" if self.path == "/preview" else "same-origin")
         super().end_headers()
 
     def reply(self, data, mime):
@@ -74,6 +76,12 @@ class Viewer(BaseHTTPRequestHandler):
             self.reply(Path(__file__).with_suffix(".html").read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/live":
             self.video()
+        elif self.path == "/preview":
+            try:
+                image = self.server.video.read()
+            except (TimeoutError, EOFError):
+                return self.send_error(503)
+            self.reply(image, "image/jpeg")
         elif self.path == "/status":
             with self.server.input.lock:
                 board = self.server.input.board
@@ -86,10 +94,11 @@ class Viewer(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def video(self):
-        # 直接转发 FFmpeg 的多段 JPEG. 浏览器断开时别留下占用采集卡的子进程.
-        cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "v4l2",
-               "-input_format", "yuyv422", "-video_size", "1280x720", "-framerate", "30",
-               "-i", self.server.device, "-threads", "1", "-q:v", "4", "-f", "mpjpeg", "-"]
+        video = self.server.video
+        try:
+            image = video.read()
+        except (TimeoutError, EOFError):
+            return self.send_error(503)
         self.close_connection = True
         self.send_response(200)
         self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=ffmpeg")
@@ -97,16 +106,14 @@ class Viewer(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         self.connection.settimeout(3)
-        with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
-            try:
-                while chunk := proc.stdout.read1(65536):
-                    self.wfile.write(chunk)
-            except (ConnectionError, TimeoutError):
-                pass
-            finally:
-                # FFmpeg 此时可能还在往满管道写数据, 直接结束这次只读采集.
-                proc.kill()
-                proc.wait()
+        try:
+            while True:
+                self.wfile.write(b"--ffmpeg\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(image))
+                self.wfile.write(image)
+                self.wfile.write(b"\r\n")
+                image = video.read(image)
+        except (OSError, EOFError):
+            pass
 
     def do_POST(self):
         host = self.headers.get("Host", "")
@@ -140,8 +147,9 @@ if __name__ == "__main__":
     parser.add_argument("--socket", type=Path, default=SOCKET)
     args = parser.parse_args()
     link = Client(args.socket) if args.client else Board(args.serial, args.divisor)
-    with link as board, ThreadingHTTPServer(("127.0.0.1", args.port), Viewer) as server:
-        server.device = args.device
+    with link as board, closing(Video(args.device)) as video, \
+            ThreadingHTTPServer(("127.0.0.1", args.port), Viewer) as server:
+        server.video = video
         server.input = Controls(board)
         print(f"请打开 http://127.0.0.1:{server.server_port}/ , Ctrl+C 结束", flush=True)
         try:
