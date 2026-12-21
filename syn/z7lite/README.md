@@ -53,3 +53,48 @@ python3 tools/run.py stop
 Linux 里等 `ao486:/#` 出现再输入命令. `net` 会多装入 ISA 网卡和客机网页程序. `dos` 和 `linux` 默认用自带的 FAT16 空盘 `scratch.img`. `disk --hdd foo.img` 从 IDE 盘启动, 路径按板上 `/opt/ao486` 计算, 也可以给绝对路径. 硬盘需要 512 字节对齐的原始扇区文件, 支持 CHS 和 LBA28. `--ram` 默认 32 MiB, HP0 直访上限 128 MiB. `--no-cache` 可在相同位流上关闭加速, 全部请求经 GP0 交给 ARM. 客机重启请求会让服务退出, 可再执行启动命令.
 
 板上 `/dev/shm/ao486` 中的 `log` 记录运行进度, `status` 是周期更新的 JSON, `com1` 是原始串口输出. `tools/ctl.py serial` 可以从串口另一端注入文本. 工具只读快照, 没有不断访问 PL 的第二个调试线程. PS 的 PC 服务本身用轮询, 正常会占满一个 A9 核.
+
+## 从源码构建
+
+实测 Vivado 2024.2, GNU Make 4.4, GNU binutils, C++17, g++-arm-linux-gnueabihf, libslirp-dev, mtools, Icarus Verilog 和 Verilator. 主机按 x86-64 Debian 布置. 自编 Linux 还需要 [PRX100 的内核构建依赖](../prx100/README.md#linux-和自动验收). 建议按下面顺序在 `syn/z7lite` 运行. Vivado 与内核源码树占用较大, 不必并发构建.
+
+```sh
+make runtime
+make hp
+make linux RAM=128
+make net RAM=128
+make linux RAM=32
+make net RAM=32
+```
+
+- `make hp` 输出 `build/hp/hp.bit` 和 Linux FPGA Manager 使用的 `hp.bin.swap`. `make pc` 生成 GP0 版. 两版各自检查布线后建立和保持时间. 使用非默认安装位置时传 `VIVADO=/path/to/vivado`. 走 Linux 重配时使用换好字节序的文件, 不直接传 .bit.
+- `make runtime` 生成 `build/board`. 交叉编译器可通过 `ARM_CXX` 指定. 若编译时没有 libslirp-dev, 程序只能离线运行. 后来才安装头文件时用 `make -B runtime`. ARM 程序通过 dlopen 使用 libslirp, 离线运行不需要在板上装它.
+- `linux` 和 `net` 依次使用仓库里的引导器, Linux 5.15.180, musl 1.2.5 和 BusyBox 1.37.0. 首次构建需要下载源码. `.az7` 文件包含引导盘, 内核和 initramfs 的载入地址, 内存大小要和启动时匹配. 网卡版另建内核树, 包含 ISA NE2000 和 ioperm, 启动时带 `ether=10,0x300,eth0`.
+- `make win95-test win95-net` 使用 gcc-mingw-w64-i686-posix 和 binutils-mingw-w64-i686, 也可以显式传 `MINGW_CC=i686-w64-mingw32-gcc-posix` 和 `MINGW_LD=i686-w64-mingw32-ld`. 两个应用都用 i486 指令, 不依赖新版 Windows 运行库.
+
+## 硬件和 ARM 各做什么
+
+| 位置 | 职责 |
+| --- | --- |
+| PL | 仓库中的 ao486 取指, 译码, 读操作数, 执行, 写回, 段检查, 特权指令, 异常和中断入口. `AO486_SPLIT` 在访存和 I/O 处分界 |
+| GP0 | 一次挂起一条访存或 I/O 请求. ARM 读取类型, 地址, 权限和数据, 返回结果或异常. PIC 向量通过独立握手提交 |
+| HP0 | 授权后 PL 读写物理 DDR, 通过 32 位 AXI 连读四拍填充一行, 写带字节使能. 读缓存一次最多取 8 字节. 写入直达 DDR, 等写应答时允许读已命中的缓存行, 下一笔总线访问和 ARM 服务要等写应答 |
+| PS | 4 KiB 两级页表遍历, A/D 位, CR0.WP 和用户权限检查, A20, 跨页异常, VGA, DMA, PIC, PIT, RTC, 8042, COM1, 软驱, IDE 和可选的 NE2000 |
+| 操作主机 | 读显存和寄存器快照, 用客机字模和调色板还原文本, 16 色和 256 色画面. 转发键鼠与串口. 浏览器可直接验证客机返回的数据 |
+
+`rtl/hp_cache.v` 放下 512 项页表缓存和 128 KiB 物理地址统一缓存, 每行 16 字节, 直接映射. 读权限不会自动升级为写权限. ARM 遍历页表, 写 A/D 位和执行软驱 DMA 后会通知 PL 失效. 在第二页缺页时, 跨页写不能修改第一页. VGA 和特殊端口始终由 PS 处理. GP0 备选版用 `rtl/hot_cache.v` 单独缓存取指和短数据, 未命中回到 ARM. 路径代号回绕时都会先清空再用.
+
+PIT 默认用 ARM 单调时间推算 1193182 Hz 滴答. 要复现早期的固定步长可以用 `--ticks 8`. 它按轮询次数计时, 不适合比较真实秒数. 客机是 486SX, 没有 x87, Linux 使用内核浮点模拟. 没有接音频, USB 直通, PCI 或图形加速卡. VGA 键鼠通过快照和输入事件提供, 不能替代逐像素时序仿真.
+
+### 486 上的网页
+
+客机程序实际调用自己的 socket, bind, listen, accept, recv 和 send. Linux 走内核 TCP/IP, Windows 95 走 Winsock 1.1. x86 通过 0x300 的 ISA 网卡和 IRQ10 收发. PS 的 libslirp 使用受限网络, 将板上回环口 8086 转到 `10.0.2.15:80`, SSH 再经百兆网线把入口带到主机回环口. Linux 静态设置地址, Windows 从 DHCP 取得地址. 局域网里无需给客机再分配一个地址. `--port` 和 `view.py --http` 可同时改用其他端口.
+
+| 32 位 I/O 端口 | 功能 |
+| --- | --- |
+| 0x4860 | 读出 0x3031375a. 客机进入监听状态后写 0x48545450 通知控制台 |
+| 0x4864 | 写 32 位数, ARM 左旋 7 位再加 0x01048610, 读出结果 |
+| 0x4868 | ARM 单调时钟的毫秒计数低 32 位 |
+| 0x486c | 0x4864 写入次数低 32 位 |
+
+浏览器给出初值, `/probe/12345678` 让 486 逐轮执行 1024 次 IN 和 OUT, 返回处理器信息和最终结果. `/block/12345678` 在客机内按初值生成 64 KiB. 主页和主机验收脚本分别重算每个 32 位字. 两套客机共用 `guest/index.html`, `guest/exchange.h` 和 `guest/request.h`.
