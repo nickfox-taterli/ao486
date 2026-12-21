@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""从已装好 Win95 的原始盘制作验收盘副本. 不提供系统镜像, 不改原盘或设备设置."""
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+
+from check_win95 import FILES, partition
+
+BUILD = Path(__file__).resolve().parents[1]/'build'
+STARTUP = 'WINDOWS/Start Menu/Programs/StartUp'
+
+
+def prepare(source, output, web=False, lba=None, startup=STARTUP):
+    lba = partition(source, lba)
+    startup = startup.strip('/')
+    if not startup or any(c in startup for c in '*?:'):
+        raise ValueError('请用从 C 盘根目录算起的启动组路径')
+    target = f'::/{startup}/'
+    name = 'Z7WEB.EXE' if web else 'Z7TEST.EXE'
+    binary = BUILD/name.lower()
+    data = binary.read_bytes()
+    if len(data)<512 or data[:2]!=b'MZ':
+        raise ValueError('找不到有效的 Win32 测试程序')
+    subprocess.run(['mdir','-i',f'{source}@@{512*lba}',target], check=True, stdout=subprocess.DEVNULL)
+    device = f'{output}@@{512*lba}'
+    # 绝不把以前的结果带到这一次. 留在启动组里的另一个测试还会抢同一组端口.
+    with output.open('xb') as dst:
+        with source.open('rb') as src:
+            shutil.copyfileobj(src, dst, 1024*1024)
+    for path in [target+'Z7WEB.EXE',target+'Z7TEST.EXE'] + ['::/'+f for f in FILES]:
+        exists = subprocess.run(['mdir','-i',device,path], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL).returncode==0
+        if exists:
+            subprocess.run(['mdel','-i',device,path], check=True)
+    subprocess.run(['mcopy','-m','-i',device,binary,target+name], check=True)
+    check = subprocess.check_output(['mcopy','-i',device,target+name,'-'])
+    if check!=data:
+        raise IOError(f'{name} 回读不符')
+    print(f'已写入 {output}, FAT 起点 LBA {lba}, {target}{name} 共 {len(data)} 字节, 回读通过')
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('source',type=Path)
+    p.add_argument('output',type=Path,help='尚不存在的输出文件')
+    p.add_argument('--lba',type=int,help='默认取 MBR 第一个 FAT 分区的起点')
+    p.add_argument('--startup',default=STARTUP,help='启动组目录, 默认使用英文 Windows 的路径')
+    p.add_argument('--web',action='store_true',help='启动网页服务, 要在 Win95 里先把网卡配好')
+    args = p.parse_args()
+    try:
+        prepare(args.source,args.output,args.web,args.lba,args.startup)
+    except (ValueError, OSError, subprocess.CalledProcessError) as e:
+        raise SystemExit(str(e)) from None
+
+
+if __name__=='__main__':
+    main()

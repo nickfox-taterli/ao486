@@ -9,17 +9,22 @@ import subprocess
 FILES = ('Z7LOG.TXT', 'Z7DATA.BIN')
 
 
-def readback(source, lba):
-    if source.is_dir():
-        return [source.joinpath(name).read_bytes() for name in FILES]
+def partition(source, lba=None):
     if lba is None:
         with source.open('rb') as f:
             boot = f.read(512)
-        if boot[510:] != b'\x55\xaa' or boot[450] not in (4, 6, 11, 12, 14):
+        if boot[510:] != b'\x55\xaa' or boot[450] not in (1, 4, 6, 11, 12, 14):
             raise ValueError('没有找到第一个 FAT 分区, 可以用 --lba 指定扇区号')
         lba = struct.unpack_from('<I', boot, 454)[0]
     if not 0 <= lba < source.stat().st_size // 512:
         raise ValueError('起始扇区越界')
+    return lba
+
+
+def readback(source, lba):
+    if source.is_dir():
+        return [source.joinpath(name).read_bytes() for name in FILES]
+    lba = partition(source, lba)
     print(f'FAT 起点 LBA {lba}')
     return [subprocess.check_output(['mcopy', '-i', f'{source}@@{512*lba}', '::'+name, '-'])
             for name in FILES]
