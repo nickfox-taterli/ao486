@@ -18,3 +18,12 @@ test-mac:
 	mkdir -p build
 	iverilog -g2012 -s mac_tb -o build/mac.vvp net/mac.v sim/mac_tb.sv
 	vvp build/mac.vvp
+
+NET_RTL = net/adapter.v net/ne2000.v net/packet_ram.v net/mac.v
+.PHONY: test-ne2000
+test-wire: test-ne2000
+test-ne2000:
+	mkdir -p build
+	verilator --lint-only --language 1364-2005 --top-module prx_adapter $(NET_RTL)
+	iverilog -g2012 -s ne2000_tb -o build/ne2000.vvp $(NET_RTL) sim/ne2000_tb.sv
+	vvp build/ne2000.vvp
