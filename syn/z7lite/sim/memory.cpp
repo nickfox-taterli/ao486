@@ -64,5 +64,27 @@ int main() {
     value=0;
     assert(request(Write|Store,0xffff0,4)==4 && mem.bypass && mem.pte(0xffff0)==0x0badf00d);
     assert(request(Load,0x500000,4)==4 && mem.bypass && value==0xffffffffu);
+
+    mem.direct=true;
+    mem.a20(true);
+    mem.flush=false;
+    entry(0x1000,0x2007);
+    entry(0x201c,0xb007);
+    assert(request(Mapping|user|Fetch,0x7000,8)==Mapped && value==11);
+    assert(mem.edits==2 && mem.dirty[0]==0x1000 && mem.dirty[1]==0x201c);
+    assert(request(Mapping|user|Write|Store,0x7000,4)==Mapped && value==11);
+    assert(mem.edits==3 && mem.dirty[2]==0x201c);
+    assert(mem.pte(0xb000)==0x87554321 && !mem.flush);
+    assert(request(Mapping|Fetch,0xfffffff0,8)==Mapped && value==0xff);
+    assert(request(Mapping|Write|Load,0xffff0,4)==4 && value==0x0badf00d);
+    assert(request(Mapping|Write|Store,0xffff0,4)==4 && mem.maps==3);
+    assert(request(Mapping|Load,0xa0000,1)==1 && value==0x41);
+    assert(request(Mapping|Load,0x500000,4)==4 && value==0xffffffffu);
+    value=0x76543210;
+    assert(request(user|Write|Store,0x7ffe,4)==4 && !mem.flush);
+    assert(mem.edits==5 && mem.dirty[3]==0xbffe && mem.dirty[4]==0xc000);
+    assert(request(user|Load,0x7ffe,4)==4 && value==0x76543210);
+    assert(request(Mapping|user|Load,0xa000,1)==(Page|(4<<7)));
+    assert(mem.maps==3);
     puts("486 paging PASS");
 }

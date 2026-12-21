@@ -12,18 +12,45 @@ using u64 = uint64_t;
 enum Request : u32 { Idle, Fetch, Load, Store, Check, In, Out };
 enum Flags : u32 {
     User=1<<7, Write=1<<8, Paging=1<<9, Protect=1<<10, Align=1<<11, Front=1<<12,
-    Pending=1<<13, Accepted=1<<14, Running=1<<15
+    Pending=1<<13, Accepted=1<<14, Running=1<<15, Mapping=1<<16, BusError=1<<17
 };
-enum Fault : u32 { Page=16, Alignment=32, Retry=64 };
+enum Result : u32 { Page=16, Alignment=32, Retry=64, Mapped=1<<11 };
+
+// 先在普通内存里准备引导盘和 ROM. 确认 PL 版本和预留区之后再整体搬过去.
+class GuestRam {
+    std::vector<u8> local;
+    u8 *shared=nullptr;
+    size_t bytes;
+public:
+    explicit GuestRam(size_t n) : local(n), bytes(n) {}
+    size_t size() const { return bytes; }
+    u8 *data() { return shared ? shared : local.data(); }
+    const u8 *data() const { return shared ? shared : local.data(); }
+    const u8 &operator[](size_t i) const { return data()[i]; }
+    u8 &operator[](size_t i) { return data()[i]; }
+    void move_to(u8 *p) {
+        memcpy(p,local.data(),bytes);
+        shared=p;
+        std::vector<u8>().swap(local);
+    }
+};
 
 struct Memory {
-    std::vector<u8> ram;
+    GuestRam ram;
     u32 mask = ~0u;
     bool protect_rom = true;
     u64 walks = 0, faults = 0, retries = 0;
     // PL 只缓存 PS 确认过的普通内存. 用物理块追踪代码写入, 不受虚拟地址别名影响.
     std::vector<u8> executable;
-    bool cache=false, flush=false, bypass=false;
+    bool cache=false, flush=false, bypass=false, direct=false;
+    u64 maps=0;
+    // 每次访问最多改两对页表项和两段数据, 只让 PL 扔掉碰过的行.
+    u32 dirty[8]{}, edits=0;
+    void changed(u32 a,u32 n) {
+        if(!direct || edits>=7) { flush=true; return; }
+        dirty[edits++]=a;
+        if(((a+n-1)^a)&~15u) dirty[edits++]=a+n-1;
+    }
     explicit Memory(unsigned mb) : ram(mb << 20), executable(mb << 13) {}
     void code(u32 a,u32 n) {
         executable[a>>7]=1;
@@ -56,7 +83,7 @@ struct Memory {
         a = phys(a);
         if (a < ram.size() && (a < 0xa0000 || a >= 0x100000) && (ram[a]&bits)!=bits) {
             ram[a] |= bits;
-            flush=true;
+            changed(a,1);
         }
     }
     // 486 两级 4 KiB 页表. 权限取两级交集, CR0.WP 只改变内核写保护.
@@ -124,7 +151,22 @@ struct Memory {
             fault = translate(b, status, cr3);
             if (fault) { value=addr+first; return fault; }
         }
-        if (cache) {
+        if (direct) {
+            // 只有这页能放进 HP0 的窗口, 也确实允许这种访问, 才发回物理页号.
+            // 含写意图的读也不能把只读 ROM 变成可写页.
+            bool vga=a>=0xa0000 && a<0xc0000;
+            bool rom=protect_rom && a>=0xc0000 && a<0x100000;
+            if ((status&Mapping) && a<ram.size() && first==n && !vga &&
+                !(rom && (status&Write))) {
+                ++maps;
+                value=a>>12;
+                return Mapped;
+            }
+            if (op==Store) {
+                if(a<ram.size() && !vga && !rom) changed(a,first);
+                if(first!=n && b<ram.size()) changed(b,n-first);
+            }
+        } else if (cache) {
             bypass = a>=ram.size() || (a>=0xa0000 && a<0xc0000) || first!=n;
             if (op==Store && protect_rom && a>=0xc0000 && a<0x100000) bypass=true;
             if (op==Fetch && !bypass && n==8) code(a,n);
