@@ -149,6 +149,12 @@ test-scanout:
 test-host:
 	PYTHONPATH=tools python3 sim/test_host.py
 
+.PHONY: test-host-port
+test-host-port:
+	mkdir -p build
+	iverilog -g2012 -s host_port_tb -o build/host_port_tb rtl/host_port.v sim/host_port_tb.v
+	vvp build/host_port_tb
+
 .PHONY: linux-loader
 linux-loader: build/linux.img
 
@@ -215,5 +221,5 @@ test-hid:
 	vvp build/hid_tb
 
 .PHONY: test
-test: lint test-host test-fifo test-io test-memory test-ddr test-disk test-ch9350 test-hid \
+test: lint test-host test-host-port test-fifo test-io test-memory test-ddr test-disk test-ch9350 test-hid \
       test-keyboard test-pit test-hdmi test-capture test-vga test-autoboot test-scanout
