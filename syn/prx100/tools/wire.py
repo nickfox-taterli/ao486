@@ -84,8 +84,9 @@ class Driver:
         self.put((7,0x40),(4,0x40),(5,len(data)&255),(6,len(data)>>8),(0,0x26))
         self.wait(2)
 
-    def receive(self,expected):
-        self.wait(1)
+    def receive(self,expected,interrupt=True):
+        if interrupt:
+            self.wait(1)
         want = expected+struct.pack('<I',zlib.crc32(expected))
         self.dma(self.page<<8,4+len(want))
         status,next_page,n = struct.unpack('<BBH',self.get(16,4))
@@ -99,7 +100,7 @@ class Driver:
         self.put((3,target-1 if target!=0x4c else 0x7f),(7,0x40))
 
 
-def check(b, device, rounds):
+def check(b, device, rounds, bursts=0):
     # 只在两台设备的地址间互发实验类型帧, 不用 ARP 或 DHCP.
     host = bytes.fromhex(Path('/sys/class/net',device,'address').read_text().strip().replace(':',''))
     kind = struct.pack('!H',TYPE)
@@ -132,6 +133,21 @@ def check(b, device, rounds):
                 s.send(packet)
                 driver.receive(packet)
             print(f'第 {i+1} 轮通过, 共 {len(sizes)} 种帧长, 含前后两端的填充和接收 FCS',flush=True)
+        # 一次把八个大包交给网卡. 等它收完才清一次中断, 然后连续读出环里的八个包.
+        for i in range(bursts):
+            packets = [MAC+host+kind+os.urandom(1500) for _ in range(8)]
+            for packet in packets:
+                s.send(packet)
+            target = rounds*len(sizes) + 8*(i+1)
+            deadline = time.monotonic()+2
+            while info(b)['rx'] != target & 65535:
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f'第 {i+1} 串没收齐, {info(b)}')
+            driver.wait(1)
+            for packet in packets:
+                driver.receive(packet,interrupt=False)
+        if bursts:
+            print(f'{bursts} 串通过, 每串连续接收 8 个 1514 字节的帧, 只清一次中断')
         # 最后一包后面没有别的请求了, 再看一下有没有多发一帧.
         s.settimeout(.1)
         try:
@@ -142,8 +158,8 @@ def check(b, device, rounds):
             raise IOError(f'多收到一帧, {len(surplus)} 字节')
     final = info(b)
     print(json.dumps(final))
-    if (final['rx']!=rounds*len(sizes) or final['tx']!=final['rx'] or final['missed'] or
-            final['irq_count']!=(2*final['rx'])&65535 or final['irq'] or
+    if (final['tx']!=rounds*len(sizes) or final['rx']!=(final['tx']+bursts*8)&65535 or final['missed'] or
+            final['irq_count']!=(2*final['tx']+bursts)&65535 or final['irq'] or
             final['bad']!=d['bad'] or final['overrun']!=d['overrun']):
         raise IOError('收发计数, 中断计数或丢包计数不对')
 
@@ -154,10 +170,11 @@ if __name__=='__main__':
     p.add_argument('--divisor',type=int,default=1)
     p.add_argument('--check',metavar='网口名',help='会停下 486, 需要本机有发以太网帧的权限')
     p.add_argument('--rounds',type=int,default=1)
+    p.add_argument('--bursts',type=int,default=0,help='在互发后额外测多少串连续大包')
     args = p.parse_args()
-    if not 1<=args.rounds<=7000:
-        p.error('轮数范围是 1 到 7000')
+    if not 1<=args.rounds<=7000 or not 0<=args.bursts<=7000:
+        p.error('互发轮数范围是 1 到 7000, 连续大包串数是 0 到 7000')
     with Board(args.serial,args.divisor) as board:
         print(json.dumps(info(board)))
         if args.check:
-            check(board,args.check,args.rounds)
+            check(board,args.check,args.rounds,args.bursts)
