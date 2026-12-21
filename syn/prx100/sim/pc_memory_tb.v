@@ -18,6 +18,9 @@ module pc_memory_tb;
     reg [7:0] vga_rdata;
     reg done = 0;
     reg [127:0] rdata;
+    reg other_write = 0;
+    reg [23:0] other_line = 0;
+    wire [127:0] cache_stats;
     pc_memory dut(.*);
 
     reg [7:0] ram[0:1048575], vram[0:131071], model[0:1048575];
@@ -87,6 +90,35 @@ module pc_memory_tb;
         #22 rst_n = 1;
         access('hfffffff0, 4, 0);
         if (lines != 1) $fatal(1, "一行取指发了多次请求");
+        access('hffff0, 4, 0);
+        if (lines != 1 || cache_stats[31:0] != 1) $fatal(1, "BIOS 别名没命中");
+        access('hffff4, 1, 1);
+        access('hfffffff0, 4, 0);
+        if (lines != 2 || cache_stats[31:0] != 2) $fatal(1, "部分写没更新缓存");
+        // 模拟 DMA 正好在 CPU 查缓存的那拍写入同一行.
+        fork
+            begin
+                @(negedge clk);
+                @(negedge clk);
+                other_write = 1;
+                other_line = 'hffff;
+                ram['hffff3] = 'h37;
+                model['hffff3] = 'h37;
+                @(negedge clk);
+                other_write = 0;
+            end
+            access('hffff0, 4, 0);
+        join
+        if (lines != 3 || cache_stats[127:96] != 1) $fatal(1, "DMA 写后没重新取数");
+        access('hefff0, 4, 0);
+        access('hffff0, 4, 0);
+        if (lines != 5) $fatal(1, "缓存冲突时串行");
+        @(negedge clk);
+        rst_n = 0;
+        @(negedge clk);
+        rst_n = 1;
+        access('hffff0, 4, 0);
+        if (lines != 6 || cache_stats[63:32] != 1) $fatal(1, "复位后仍然有旧数据");
         a20 = 0;
         access('h100000, 4, 0);
         access('h1a0000, 4, 1);
@@ -103,7 +135,8 @@ module pc_memory_tb;
             access(start, $urandom_range(1,4), 1);
             access(start, 4, 0);
         end
-        $display("Avalon memory OK");
+        $display("Avalon memory OK. 命中 %d, 未命中 %d, 写 %d",
+                 cache_stats[31:0], cache_stats[63:32], cache_stats[95:64]);
         $finish;
     end
     initial #2000000 $fatal(1, "超时");

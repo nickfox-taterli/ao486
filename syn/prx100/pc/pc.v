@@ -63,7 +63,7 @@ module pc #(
     wire cpu_valid, cpu_done;
     wire [23:0] cpu_line;
     wire [15:0] cpu_be;
-    wire [127:0] cpu_data;
+    wire [127:0] cpu_data, cache_stats;
     wire [16:0] vga_addr;
     wire vga_read, vga_write;
     wire [7:0] vga_wdata, vga_rdata;
@@ -74,6 +74,7 @@ module pc #(
         .av_rvalid(av_rvalid), .av_rdata(av_rdata),
         .valid(cpu_valid), .line(cpu_line), .be(cpu_be), .wdata(cpu_data),
         .done(cpu_done), .rdata(mem_rdata),
+        .other_write(mem_done && !cpu_done && |mem_be), .other_line(mem_line), .cache_stats(cache_stats),
         .vga_addr(vga_addr), .vga_read(vga_read), .vga_write(vga_write),
         .vga_wdata(vga_wdata), .vga_rdata(vga_rdata)
     );
@@ -258,6 +259,7 @@ module pc #(
             6: host_data = {125'd0, mouse_enabled, mouse_full, key_full};
             7: host_data = {96'd0, console};
             8: host_data = video_status;
+            9: host_data = cache_stats;
             default: host_data = 0;
         endcase
     end

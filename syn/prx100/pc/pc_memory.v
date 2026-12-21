@@ -19,6 +19,9 @@ module pc_memory (
     output reg [127:0] wdata,
     input wire done,
     input wire [127:0] rdata,
+    input wire other_write,
+    input wire [23:0] other_line,
+    output wire [127:0] cache_stats,
 
     output wire [16:0] vga_addr,
     output wire vga_read, vga_write,
@@ -45,7 +48,53 @@ module pc_memory (
     wire mapped = alias_rom || addr[31:20] < {4'd0, ram_mib};
     assign line = alias_rom ? {8'd0, 4'hf, addr[15:4]} :
                              {addr[27:21], addr[20] && a20, addr[19:4]};
-    assign valid = mapped && (state == READ_LINE || (state == WRITE_LINE && |be));
+    // BIOS 和不少老系统没开一级缓存. 在 DDR 前留 4 KiB 直写缓存,
+    // 按翻译后的物理地址查, 显存和越界访问都不进来.
+    wire [7:0] index = line[7:0];
+    (* ram_style = "distributed" *) reg [15:0] tags [0:255];
+    reg [255:0] present;
+    wire [127:0] cached;
+    wire invalidate = other_write && other_line[23:16] < ram_mib;
+    wire hit = present[index] && tags[index] == line[23:8] &&
+               !(invalidate && other_line == line);
+    wire fill = done && state == READ_LINE;
+    wire store = done && state == WRITE_LINE;
+    wire replace_line = fill || (store && &be);
+    wire [127:0] update = fill ? rdata : wdata;
+    assign valid = mapped && ((state == READ_LINE && !hit) || (state == WRITE_LINE && |be));
+    genvar byte_id;
+    generate for (byte_id = 0; byte_id < 16; byte_id = byte_id + 1) begin : lanes
+        // 部分写只更新已经命中的行. 缺的字节不能拿旧数据凑数.
+        (* ram_style = "distributed" *) reg [7:0] bytes [0:255];
+        always @(posedge clk)
+            if (replace_line || (store && hit && be[byte_id]))
+                bytes[index] <= update[byte_id*8 +: 8];
+        assign cached[byte_id*8 +: 8] = bytes[index];
+    end endgenerate
+    always @(posedge clk)
+        if (replace_line) tags[index] <= line[23:8];
+
+    reg [31:0] hits, misses, stores, invalidations;
+    assign cache_stats = {invalidations, stores, misses, hits};
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            present <= 0;
+            hits <= 0;
+            misses <= 0;
+            stores <= 0;
+            invalidations <= 0;
+        end else begin
+            // DMA 和下载器跟 CPU 轮流用 DDR, 同一拍不会同时完成两笔写.
+            if (invalidate) begin
+                present[other_line[7:0]] <= 0;
+                invalidations <= invalidations + 1'b1;
+            end else if (replace_line)
+                present[index] <= 1;
+            if (state == READ_LINE && mapped && hit) hits <= hits + 1'b1;
+            if (fill) misses <= misses + 1'b1;
+            if (store) stores <= stores + 1'b1;
+        end
+    end
     assign av_wait = state != IDLE && state != COLLECT;
 
     wire [1:0] lane = byte_mask[0] ? 0 : byte_mask[1] ? 1 : byte_mask[2] ? 2 : 3;
@@ -96,8 +145,8 @@ module pc_memory (
                     be <= 0;
                     state <= left == 0 ? IDLE : COLLECT;
                 end
-                READ_LINE: if (!mapped || done) begin
-                    data <= mapped ? rdata : {128{1'b1}};
+                READ_LINE: if (!mapped || hit || done) begin
+                    data <= !mapped ? {128{1'b1}} : hit ? cached : rdata;
                     state <= SEND;
                 end
                 SEND: begin

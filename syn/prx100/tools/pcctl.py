@@ -14,8 +14,8 @@ from firmware import BIOS, VGABIOS, FLOPPY, FD_BASE, EMPTY_CHS, scratch_disk, se
 
 
 def status(board):
-    regs = board.batch([board.packet(3, i) for i in (0, 1, 2, 3, 4, 6, 8)])
-    control, cpu, io, disk, counts, ps2, video = (int.from_bytes(v, "little") for v in regs)
+    regs = board.batch([board.packet(3, i) for i in (0, 1, 2, 3, 4, 6, 8, 9)])
+    control, cpu, io, disk, counts, ps2, video, cache = (int.from_bytes(v, "little") for v in regs)
     flags = board.status()
     print(f"板卡 {flags:02x}  CPU {control >> 32} Hz  控制 {control & 0xffff:04x}  "
           f"内存 {(control >> 8) & 255} MiB  键鼠 {ps2:x}")
@@ -26,6 +26,12 @@ def status(board):
     print(f"周期 {counts & 0xffffffff}  访存 {counts >> 32 & 0xffffffff}  "
           f"I/O {counts >> 64 & 0xffffffff}  显存 {counts >> 96}  "
           f"末地址 {io & 0xffffffff:08x}  末端口 {io >> 32 & 0xffffffff:08x}")
+    if cache:
+        hits = cache & 0xffffffff
+        misses = (cache >> 32) & 0xffffffff
+        ratio = hits / max(hits + misses, 1)
+        print(f"DDR 前端缓存 命中 {hits} 未命中 {misses} 读命中率 {ratio:.1%}  "
+              f"写 {cache >> 64 & 0xffffffff} 外部写 {cache >> 96}")
     print(f"磁盘 读 {disk >> 64 & 0xffffffff} 写 {disk >> 96} 扇区  "
           f"LBA {disk >> 32 & 0xffffffff}  状态 {disk & 0xffff:04x}")
     print(f"VGA {video & 0xffff}x{video >> 16 & 0xffff}  "
