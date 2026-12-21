@@ -52,7 +52,7 @@ core: build/ao486.dcp
 build/ao486.dcp: core.tcl core.xdc $(CORE_FILES)
 	mkdir -p build
 	$(BATCH) -log core.log -source ../core.tcl
-	test -s $@ && test -s build/ao486_stub.v
+	test -s $@
 
 .PHONY: test-io
 test-io:

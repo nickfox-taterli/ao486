@@ -8,7 +8,8 @@ read_verilog [glob $rtl/common/*.v $rtl/ao486/{ao486,exception,avalon_io,global_
 read_xdc $here/core.xdc
 synth_design -top ao486 -mode out_of_context -include_dirs $rtl/ao486 \
     -verilog_define {AO486_TRACE AO486_FULL_IO} -flatten_hierarchy rebuilt
-write_checkpoint -force ao486.dcp
-write_verilog -mode synth_stub -force ao486_stub.v
 report_utilization -hierarchical -file core_area.rpt
 report_timing_summary -file core_time.rpt
+# 独立估频的时钟不要跟进整机. CPU 和外设实际共用 PLL 的同一路输出.
+reset_timing
+write_checkpoint -force ao486.dcp
