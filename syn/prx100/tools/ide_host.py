@@ -54,7 +54,11 @@ class Client(Board):
     def __enter__(self):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.sock.settimeout(5)
-        self.sock.connect(str(self.path))
+        try:
+            self.sock.connect(str(self.path))
+        except BaseException:
+            self.sock.close()
+            raise
         return self
 
     def __exit__(self, *args):
@@ -135,7 +139,8 @@ def serve(board, drive, path=SOCKET):
                         print(f"已读 {drive.reads}, 已写 {drive.writes} 扇区", flush=True)
                     report = time.monotonic()
         except KeyboardInterrupt:
-            pass
+            # 供盘没了, 客机下次读盘就会卡住. 一起停掉, 下次可以直接重新启动.
+            board.register(0, 0)
         finally:
             for conn in sockets[1:]:
                 conn.close()

@@ -23,11 +23,27 @@ def main():
            "--", args.board, "python3 -u -c "+shlex.quote(RELAY.read_text())]
     print(f"浏览器使用 http://127.0.0.1:{args.port}/ , Ctrl+C 断开", flush=True)
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, start_new_session=True) as proc:
+        stopping = False
+
         def finish(*_):
-            proc.stdin.close()
+            nonlocal stopping
+            stopping = True
+
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, finish)
-        return proc.wait()
+        while not stopping:
+            try:
+                return proc.wait(timeout=.25)
+            except subprocess.TimeoutExpired:
+                pass
+        # 先让 ARM 正常撤掉地址. 如果还有半开的转发连接, SSH 可能一直等到 TCP 超时.
+        proc.stdin.close()
+        try:
+            return proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            proc.wait(timeout=5)
+            return 0
 
 
 if __name__ == "__main__":

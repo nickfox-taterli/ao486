@@ -2,6 +2,7 @@
 """给两块板装入 486, 实测端口交换和文件块, 然后保留网页供浏览器操作."""
 import argparse
 from contextlib import closing, contextmanager
+import ctypes
 import http.client
 import os
 from pathlib import Path
@@ -24,6 +25,22 @@ sys.path.insert(0, str(ROOT.parent))
 from z7lite.tools.ctl import Console
 from z7lite.tools.run import Board as Zynq
 sys.path.pop(0)
+
+
+def child(cmd, **opts):
+    # 子进程单独接收退出信号, Ctrl+C 时按控制台, 隧道, 供盘的顺序清理.
+    # Linux 下即使外层脚本被直接杀掉, 也要通知它们释放下载器和临时地址.
+    parent = os.getpid()
+    prctl = ctypes.CDLL(None).prctl if sys.platform.startswith("linux") else None
+
+    def setup():
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        if prctl and prctl(1, signal.SIGINT, 0, 0, 0):  # PR_SET_PDEATHSIG
+            os._exit(125)
+        if os.getppid() != parent:
+            os._exit(125)
+
+    return subprocess.Popen(cmd, start_new_session=True, preexec_fn=setup, **opts)
 
 
 def linux(args):
@@ -78,8 +95,7 @@ def prx(args):
            "boot", "--remote", "--hdd", args.prx_hdd, "--ethernet", "--verify",
            "--ram", str(args.ram)]
     path = args.out/"drive.log"
-    with path.open("wb") as fp, subprocess.Popen(cmd, stdout=fp, stderr=fp,
-                                                 start_new_session=True) as drive:
+    with path.open("wb") as fp, child(cmd, stdout=fp, stderr=fp) as drive:
         print(f"开始给 PRX100 供盘, 读写进度见 {path}", flush=True)
         try:
             start = time.monotonic()
@@ -125,8 +141,8 @@ def z7_ready(c):
 @contextmanager
 def connect(args, drive):
     link = ROOT/"tools/pair_link.py"
-    with subprocess.Popen([sys.executable, "-u", link, "--board", args.board,
-                           "--port", str(args.port)], start_new_session=True) as proc:
+    with child([sys.executable, "-u", link, "--board", args.board,
+                "--port", str(args.port)]) as proc:
         try:
             # 用网页本身探测, 这样连 SSH 隧道, 临时地址和客机网口一起检查了.
             start = time.monotonic()
@@ -171,7 +187,7 @@ def viewer(args):
     cmd = [sys.executable, script, "--board", args.board]
     if free_port(8086):
         cmd.append("--http")
-    with subprocess.Popen(cmd, start_new_session=True) as proc:
+    with child(cmd) as proc:
         try:
             for _ in range(100):
                 if proc.poll() is not None:
@@ -257,7 +273,8 @@ def main():
 
 
 if __name__=="__main__":
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, signal.default_int_handler)
     try:
         raise SystemExit(main())
     except KeyboardInterrupt:
