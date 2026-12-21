@@ -8,11 +8,11 @@ static volatile sig_atomic_t stop=0;
 static void interrupt(int) { stop=1; }
 
 int main(int argc,char **argv) try {
-    const char *bios="bochs_legacy", *vga="vgabios-lgpl", *floppy=nullptr, *text=nullptr;
+    const char *bios="bochs_legacy", *vga="vgabios-lgpl", *floppy=nullptr, *hdd=nullptr, *text=nullptr;
     int ram=32;
     u64 limit=0;
     u32 step=8;
-    bool trace=false, log=false;
+    bool writeback=false, trace=false, log=false;
     for(int i=1;i<argc;++i) {
         std::string arg=argv[i];
         auto next=[&] {
@@ -22,6 +22,8 @@ int main(int argc,char **argv) try {
         if(arg=="--bios") bios=next();
         else if(arg=="--vga") vga=next();
         else if(arg=="--fd") floppy=next();
+        else if(arg=="--hdd") hdd=next();
+        else if(arg=="--writeback") writeback=true;
         else if(arg=="--ram") ram=std::stoi(next());
         else if(arg=="--polls") limit=std::stoull(next());
         else if(arg=="--ticks") step=std::stoul(next());
@@ -36,7 +38,8 @@ int main(int argc,char **argv) try {
     pc.rom(bios,0xf0000,65536);
     pc.rom(vga,0xc0000,32768);
     if(floppy) pc.fd.open(floppy);
-    pc.rtc.setup(ram,floppy,0,0,0);
+    if(hdd) pc.hd.open(hdd,writeback);
+    pc.rtc.setup(ram,floppy,pc.hd.cylinders,pc.hd.heads,pc.hd.spt);
     pc.io_log=log;
     Service service;
     service.verbose=trace;
@@ -52,8 +55,9 @@ int main(int argc,char **argv) try {
             auto now=clock::now();
             if(now-last>std::chrono::seconds(3)) {
                 double sec=std::chrono::duration<double>(now-start).count();
-                fprintf(stderr,"t=%.2f rate=%.0f/s fd=%llu+%llu ticks=%llu ",sec,i/sec,
+                fprintf(stderr,"t=%.2f rate=%.0f/s fd=%llu+%llu hd=%llu+%llu ticks=%llu ",sec,i/sec,
                         (unsigned long long)pc.fd.reads,(unsigned long long)pc.fd.writes,
+                        (unsigned long long)pc.hd.reads,(unsigned long long)pc.hd.writes,
                         (unsigned long long)pc.pit.ticks);
                 service.trace();
                 if(text) std::ofstream(text)<<pc.video.text();

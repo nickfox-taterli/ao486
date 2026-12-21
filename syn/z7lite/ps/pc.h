@@ -1,5 +1,6 @@
 #pragma once
 #include "floppy.h"
+#include "ide.h"
 #include "input.h"
 #include "vga.h"
 
@@ -12,6 +13,7 @@ struct PC {
     Kbc kbc;
     Serial serial;
     Floppy fd;
+    Ide hd;
     bool io_log=false;
     u8 port92=2;
     explicit PC(int mb) : mem(mb) {}
@@ -71,12 +73,14 @@ struct PC {
     // x86 的 outw 常把 VGA 索引和数据一起写, 按低字节在前拆开.
     u32 in(u16 port,u32 n) {
         u32 v=0;
-        for(u32 i=0;i<n;++i) v |= u32(input(port+i)) << (i*8);
+        if((port&0xfff8)==0x1f0 || port==0x3f6) v=hd.in(port,n,pic);
+        else for(u32 i=0;i<n;++i) v |= u32(input(port+i)) << (i*8);
         if(io_log) fprintf(stderr,"in%u %04x %08x\n",n,port,v);
         return v;
     }
     void out(u16 port,u32 n,u32 v) {
         if(io_log) fprintf(stderr,"out%u %04x %08x\n",n,port,v);
-        for(u32 i=0;i<n;++i) output(port+i,u8(v>>(i*8)));
+        if((port&0xfff8)==0x1f0 || port==0x3f6) hd.out(port,n,v,pic);
+        else for(u32 i=0;i<n;++i) output(port+i,u8(v>>(i*8)));
     }
 };

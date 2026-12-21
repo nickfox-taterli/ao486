@@ -1,5 +1,6 @@
 #include "timer.h"
 #include "input.h"
+#include "ide.h"
 #include "floppy.h"
 #include "vga.h"
 #include <cassert>
@@ -95,7 +96,36 @@ static void test_floppy() {
     for(int i=0;i<1024;i++) assert(mem.ram[65536+u16(0xfe00+i)]==u8(i*7+1));
 }
 
+static void test_ide() {
+    char path[]="build/test-disk-XXXXXX";
+    int file=mkstemp(path);
+    assert(file>=0 && ftruncate(file,1008*512)==0);
+    Interrupts pic;
+    Ide ide;
+    ide.open(path,false);
+    ide.out(0x1f7,1,0xec,pic);
+    assert(ide.in(0x1f7,1,pic)==0x58 && pic.slave.irr==64);
+    for(int i=0;i<256;++i) {
+        u32 w=ide.in(0x1f0,2,pic);
+        if(i==60) assert(w==1008);
+    }
+    ide.out(0x1f2,1,2,pic);
+    ide.out(0x1f7,1,0x30,pic);
+    for(int i=0;i<256;++i) ide.out(0x1f0,4,i+1,pic);
+    assert(ide.writes==2 && ide.in(0x1f7,1,pic)==0x50);
+    ide.out(0x1f6,1,0xe0,pic);
+    ide.out(0x1f3,1,0,pic);
+    ide.out(0x1f2,1,2,pic);
+    ide.out(0x1f7,1,0x20,pic);
+    for(u32 i=0;i<256;++i) assert(ide.in(0x1f0,4,pic)==i+1);
+    u32 data=1;
+    assert(pread(file,&data,4,0)==4 && data==0);
+    close(file);
+    unlink(path);
+}
+
 int main() {
+    test_ide();
     test_floppy();
     test_input();
     test_vga();

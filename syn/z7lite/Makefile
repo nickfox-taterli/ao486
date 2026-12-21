@@ -23,7 +23,7 @@ build/probe.rom: sim/probe.S
 	as --32 -o build/probe.o $<
 	ld -m elf_i386 -Ttext=0 -e 0 --oformat binary -o $@ build/probe.o
 
-CXXFLAGS := -std=c++17 -O3 -Wall -Wextra -Ips
+CXXFLAGS := -std=c++17 -D_FILE_OFFSET_BITS=64 -O3 -Wall -Wextra -Ips
 VINC = $(shell verilator -getenv VERILATOR_ROOT)/include
 MODEL_CXX = $(CXXFLAGS) -DMODEL -Ibuild/model -isystem $(VINC) -pthread
 build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/memory.h

@@ -1,4 +1,4 @@
-CXXFLAGS := -std=c++17 -O3 -Wall -Wextra -I.
+CXXFLAGS := -std=c++17 -D_FILE_OFFSET_BITS=64 -O3 -Wall -Wextra -I.
 probe: ../sim/test.cpp bus.h memory.h
 	$(CXX) $(CXXFLAGS) $< -o $@
 
