@@ -25,7 +25,8 @@ build/probe.rom: sim/probe.S
 	as --32 -o build/probe.o $<
 	ld -m elf_i386 -Ttext=0 -e 0 --oformat binary -o $@ build/probe.o
 
-CXXFLAGS := -std=c++17 -D_FILE_OFFSET_BITS=64 -O3 -Wall -Wextra -Ips
+SLIRP_INCLUDE ?= /usr/include/slirp
+CXXFLAGS := -std=c++17 -D_FILE_OFFSET_BITS=64 -O3 -Wall -Wextra -Ips -I$(SLIRP_INCLUDE)
 VINC = $(shell verilator -getenv VERILATOR_ROOT)/include
 MODEL_CXX = $(CXXFLAGS) -DMODEL -Ibuild/model -isystem $(VINC) -pthread
 build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/history.h ps/memory.h ps/timer.h ps/shared.h
@@ -45,13 +46,13 @@ build/devices: sim/devices.cpp $(wildcard ps/*.h)
 	$(CXX) $(CXXFLAGS) $< -o $@
 
 build/sim-pc: ps/main.cpp build/model/Vz7_pc__ALL.a $(wildcard ps/*.h)
-	$(CXX) $(MODEL_CXX) $(filter-out %.h,$^) build/model/libverilated.a -o $@
+	$(CXX) $(MODEL_CXX) $(filter-out %.h,$^) build/model/libverilated.a -ldl -o $@
 
 ARM_CXX ?= arm-linux-gnueabihf-g++
 ARM_FLAGS := $(CXXFLAGS) -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard
 build/ao486: ps/main.cpp $(wildcard ps/*.h)
 	mkdir -p build
-	$(ARM_CXX) $(ARM_FLAGS) $< -o $@
+	$(ARM_CXX) $(ARM_FLAGS) $< -ldl -o $@
 build/probe-arm: sim/test.cpp ps/memory.h ps/bus.h ps/history.h ps/timer.h ps/shared.h
 	mkdir -p build
 	$(ARM_CXX) $(ARM_FLAGS) $< -o $@
@@ -152,7 +153,7 @@ build/sim-direct: sim/test.cpp build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)
 	$(CXX) $(HP_DEFS) $(filter-out %.h,$^) build/hp-model/libverilated.a -o $@
 
 build/sim-pc-hp: ps/main.cpp build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)
-	$(CXX) $(HP_DEFS) $(filter-out %.h,$^) build/hp-model/libverilated.a -o $@
+	$(CXX) $(HP_DEFS) $(filter-out %.h,$^) build/hp-model/libverilated.a -ldl -o $@
 
 .PHONY: sim-direct
 sim-direct: build/sim-direct build/probe.rom
@@ -182,3 +183,11 @@ sim-nic: build/nic
 build/nic: sim/nic.cpp $(wildcard ps/*.h)
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) $< -o $@
+
+.PHONY: sim-net
+sim-net: build/net-test
+	build/net-test
+
+build/net-test: sim/net.cpp ps/network.h ps/ne2000.h
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) $< -ldl -o $@

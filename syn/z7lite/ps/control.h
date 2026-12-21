@@ -113,13 +113,15 @@ public:
             "\"irq\":%llu,\"pf\":%llu,\"ide_read\":%llu,\"ide_write\":%llu,"
             "\"fd_read\":%llu,\"fd_write\":%llu,\"exchanges\":%u,\"cache\":%u,"
             "\"ihit\":%llu,\"dhit\":%llu,\"flush\":%llu,\"video\":%u,"
-            "\"hp\":%d,\"maps\":%llu,\"ifill\":%llu,\"dfill\":%llu,\"hp_store\":%llu}\n",
+            "\"hp\":%d,\"maps\":%llu,\"ifill\":%llu,\"dfill\":%llu,\"hp_store\":%llu,"
+            "\"nic\":%d,\"rx\":%llu,\"tx\":%llu,\"drops\":%llu}\n",
             getpid(),running,unsigned(pc.mem.ram.size()>>20),s.accelerated ? 33333333u : 25000000u,
             mode&65535,ip,ax,sp,mode>>16,!!(pc.kbc.mouse_status&32),unsigned(pc.kbc.keys.size()),
             sec,ll(s.polls),ll(s.counts[1]),ll(s.counts[2]),ll(s.counts[3]),ll(s.irqs),ll(pc.mem.faults),
             ll(pc.hd.reads),ll(pc.hd.writes),ll(pc.fd.reads),ll(pc.fd.writes),pc.exchanges,unsigned(pc.mem.cache),
             ll(sample(s,9)),ll(sample(s,10)),ll(s.purges),pc.video.changes,
-            pc.mem.direct,ll(pc.mem.maps),ll(sample(s,11)),ll(sample(s,12)),ll(sample(s,13)));
+            pc.mem.direct,ll(pc.mem.maps),ll(sample(s,11)),ll(sample(s,12)),ll(sample(s,13)),
+            pc.nic.link!=nullptr,ll(pc.nic.received),ll(pc.nic.sent),ll(pc.nic.dropped));
         if(len<0 || size_t(len)>=sizeof(buf)) throw std::runtime_error("状态太长");
         publish("status",buf,len);
     }

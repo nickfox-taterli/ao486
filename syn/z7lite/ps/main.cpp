@@ -1,6 +1,9 @@
 #include "bus.h"
 #include "pc.h"
 #include "control.h"
+#if __has_include(<libslirp.h>)
+#include "network.h"
+#endif
 #include <chrono>
 #include <csignal>
 #include <memory>
@@ -17,7 +20,7 @@ int main(int argc,char **argv) try {
 #endif
     std::string history;
     bool shadow=false;
-    int ram=32;
+    int ram=32, http=0;
     u64 limit=0;
     u32 step=8;
     bool cache=true, writeback=false, trace=false, log=false;
@@ -34,6 +37,7 @@ int main(int argc,char **argv) try {
         else if(arg=="--hdd") hdd=next();
         else if(arg=="--writeback") writeback=true;
         else if(arg=="--ram") ram=std::stoi(next());
+        else if(arg=="--http") http=std::stoi(next());
         else if(arg=="--polls") limit=std::stoull(next());
         else if(arg=="--ticks") step=std::stoul(next());
         else if(arg=="--state") state=next();
@@ -59,6 +63,12 @@ int main(int argc,char **argv) try {
     pc.mem.protect_rom=!shadow;
     Control remote;
     remote.start(state);
+#if __has_include(<libslirp.h>)
+    std::unique_ptr<Network> lan;
+    if(http) lan=std::make_unique<Network>(pc.nic,http);
+#else
+    if(http) throw std::runtime_error("编译时缺少 libslirp-dev, 安装后重新编译 ao486");
+#endif
     Service service;
     service.verbose=trace;
     if(!history.empty()) service.history=std::make_unique<History>(history);
@@ -72,6 +82,10 @@ int main(int argc,char **argv) try {
         if(!(i&15)) pc.advance(step);
         service.step(pc);
         if(!(i&2047)) {
+            if(pc.nic.link) {
+                pc.nic.link->poll();
+                pc.nic.sync(pc.pic);
+            }
             if(!remote.commands(pc)) break;
             auto now=clock::now();
             if(!i || now-frame>std::chrono::milliseconds(66)) {
