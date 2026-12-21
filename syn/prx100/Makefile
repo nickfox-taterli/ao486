@@ -52,3 +52,9 @@ build/ao486.dcp: core.tcl core.xdc $(CORE_FILES)
 	mkdir -p build
 	$(BATCH) -log core.log -source ../core.tcl
 	test -s $@ && test -s build/ao486_stub.v
+
+.PHONY: test-io
+test-io:
+	mkdir -p build
+	iverilog -g2012 -s pc_io_tb -o build/pc_io_tb pc/pc_io.v sim/pc_io_tb.v
+	vvp build/pc_io_tb
