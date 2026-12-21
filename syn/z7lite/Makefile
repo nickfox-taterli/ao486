@@ -97,3 +97,13 @@ sim-cache:
 	mkdir -p build
 	iverilog -g2012 -s cache_tb -o build/cache.vvp rtl/hot_cache.v sim/cache_tb.sv
 	vvp build/cache.vvp
+
+.PHONY: sim-memory test
+sim-memory: build/memory
+	build/memory
+
+build/memory: sim/memory.cpp ps/memory.h
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) $< -o $@
+
+test: lint sim-gp sim-cache sim-memory sim-devices sim-test
