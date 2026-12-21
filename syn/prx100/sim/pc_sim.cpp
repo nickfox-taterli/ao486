@@ -62,6 +62,7 @@ static void stats() {
 
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
+    soc.usb_tx = 1;
     if (argc != 4) {
         std::cerr << "用法: pc_sim 初始化文件 软盘镜像 周期数\n";
         return 2;

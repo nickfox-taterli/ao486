@@ -3,7 +3,7 @@ module pc #(
     parameter integer SYS_HZ = 31250000,
     parameter FONT_FILE = "../../rtl/soc/vga/vga_font.bin"
 ) (
-    input wire clk,
+    input wire clk, usb_tx,
     input wire [7:0] op,
     input wire [23:0] addr,
     input wire [127:0] wdata,
@@ -135,10 +135,20 @@ module pc #(
     );
 
     wire key_full, mouse_full, mouse_enabled;
+    wire [63:0] usb_keys;
+    wire [23:0] usb_mouse;
+    wire keys_valid, mouse_valid;
+    wire [127:0] usb_stats;
+    ch9350 #(.SYS_HZ(SYS_HZ)) usb (
+        .clk(clk), .rst_n(rst_n), .rx(usb_tx), .keys(usb_keys), .mouse(usb_mouse),
+        .keys_valid(keys_valid), .mouse_valid(mouse_valid), .stats(usb_stats),
+        .inject(reg_wr && addr == 10), .test_data(wdata[8:0])
+    );
     keyboard input_devices (
         .clk(clk), .rst_n(rst_n), .port(port), .rd(rd), .wr(wr),
         .wdata(out_byte), .rdata(key_q), .speaker(speaker),
         .irq1(irq1), .irq12(irq12), .a20(a20), .reset_n(reset_n),
+        .usb_keys(usb_keys), .usb_mouse(usb_mouse), .keys_valid(keys_valid), .mouse_valid(mouse_valid),
         .key_push(reg_wr && addr == 6 && !wdata[8]), .mouse_push(reg_wr && addr == 6 && wdata[8]),
         .event_data(wdata[7:0]), .key_full(key_full), .mouse_full(mouse_full), .mouse_enabled(mouse_enabled)
     );
@@ -260,6 +270,7 @@ module pc #(
             7: host_data = {96'd0, console};
             8: host_data = video_status;
             9: host_data = cache_stats;
+            10: host_data = usb_stats;
             default: host_data = 0;
         endcase
     end

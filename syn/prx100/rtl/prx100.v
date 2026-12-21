@@ -3,6 +3,8 @@ module prx100 #(
 ) (
     input wire clk50,
     output wire [7:0] led,
+    input wire usb_tx,
+    output wire usb_rx, usb_rst,
     inout wire hdmi_scl, hdmi_sda,
     output wire hdmi_clk, hdmi_hs, hdmi_vs, hdmi_de,
     output wire [23:0] hdmi_d,
@@ -40,7 +42,9 @@ module prx100 #(
     wire done;
     wire [2:0] indicators;
     wire [6:0] status = {indicators, video_locked, configured, locked, calibrated};
-    assign led = {loading || jtag_op != 0, status};
+    assign led = ~{loading || jtag_op != 0, status};
+    assign usb_rx = 1'b1;
+    assign usb_rst = !locked || loading;
     host_port host (
         .clk(clk), .status(status), .op(jtag_op), .addr(jtag_addr), .wdata(jtag_data),
         .done(loading || done), .rdata(loading ? 128'h80000000 : rdata)
@@ -55,7 +59,7 @@ module prx100 #(
     wire [15:0] mem_be;
     wire [127:0] mem_wdata, mem_rdata, video_status;
     pc #(.SYS_HZ(1000000000 / PC_DIV), .FONT_FILE("../../../rtl/soc/vga/vga_font.bin")) computer (
-        .clk(clk), .op(op), .addr(addr), .wdata(wdata), .host_done(done), .host_data(rdata),
+        .clk(clk), .usb_tx(usb_tx), .op(op), .addr(addr), .wdata(wdata), .host_done(done), .host_data(rdata),
         .mem_valid(mem_valid), .mem_line(mem_line), .mem_be(mem_be), .mem_wdata(mem_wdata),
         .mem_done(mem_done), .mem_rdata(mem_rdata),
         .frame(frame), .active(active), .rgb(rgb), .video_status(video_status),

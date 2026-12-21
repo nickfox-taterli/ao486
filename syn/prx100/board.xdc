@@ -5,6 +5,12 @@ set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
 set_property -dict {PACKAGE_PIN D18 IOSTANDARD LVCMOS33} [get_ports clk50]
 create_clock -name crystal -period 20 [get_ports clk50]
 
+set_property -dict {PACKAGE_PIN M17 IOSTANDARD LVCMOS33} [get_ports usb_rst]
+set_property -dict {PACKAGE_PIN H18 IOSTANDARD LVCMOS33 PULLUP TRUE} [get_ports usb_tx]
+set_property -dict {PACKAGE_PIN J18 IOSTANDARD LVCMOS33} [get_ports usb_rx]
+# 这里的 TX, RX 都是从 CH9350L 看, TX 是 FPGA 的异步输入.
+set_false_path -from [get_ports usb_tx]
+
 set_property -dict {PACKAGE_PIN R21 IOSTANDARD LVCMOS33 PULLUP TRUE} [get_ports hdmi_sda]
 set_property -dict {PACKAGE_PIN R20 IOSTANDARD LVCMOS33 PULLUP TRUE} [get_ports hdmi_scl]
 

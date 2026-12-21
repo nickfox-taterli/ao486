@@ -64,7 +64,7 @@ test-io:
 test-keyboard:
 	mkdir -p build
 	iverilog -g2012 -DAO486_PS2_BYTES -s keyboard_tb -o build/keyboard_tb \
-		../../rtl/common/simple_fifo.v ../../rtl/soc/ps2/ps2.v pc/ps2_device.v pc/keyboard.v sim/keyboard_tb.v
+		../../rtl/common/simple_fifo.v ../../rtl/soc/ps2/ps2.v pc/ps2_device.v pc/hid_set2.v pc/keyboard.v sim/keyboard_tb.v
 	vvp build/keyboard_tb
 
 .PHONY: test-disk
