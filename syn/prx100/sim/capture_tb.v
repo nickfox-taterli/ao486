@@ -50,7 +50,16 @@ module capture_tb;
         frame = 1;
         @(negedge clk);
         frame = 0;
-        send(0);
+        // 先模拟一个能恢复的长停顿, 再测一直不接收时的整帧丢弃.
+        blocked = 1;
+        fork
+            send(0);
+            begin
+                repeat (1850) @(negedge clk);
+                blocked = 0;
+            end
+        join
+        if (markers != 1 || stats[95:64] != 0) $fatal(1, "暂存不下 1800 个像素");
         send(1);
         blocked = 1;
         send(0);
