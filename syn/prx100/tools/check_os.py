@@ -59,7 +59,7 @@ def check_dos(board):
     print("FreeDOS 命令行和 IDE 写盘通过")
 
 
-def check_linux(board, out, ram, device):
+def check_linux(board, out, ram, device, big_file=False):
     kernel, initrd = BUILD / "linux/bzImage", BUILD / "linux/initramfs.cpio.gz"
     if not kernel.is_file() or not initrd.is_file():
         raise FileNotFoundError("请先运行 make linux")
@@ -104,24 +104,35 @@ def check_linux(board, out, ram, device):
     if not all(pattern in log.lower() for pattern in events):
         raise IOError("鼠标按键或位移不符")
     print("Linux 用户态, IDE 卸载再挂载, 浮点模拟和 PS/2 键鼠通过")
+    if big_file:
+        # 和主机上 head -c 8388608 /dev/zero | cksum 的结果对照.
+        start = time.monotonic()
+        type_line(board, "dd if=/dev/zero of=/tmp/ram bs=4096 count=2048")
+        type_line(board, "free; cksum /tmp/ram >/dev/ttyS0")
+        until(lambda: received(b"2532515601 8388608 /tmp/ram"), 150, "8 MiB 文件校验失败")
+        print(f"tmpfs 写入并校验 8 MiB 文件通过, 含键盘输入用时 {time.monotonic()-start:.2f} s")
+        type_line(board, "ls -l /tmp/ram && rm /tmp/ram")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("system", choices=("dos", "linux"))
     parser.add_argument("--ram", type=int, default=64, help="Linux 内存, 单位 MiB")
+    parser.add_argument("--big-file", action="store_true", help="在 Linux 的 tmpfs 中多写并校验 8 MiB")
     parser.add_argument("--device", default="/dev/video0")
     parser.add_argument("--serial")
     parser.add_argument("--divisor", type=int, default=0)
     parser.add_argument("--out", type=Path, default=BUILD)
     args = parser.parse_args()
+    if args.big_file and args.system != "linux":
+        parser.error("--big-file 只用于 Linux")
     args.out.mkdir(parents=True, exist_ok=True)
     with Board(args.serial, args.divisor) as conn:
         try:
             if args.system == "dos":
                 check_dos(conn)
             else:
-                check_linux(conn, args.out, args.ram, args.device)
+                check_linux(conn, args.out, args.ram, args.device, args.big_file)
             time.sleep(0.5)
             capture_pc(conn, args.device, args.out / (args.system + ".png"))
         finally:

@@ -146,3 +146,8 @@ python3 tools/check_win95.py disk.img
 - CDC-4 的 128 位 JTAG 回包以及 CDC-1 的状态位依赖主机协议. 命令在 Update-DR 锁定, 每次 Capture-DR 读取上次结果. TCK 最快 30 MHz, 软件在命令之间留 64 个空闲时钟, 逐包核对计数和溢出标志. 状态灯对应的瞬时信号只能作观察用. `make test-host-port` 模拟不同时钟相位, 变长应答, 两次计数回绕以及超时后再次提交.
 - CDC-10 来自校准就绪和强制彩条两个组合条件. 前者经两级同步只用于离开开机等待, 后者同步后在消隐区切换. CDC-6 对应像素 FIFO 的两组格雷码读写指针.
 - `check_timing` 列出的外部端口为 ADV7511 的 I2C, CH9350L 异步输入与复位, MIG 复位, 状态灯和转发的 HDMI 时钟. HDMI 数据与同步脚对转发时钟另设了输出延迟.
+
+## 补充检查
+
+- `python3 tools/check_os.py linux --ram 24 --big-file` 还会在 tmpfs 中建立 8 MiB 的文件, 把校验值送到串口, 与宿主机计算的值比较后清除文件. 这份内核和 initramfs 用 16 MiB 无法装入, 建议先用 64 MiB.
+- 最终位流在 CPU 保持复位时从主机写满 DDR 再全部读回, 全部 256 MiB 一致, 加上探针测试共用约 425 秒. 这一步会覆盖内存和临时盘. 完成后重新下载位流可以恢复自启动的 FreeDOS.
