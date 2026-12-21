@@ -153,7 +153,7 @@ struct Timer {
     }
 };
 
-// CMOS 的盘参数、校验和沿用仓库里 Bochs BIOS 的约定.
+// CMOS 的盘参数, 校验和沿用仓库里 Bochs BIOS 的约定.
 struct Rtc {
     u8 index=0, ram[128]{};
     u32 phase=0, period=0;

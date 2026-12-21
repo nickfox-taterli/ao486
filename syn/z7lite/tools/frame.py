@@ -1,4 +1,4 @@
-"""按客机自己写的 VGA 寄存器和显存还原文本、16 色平面和 256 色画面."""
+"""按客机自己写的 VGA 寄存器和显存还原文本, 16 色平面和 256 色画面."""
 import numpy as np
 from PIL import Image
 

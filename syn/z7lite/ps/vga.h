@@ -2,7 +2,7 @@
 #include "memory.h"
 #include <string>
 
-// PS 留一份完整的四平面显存. 文字、字体和图形都是客机自己写进来的.
+// PS 留一份完整的四平面显存. 文字, 字体和图形都是客机自己写进来的.
 struct Vga {
     u8 plane[4][65536]{};
     u8 seq[8]{}, crtc[32]{}, gfx[16]{}, attr[32]{}, dac[768]{};

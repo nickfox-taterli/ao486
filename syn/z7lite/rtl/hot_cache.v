@@ -1,5 +1,5 @@
 // PL 只留读副本, 普通写仍等 PS 确认. PS 负责盯着代码所在的物理地址.
-// 切页表、改代码、DMA 回写都换一轮编号. 用完所有编号先扫干净, 期间直通 PS.
+// 切页表, 改代码, DMA 回写都换一轮编号. 用完所有编号先扫干净, 期间直通 PS.
 module hot_cache(
     input clk, input rst_n,
     input control, input enable, input purge,

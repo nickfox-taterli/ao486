@@ -1,4 +1,4 @@
-// 单独测缓存的别名、跨字、全失效和编号回绕. 每次先给同步读留一拍.
+// 单独测缓存的别名, 跨字, 全失效和编号回绕. 每次先给同步读留一拍.
 module cache_tb;
     bit clk, rst_n, control, enable, purge;
     bit [31:0] address, payload;

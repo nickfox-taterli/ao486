@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""复用 PRX100 的软盘引导器、FAT16 空盘和 x86 Linux 启动参数."""
+"""复用 PRX100 的软盘引导器, FAT16 空盘和 x86 Linux 启动参数."""
 from pathlib import Path
 import argparse
 import struct
