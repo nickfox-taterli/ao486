@@ -33,7 +33,3 @@ set_property IOSTANDARD LVCMOS33 [get_ports {eth_resetn}]
 # PHY 在 100M 模式输出 25 MHz 的 MII 时钟.
 create_clock -name mii_rx -period 40.000 [get_ports eth_rx_clk]
 create_clock -name mii_tx -period 40.000 [get_ports eth_tx_clk]
-# L14 是普通 IO, 需要允许走普通布线.
-if {[llength [get_nets -quiet eth_tx_clk_IBUF]]} {
-    set_property CLOCK_DEDICATED_ROUTE FALSE [get_nets eth_tx_clk_IBUF]
-}

@@ -12,6 +12,8 @@ if {$kind eq "probe"} {
 } else {
     source pc.tcl
 }
+# L14 是普通 IO. 综合完成后才能拿到时钟输入缓冲的输出线.
+set_property CLOCK_DEDICATED_ROUTE FALSE [get_nets eth_tx_clk_IBUF]
 write_checkpoint -force $dir/synth.dcp
 report_utilization -hierarchical -file $dir/area.rpt
 opt_design
