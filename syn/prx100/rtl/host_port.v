@@ -12,10 +12,14 @@ module host_port (
     reg [160:0] scan;
     reg [159:0] command;
     reg request = 0;
+    reg complete = 0;
     reg [127:0] reply = 0;
     reg [7:0] count = 0;
     reg overflow = 0;
-    wire [31:0] info = {16'ha486, count, overflow, status[6:0]};
+    (* ASYNC_REG = "TRUE" *) reg [2:0] ack = 0;
+    (* ASYNC_REG = "TRUE" *) reg [7:0] flags_in = 0, flags = 0;
+    reg [127:0] result = 0;
+    wire [31:0] info = {16'ha486, count, flags};
 
     BSCANE2 #(.JTAG_CHAIN(1)) user1 (
         .TCK(tck), .TDI(tdi), .TDO(scan[0]), .SEL(sel),
@@ -24,8 +28,16 @@ module host_port (
     );
 
     always @(posedge tck) begin
+        // 各状态位只供观察. 回包另走一次握手, 在 TCK 域同时更新数据和序号.
+        flags_in <= {overflow, status};
+        flags <= flags_in;
+        ack <= {ack[1:0], complete};
+        if (ack[2] != ack[1]) begin
+            result <= reply;
+            count <= count + 1'b1;
+        end
         if (sel && capture)
-            scan <= {1'b0, info, reply};
+            scan <= {1'b0, info, result};
         else if (sel && shift)
             scan <= {tdi, scan[160:1]};
         else if (sel && update && scan[159:152] != 0) begin
@@ -40,7 +52,7 @@ module host_port (
         sync <= {sync[1:0], request};
         if (op != 0 && done) begin
             reply <= rdata;
-            count <= count + 1'b1;
+            complete <= !complete;
             op <= 0;
         end
         if (sync[2] != sync[1]) begin

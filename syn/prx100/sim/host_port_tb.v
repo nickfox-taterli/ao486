@@ -54,6 +54,8 @@ module host_port_tb;
         #10000000 $fatal(1, "下载器超时");
     end
     initial begin
+        // 选 USER1 前 TAP 已有复位和指令移位时钟.
+        repeat (5) tick();
         scan(0, response);
         if (response !== {16'ha486, 8'h00, 1'b0, status, 128'b0}) $fatal(1, "初始状态错误");
         for (i = 1; i <= 512; i = i + 1) begin

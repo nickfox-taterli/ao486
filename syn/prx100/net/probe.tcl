@@ -11,7 +11,8 @@ set_property PACKAGE_PIN D18 [get_ports clk50]
 set_property IOSTANDARD LVCMOS33 [get_ports clk50]
 create_clock -name crystal -period 20 [get_ports clk50]
 create_clock -name download -period 33.333 [get_pins host/user1/TCK]
-set_clock_groups -asynchronous -group [get_clocks download]
+set_max_delay -datapath_only -from [get_clocks download] -to [get_clocks pc_raw] 10.0
+set_max_delay -datapath_only -from [get_clocks pc_raw] -to [get_clocks download] 10.0
 source $here/paths.tcl
 opt_design
 place_design

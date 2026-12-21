@@ -59,4 +59,3 @@ set_output_delay -clock hdmi_fwd -min -1.0 [get_ports {hdmi_d[*] hdmi_hs hdmi_vs
 
 # 主机用 USER1 整包握手. 时钟只在上位机操作时跳动.
 create_clock -name download -period 33.333 [get_pins host/user1/TCK]
-set_clock_groups -asynchronous -group [get_clocks download]

@@ -27,7 +27,7 @@ if {$cpu_clk ne "pc_raw"} {
     error "CPU 时钟应为 pc_raw, 实际为 $cpu_clk"
 }
 
-# 这三路时钟之间只走整包握手, 格雷码指针和双口 RAM. 跨域布线限制在一个最快时钟周期内.
+# PC, 像素和 DDR 之间只走整包握手, 格雷码指针和双口 RAM. 跨域布线限制在一个最快时钟周期内.
 set domains {pc_raw pixel_raw clk_pll_i}
 foreach src $domains {
     foreach dst $domains {
@@ -36,6 +36,9 @@ foreach src $domains {
         }
     }
 }
+# 下载器的双向握手也要检查走线延时. 状态位分别来自 PC, DDR 和 HDMI 配置器.
+set_max_delay -datapath_only -from [get_clocks download] -to [get_clocks pc_raw] 10.0
+set_max_delay -datapath_only -from [get_clocks {pc_raw clk_pll_i crystal}] -to [get_clocks download] 10.0
 if {$wired} {
     source $here/net/paths.tcl
 }
