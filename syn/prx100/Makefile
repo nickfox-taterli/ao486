@@ -58,3 +58,10 @@ test-io:
 	mkdir -p build
 	iverilog -g2012 -s pc_io_tb -o build/pc_io_tb pc/pc_io.v sim/pc_io_tb.v
 	vvp build/pc_io_tb
+
+.PHONY: test-keyboard
+test-keyboard:
+	mkdir -p build
+	iverilog -g2012 -DAO486_PS2_BYTES -s keyboard_tb -o build/keyboard_tb \
+		../../rtl/common/simple_fifo.v ../../rtl/soc/ps2/ps2.v pc/ps2_device.v pc/keyboard.v sim/keyboard_tb.v
+	vvp build/keyboard_tb

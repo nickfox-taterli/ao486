@@ -55,6 +55,17 @@ module ps2(
     output reg              output_a20_enable,
     output reg              output_reset_n,
     
+`ifdef AO486_PS2_BYTES
+    // 板上没有 PS/2 插座时, 从字节接口接键鼠. 译码和中断仍走同一套 8042.
+    input       [7:0]       key_data,
+    input                   key_valid,
+    output                  key_ready,
+    output                  key_cmd,
+    input       [7:0]       mouse_data,
+    input                   mouse_valid,
+    output                  mouse_ready,
+    output                  mouse_cmd
+`else
     //ps2 keyboard
     inout                   ps2_kbclk,
     inout                   ps2_kbdat,
@@ -62,6 +73,7 @@ module ps2(
     //ps2 mouse
     inout                   ps2_mouseclk,
     inout                   ps2_mousedat
+`endif
 );
 
 //------------------------------------------------------------------------------
@@ -363,6 +375,38 @@ always @(posedge clk or negedge rst_n) begin
     else if(ps2_kb_write_done || ps2_mouse_write_done)  input_write_done <= 1'b1;
 end
 
+`ifdef AO486_PS2_BYTES
+assign key_cmd = write_to_keyb;
+assign mouse_cmd = write_to_mouse;
+wire ps2_kb_write_done = key_valid && key_ready;
+wire ps2_mouse_write_done = mouse_valid && mouse_ready;
+wire keyb_timeout_reset = 1'b0;
+wire mouse_timeout_reset = 1'b0;
+wire keyb_recv_parity_err = 1'b0;
+wire mouse_recv_parity_err = 1'b0;
+
+// 查表要一拍. 把收完的标志再推迟一拍, 和下面的 trans 对齐.
+reg [7:0] keyb_recv_buffer;
+reg keyb_recv_ok, keyb_recv_final;
+assign key_ready = !disable_keyboard && !keyb_recv_ok && !keyb_recv_final &&
+                   !keyb_reply_valid && keyb_fifo_counter < 60;
+always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+        keyb_recv_ok <= 0;
+        keyb_recv_final <= 0;
+        keyb_recv_buffer <= 0;
+    end else begin
+        keyb_recv_ok <= key_ready && key_valid;
+        keyb_recv_final <= keyb_recv_ok;
+        if (key_ready && key_valid)
+            keyb_recv_buffer <= key_data;
+    end
+end
+
+assign mouse_ready = !disable_mouse && !mouse_reply_valid && mouse_fifo_counter < 60;
+wire mouse_recv_final = mouse_ready && mouse_valid;
+wire [7:0] mouse_recv_buffer = mouse_data;
+`else
 reg input_for_mouse;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)       input_for_mouse <= 1'b0;
@@ -511,6 +555,8 @@ always @(posedge clk or negedge rst_n) begin
 end
 wire keyb_recv_final = keyb_state == PS2_RECV_WAIT_FOR_IDLE && keyb_kbclk == 1'b1 && keyb_kbdat == 1'b1 && keyb_recv_result;
 
+`endif
+
 reg keyb_translate_escape;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                       keyb_translate_escape <= 1'b0;
@@ -547,6 +593,7 @@ always @(posedge clk or negedge rst_n) begin
     end
 end
   
+`ifndef AO486_PS2_BYTES
 localparam [3:0] PS2_IDLE                   = 4'd0;
 
 localparam [3:0] PS2_SEND_INHIBIT           = 4'd1;
@@ -601,6 +648,8 @@ always @(posedge clk or negedge rst_n) begin
     else if(keyb_state == PS2_RECV_WAIT_FOR_IDLE && keyb_kbclk == 1'b1 && keyb_kbdat == 1'b1)       keyb_state <= PS2_IDLE;
 end
 
+`endif
+
 wire [6:0]  keyb_fifo_counter = { keyb_fifo_full, keyb_fifo_usedw };
 wire        keyb_fifo_full;
 wire [5:0]  keyb_fifo_usedw;
@@ -616,9 +665,12 @@ always @(posedge clk or negedge rst_n) begin
     else if(~(keyb_fifo_empty)) keyb_fifo_q_last <= keyb_fifo_q;
 end
 
+`ifndef AO486_PS2_BYTES
 wire ps2_kb_write_shift = keyb_state == PS2_SEND_BITS && was_ps2_kbclk;
 
 wire ps2_kb_write_done = keyb_state == PS2_SEND_FINISHED;
+
+`endif
 
 wire ps2_kb_reply_done = keyb_reply_valid && keyb_fifo_counter < 7'd60 && ~(keyb_recv_final);
 
@@ -644,6 +696,7 @@ keyb_fifo(
 
 //------------------------------------------------------------------------------ ps/2 for mouse
 
+`ifndef AO486_PS2_BYTES
 assign ps2_mouseclk    = (ps2_mouseclk_ena)?      ps2_mouseclk_out       : 1'bZ;
 assign ps2_mousedat    = (ps2_mousedat_ena)?      ps2_mousedat_out       : 1'bZ;
 
@@ -809,6 +862,8 @@ always @(posedge clk or negedge rst_n) begin
     else if(mouse_state == PS2_RECV_WAIT_FOR_IDLE && mouse_mouseclk == 1'b1 && mouse_mousedat == 1'b1)  mouse_state <= PS2_IDLE;
 end
 
+`endif
+
 wire [6:0]  mouse_fifo_counter = { mouse_fifo_full, mouse_fifo_usedw };
 wire        mouse_fifo_full;
 wire [5:0]  mouse_fifo_usedw;
@@ -816,9 +871,12 @@ wire [5:0]  mouse_fifo_usedw;
 wire [7:0]  mouse_fifo_q;
 wire        mouse_fifo_empty;
 
+`ifndef AO486_PS2_BYTES
 wire ps2_mouse_write_shift = mouse_state == PS2_SEND_BITS && was_ps2_mouseclk;
 
 wire ps2_mouse_write_done = mouse_state == PS2_SEND_FINISHED;
+
+`endif
 
 wire ps2_mouse_reply_done = mouse_reply_valid && mouse_fifo_counter < 7'd60 && ~(mouse_recv_final);
 
