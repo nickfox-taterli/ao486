@@ -18,7 +18,8 @@ module scanout_tb;
 
     reg ready = 0;
     reg [15:0] random_bits = 16'hace1;
-    wire req = random_bits[3:0] == 0;
+    reg req = 0;
+    integer waited = 0;
     wire [23:0] req_line = 0;
     wire [15:0] req_be = 0;
     wire [127:0] req_data = 0;
@@ -37,6 +38,13 @@ module scanout_tb;
 
     integer i, cpu_reads = 0, video_reads = 0;
     always @(posedge ui_clk) begin
+        if (req && !accepted) begin
+            waited <= waited + 1;
+            if (waited > 64) $fatal(1, "PC 一直没拿到 DDR");
+        end else begin
+            req <= random_bits[3:0] == 0;
+            waited <= 0;
+        end
         if (read_req && read_accept) video_reads = video_reads + 1;
         ready <= 1;
         random_bits <= {random_bits[14:0], ^(random_bits & 16'hb400)};

@@ -1,4 +1,4 @@
-// PC 短请求优先. HDMI 尽量连续读完一行, 这段时间 VGA 写回先留在队列, 少切换 DDR 方向.
+// HDMI 读一行时尽量连续发命令. PC 最多让出 32 个界面时钟, 给下载器的应答留够时间.
 module ddr_mux (
     input wire ui_clk, ready,
     input wire req,
@@ -19,20 +19,26 @@ module ddr_mux (
     output reg [127:0] data
 );
     reg pending = 0, video = 0;
+    reg [5:0] delay_count = 0;
     wire full, from_video;
     wire room = ready && (!pending || app_en);
-    assign accepted = room && req;
-    assign read_accept = room && !req && read_req;
+    wire grant_pc = req && (!read_req || delay_count[5]);
+    assign accepted = room && grant_pc;
+    assign read_accept = room && !grant_pc && read_req;
     assign write_accept = room && !req && !read_req && write_req;
     always @(posedge ui_clk) begin
+        if (!req || accepted || !ready)
+            delay_count <= 0;
+        else if (!delay_count[5])
+            delay_count <= delay_count + 1'b1;
         if (!ready)
             pending <= 0;
         else if (room) begin
             pending <= req || read_req || write_req;
-            video <= !req;
-            line <= req ? req_line : read_req ? read_line : write_line;
-            be <= req ? req_be : {16{!read_req}};
-            data <= req ? req_data : write_data;
+            video <= !grant_pc;
+            line <= grant_pc ? req_line : read_req ? read_line : write_line;
+            be <= grant_pc ? req_be : {16{!read_req}};
+            data <= grant_pc ? req_data : write_data;
         end
     end
 

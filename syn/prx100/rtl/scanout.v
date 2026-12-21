@@ -137,7 +137,7 @@ module scanout (
             line_id <= {queued_y[0], queued_y};
             queued <= 0;
         end
-        if (x == 0 && prefetch && wanted < height) begin
+        if (x == 0 && !bars && prefetch && wanted < height) begin
             queued <= 1;
             queued_y <= wanted[8:0];
         end
