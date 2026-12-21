@@ -67,6 +67,7 @@ module autoboot (
     reg [7:0] literal;
     reg [127:0] buffer, cached;
     reg [23:0] cache_addr;
+    reg [23:0] remaining;
     reg cache_valid = 0;
     wire [27:0] source = pos - {10'd0, distance};
     wire local_copy = source[27:4] == pos[27:4];
@@ -149,8 +150,15 @@ module autoboot (
                 state <= EMIT;
             end
             WRITE: if (done) state <= left == 0 ? FETCH : EMIT;
-            CONFIGURE: if (done) state <= addr == 5 ? POLL : FETCH;
-            POLL: if (done && rdata[23:0] == 0) state <= FETCH;
+            CONFIGURE: if (done) begin
+                remaining <= 24'hffffff;
+                state <= addr == 5 ? POLL : FETCH;
+            end
+            POLL: if (done) begin
+                // 跟 DDR 读数共用的总线先锁到本地, 下一拍再决定要不要继续等.
+                remaining <= rdata[23:0];
+                if (remaining == 0) state <= FETCH;
+            end
             default: state <= FINISHED;
         endcase
     end

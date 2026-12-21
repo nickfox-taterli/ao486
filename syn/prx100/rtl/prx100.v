@@ -39,6 +39,9 @@ module prx100 #(
     );
     wire ui_clk, calibrated, ui_rst;
     wire ready = calibrated && !ui_rst;
+    // 组合条件先在自己的时钟域里锁一拍, 别把短毛刺送给另一个时钟.
+    reg boot_ready = 0;
+    always @(posedge ui_clk) boot_ready <= ready;
     wire loading;
     wire [7:0] jtag_op, boot_op;
     wire [23:0] jtag_addr, boot_addr;
@@ -49,7 +52,9 @@ module prx100 #(
     wire [127:0] rdata;
     wire done;
     wire [2:0] indicators;
-    wire [6:0] status = {indicators, video_locked, configured, locked, calibrated};
+    reg [2:0] pc_flags = 0;
+    always @(posedge clk) pc_flags <= indicators;
+    wire [6:0] status = {pc_flags, video_locked, configured, locked, calibrated};
     assign led = ~{loading || jtag_op != 0, status};
     assign usb_rx = 1'b1;
     assign usb_rst = !locked || loading;
@@ -65,11 +70,13 @@ module prx100 #(
 `ifdef PRX_ETHERNET
         .shared_addr(shared_addr), .shared_q(shared_q),
 `endif
-        .clk(clk), .calibrated(ready), .busy(loading), .op(boot_op),
+        .clk(clk), .calibrated(boot_ready), .busy(loading), .op(boot_op),
         .addr(boot_addr), .wdata(boot_data), .done(done), .rdata(rdata)
     );
 
     wire mem_valid, mem_done, frame, active, force_bars, running;
+    reg select_bars = 1;
+    always @(posedge clk) select_bars <= force_bars;
     wire [23:0] mem_line, rgb;
     wire [15:0] mem_be;
     wire [127:0] mem_wdata, mem_rdata, video_status;
@@ -124,7 +131,7 @@ module prx100 #(
         .ui_clk(ui_clk), .write_req(write_req), .write_line(write_line), .write_data(write_data),
         .write_accept(write_accept), .read_req(read_req), .read_line(read_line),
         .read_accept(read_accept), .read_valid(read_valid), .read_data(rd_data),
-        .pixel_clk(pixel_clk), .x(x), .y(y), .force_bars(force_bars), .bars(bars), .pixel(pixel)
+        .pixel_clk(pixel_clk), .x(x), .y(y), .force_bars(select_bars), .bars(bars), .pixel(pixel)
     );
     hdmi video (
         .clk(pixel_clk), .bars(bars), .rgb(pixel), .x(x), .y(y),
