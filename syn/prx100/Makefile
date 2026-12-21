@@ -78,3 +78,9 @@ test-vga:
 	iverilog -g2012 -DAO486_VIDEO -s vga_tb -o build/vga_tb \
 		../../rtl/common/*.v ../../rtl/soc/vga/vga.v sim/vga_tb.v
 	vvp build/vga_tb
+
+.PHONY: test-pit
+test-pit:
+	mkdir -p build
+	iverilog -g2012 -s pit_tb -o build/pit_tb ../../rtl/soc/pit/*.v sim/pit_tb.v
+	vvp build/pit_tb

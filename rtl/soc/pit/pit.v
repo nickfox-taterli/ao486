@@ -24,7 +24,7 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-module pit(
+module pit #(parameter SYS_HZ = 0) (
     input               clk,
     input               rst_n,
     
@@ -70,17 +70,35 @@ always @(posedge clk or negedge rst_n) begin
     else if(mgmt_write && mgmt_address == 1'b0)     cycles_in_1193181hz <= mgmt_writedata[7:0];
 end
 
-reg [7:0] system_counter;
-always @(posedge clk or negedge rst_n) begin
-    if(rst_n == 1'b0)                               system_counter <= 8'd0;
-    else if(system_counter >= cycles_in_1193181hz)  system_counter <= 8'd0;
-    else                                            system_counter <= system_counter + 8'd2;
-end
+wire half_tick;
+generate
+    if (SYS_HZ == 0) begin : integer_divider
+        // 老工程继续用管理口给的分频值.
+        reg [7:0] system_counter;
+        assign half_tick = system_counter >= cycles_in_1193181hz;
+        always @(posedge clk or negedge rst_n) begin
+            if (!rst_n)         system_counter <= 0;
+            else if (half_tick) system_counter <= 0;
+            else                system_counter <= system_counter + 8'd2;
+        end
+    end else begin : fractional_divider
+        // 不能整除时把余量留给下一拍. 这样换主频不会让 DOS 的时钟越走越偏.
+        localparam [26:0] STEP = 27'd2386364;
+        localparam [26:0] LIMIT = SYS_HZ - STEP;
+        reg [26:0] phase;
+        assign half_tick = phase >= LIMIT;
+        always @(posedge clk or negedge rst_n) begin
+            if (!rst_n)         phase <= 0;
+            else if (half_tick) phase <= phase - LIMIT;
+            else                phase <= phase + STEP;
+        end
+    end
+endgenerate
 
 reg system_clock;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                               system_clock <= 1'b0;
-    else if(system_counter >= cycles_in_1193181hz)  system_clock <= ~(system_clock);
+    else if(half_tick)  system_clock <= ~(system_clock);
 end
 
 //------------------------------------------------------------------------------ read io
@@ -103,14 +121,14 @@ assign speaker_61h_readdata = { 2'b0, speaker_out, counter_1_toggle, 2'b0, speak
 reg [5:0] counter_1_cnt;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                                           counter_1_cnt <= 6'd0;
-    else if(system_counter >= cycles_in_1193181hz && counter_1_cnt == 6'd35)    counter_1_cnt <= 6'd0;
-    else if(system_counter >= cycles_in_1193181hz)                              counter_1_cnt <= counter_1_cnt + 6'd1;
+    else if(half_tick && counter_1_cnt == 6'd35)    counter_1_cnt <= 6'd0;
+    else if(half_tick)                              counter_1_cnt <= counter_1_cnt + 6'd1;
 end
 
 reg counter_1_toggle;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                                           counter_1_toggle <= 1'b0;
-    else if(system_counter >= cycles_in_1193181hz && counter_1_cnt == 6'd35)    counter_1_toggle <= ~(counter_1_toggle);
+    else if(half_tick && counter_1_cnt == 6'd35)    counter_1_toggle <= ~(counter_1_toggle);
 end
 
 
