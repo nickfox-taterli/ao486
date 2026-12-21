@@ -120,7 +120,15 @@ struct Service {
         pc.mem.bypass=false;
         u32 cr3=((op<In) && (status & Paging)) ? bus.read(3) : 0;
         if(op == In) value = pc.in(addr,n);
-        else if(op == Out) pc.out(addr,n,u32(value));
+        else if(op == Out) {
+            pc.out(addr,n,u32(value));
+            // IF 关着时 PIC 仍可能在等应答. 重新设向量或屏蔽以后, 老向量不能再送进去.
+            // CPU 正等这次 OUT 完成, 趁现在更新向量, 不和 INTA 抢同一拍.
+            if((addr & ~1u)==0x20 || (addr & ~1u)==0xa0) {
+                int vector=pc.interrupt();
+                bus.write(4,vector<0 ? 0 : (0x100|vector));
+            }
+        }
         else result = pc.mem.cycle(pc.video,status,cr3,addr,value);
         if(history) history->record(bus,status,addr,value,cr3,result);
         if(verbose) fprintf(stderr,"%04x a=%08x v=%016llx result=%x\n",status,addr,

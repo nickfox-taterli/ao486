@@ -46,6 +46,7 @@ struct Interrupts {
     }
     int vector() {
         if(slave.next() >= 0) master.raise(2);
+        else master.irr&=~4;
         int a=master.next();
         if(a<0) return -1;
         if(a==2) {

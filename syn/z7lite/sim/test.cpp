@@ -1,5 +1,5 @@
 #include "bus.h"
-#include <cassert>
+#include "timer.h"
 #include <fstream>
 #include <string>
 
@@ -11,17 +11,23 @@ struct Probe {
     } video;
     u32 code=0, latch=0, delay=0;
     std::string text;
+    Interrupts pic;
     void out(u32 port,u32,u32 data) {
+        if(port == 0x20 || port == 0x21) pic.master.write(port&1,data);
         if(port == 0xe9) { text.push_back(char(data)); fputc(data,stderr); }
         if(port == 0xf4) code=data;
         if(port == 0xe8) {
             latch=data;
+            if(data == 0x28) { pic.master.mask=0xfe; pic.raise(0); }
             if(data == 0x20) delay=200;
         }
     }
     u32 in(u32 port,u32) { return port == 0xe8 ? latch^255 : 0xff; }
-    int interrupt() { return delay && !--delay ? 0x20 : -1; }
-    void ack() {}
+    int interrupt() {
+        if(delay && !--delay) pic.raise(0);
+        return pic.vector();
+    }
+    void ack() { pic.ack(); }
 };
 int main(int argc,char **argv) {
     if(argc < 2) return 2;

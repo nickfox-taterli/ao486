@@ -101,6 +101,19 @@ hot:
     jne fail
     mov $'C',%al
     out %al,$0xe9
+    /* IF 关着时先挂起一个 IRQ0, 随后给 8259 换基址. 旧的 08h 不能闯进来. */
+    mov $0x28,%al
+    out %al,$0xe8
+    mov $0x11,%al
+    out %al,$0x20
+    mov $0x20,%al
+    out %al,$0x21
+    mov $4,%al
+    out %al,$0x21
+    mov $1,%al
+    out %al,$0x21
+    mov $0xfe,%al
+    out %al,$0x21
     mov $0x20,%al
     out %al,$0xe8
     sti
