@@ -3,6 +3,8 @@
 import argparse
 from pathlib import Path
 import os
+import re
+from statistics import median
 import subprocess
 import time
 
@@ -95,7 +97,26 @@ class Check:
             print(f'tmpfs 8 MiB 文件写入和校验通过, 总用时 {time.monotonic()-start:.2f} 秒', flush=True)
             self.send('ls -l /tmp/ram && rm /tmp/ram')
 
-    def dos(self, token):
+    def dos(self, token, repeat):
+        start = self.c.status()['exchanges']
+        results = []
+        for i in range(repeat):
+            self.send('z7bench')
+            def finished():
+                screen = self.c.ask(b'text').rstrip().split(b'A:\\>z7bench')[-1]
+                if b'Z7BENCH FAIL' in screen:
+                    raise RuntimeError('客机测试程序失败')
+                return (screen.endswith(b'A:\\>') and b'Z7BENCH PASS' in screen and
+                        self.c.status()['exchanges']==start+1024*(i+1))
+            self.wait(finished, 60, 'Z7BENCH 没有完成, 或 ARM 端计数不符')
+            rows = re.findall(rb'(\d+) ms +PASS', self.c.ask(b'text'))[-3:]
+            if len(rows)!=3:
+                raise RuntimeError('没有读到三项耗时')
+            result = tuple(int(x) for x in rows)
+            results.append(result)
+            print(f'第 {i+1} 轮整数, 内存, 端口用时 {result} ms', flush=True)
+        print('三项中位数', tuple(map(median, zip(*results))), 'ms', flush=True)
+        self.capture('bench')
         self.send(f'echo {token}>C:\\Z7CHECK.TXT')
         self.send('type C:\\Z7CHECK.TXT')
         self.wait(lambda: token.encode() in self.c.ask(b'text').splitlines(), 25, 'FreeDOS 读写没有通过')
@@ -109,9 +130,12 @@ def main():
     p.add_argument('--ram', type=int, default=32)
     p.add_argument('--attach', action='store_true', help='复用刚启动的客机, 默认检查 scratch.img')
     p.add_argument('--big', action='store_true', help='Linux 还要校验 8 MiB 文件')
+    p.add_argument('--repeat', type=int, default=1, help='在 DOS 下跑几轮 Z7BENCH')
     p.add_argument('--no-cache', action='store_true')
     p.add_argument('mode', choices=['linux','dos'])
     args = p.parse_args()
+    if args.repeat < 1:
+        p.error('--repeat 必须大于零')
     out = args.out
     out.mkdir(exist_ok=True, parents=True)
     board = Board(args.board)
@@ -131,7 +155,7 @@ def main():
         if args.mode=='linux':
             check.linux(token,args.big)
         else:
-            check.dos(token)
+            check.dos(token,args.repeat)
         time.sleep(1)
         check.capture(args.mode+'-done')
     except Exception:
