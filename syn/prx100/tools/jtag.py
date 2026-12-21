@@ -1,6 +1,7 @@
 """PRX100-D 板载 FT2232H 的 A 通道, 只用单片 Artix-7 的 USER1 链."""
 
 import struct
+import time
 
 import usb.core
 import usb.util
@@ -60,7 +61,10 @@ class Jtag:
         if self.dev.write(2, command) != len(command):
             raise IOError("JTAG 命令没写完")
         result = bytearray()
+        deadline = time.monotonic() + 2
         while len(result) < size:
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"JTAG 只回了 {len(result)}/{size} 字节")
             # 每个 USB 包前两字节是 FTDI 状态, 不属于扫描数据.
             raw = self.dev.read(0x81, 4096, timeout=2000)
             for i in range(0, len(raw), 512):

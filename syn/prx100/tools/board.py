@@ -31,6 +31,8 @@ class Board(Jtag):
         return self.check(self.scan([self.NOP])[0])[0]
 
     def batch(self, packets):
+        if not 1 <= len(packets) <= 96:
+            raise ValueError("每批需要 1 到 96 条命令")
         # 最后一包空操作是取回最后的结果. 检查计数器, 传丢一行也不能蒙混过关.
         raw = self.exchange(b"".join(self.PACKET + p + self.EXIT + self.GAP for p in packets)
                             + self.PACKET + self.NOP + self.EXIT, (len(packets) + 1) * 20)
@@ -48,6 +50,11 @@ class Board(Jtag):
         op = 3 if value is None else 4
         p = self.packet(op, addr, (value or 0).to_bytes(16, "little"))
         return int.from_bytes(self.batch([p])[0], "little")
+
+    def registers(self, items):
+        packets = [self.packet(4, addr, val.to_bytes(16, "little")) for addr, val in items]
+        for i in range(0, len(packets), 96):
+            self.batch(packets[i:i + 96])
 
     @staticmethod
     def blocks(addr, size):
