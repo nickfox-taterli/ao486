@@ -1,11 +1,12 @@
 # 从 tinyconfig 开始. 486SX 需要内核模拟浮点, 这个选项依赖 modify_ldt.
 configure_kernel() {
     make ARCH=x86 tinyconfig
+    # i486 的 musl 遇到短时间会走老的 nanosleep, 两套时间接口都要开.
     scripts/config -d M686 -e M486SX -e MODIFY_LDT_SYSCALL -e MATH_EMULATION -d HZ_250 -e HZ_100 \
       -e X86_FEATURE_NAMES -d KERNEL_XZ -e KERNEL_GZIP -e PRINTK -e PRINTK_TIME -e EARLY_PRINTK \
       -e TTY -e VT -e VT_CONSOLE -e VGA_CONSOLE -e SERIAL_8250 -e SERIAL_8250_CONSOLE -e SERIAL_CORE \
       --set-val SERIAL_8250_NR_UARTS 2 --set-val SERIAL_8250_RUNTIME_UARTS 1 -e SERIAL_EARLYCON \
-      -e BINFMT_ELF -e BINFMT_SCRIPT -e MULTIUSER -e SYSVIPC -e SHMEM -e FUTEX -e POSIX_TIMERS \
+      -e BINFMT_ELF -e BINFMT_SCRIPT -e MULTIUSER -e SYSVIPC -e SHMEM -e FUTEX -e POSIX_TIMERS -e COMPAT_32BIT_TIME \
       -e SYSFS -e PROC_FS -e PROC_SYSCTL -e DEVTMPFS -e DEVTMPFS_MOUNT -e TMPFS -e FILE_LOCKING \
       -e SYSCTL -e KALLSYMS -e TTY_PRINTK -e BLK_DEV_INITRD -e RD_GZIP -e ADVISE_SYSCALLS \
       -e INPUT -e INPUT_KEYBOARD -e SERIO -e SERIO_I8042 -e KEYBOARD_ATKBD -e INPUT_MOUSE \
@@ -17,6 +18,7 @@ configure_kernel() {
       -e KERNEL_GZIP -d RD_LZ4 -d RD_LZMA -d RD_XZ -d RD_ZSTD -d RD_BZIP2 -d RD_LZO
     make ARCH=x86 olddefconfig
     grep -q '^CONFIG_MATH_EMULATION=y' .config
+    grep -q '^CONFIG_COMPAT_32BIT_TIME=y' .config
 }
 
 # 保留一套能交互, 看设备, 挂 FAT 分区的命令. musl 的 off_t 固定为 64 位.
