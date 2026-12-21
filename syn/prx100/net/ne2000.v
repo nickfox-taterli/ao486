@@ -17,7 +17,7 @@ module prx_ne2000 #(
     output wire [10:0] tx_addr,
     output wire [7:0] tx_data,
     output reg [10:0] tx_length,
-    output wire tx_start,
+    output reg tx_start,
     output reg loopback,
     input wire tx_done,
     input wire rx_ready,
@@ -123,7 +123,12 @@ module prx_ne2000 #(
     wire [31:0] header = {5'd0, size, following, status};
     assign tx_addr = pos;
     assign tx_data = dma_out;
-    assign tx_start = state == TX_ACK;
+    // 9 到 10 的状态切换可能短暂解出 11. 请求必须从触发器出来再跨时钟,
+    // 否则 MAC 偶尔会在拷贝之前就把上一帧按这次的长度再发一次.
+    always @(posedge clk) begin
+        if (reset || halt || tx_done) tx_start <= 0;
+        else if (state == TX_COPY && step == tx_length) tx_start <= 1;
+    end
     assign tx_write = state == TX_COPY;
     assign rx_pop = state == PUSH || state == DISCARD;
     assign dma_addr = state == TX_PRIME ? tx_base[13:0] :

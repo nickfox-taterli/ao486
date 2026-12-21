@@ -35,11 +35,13 @@ module prx_ethernet #(
     );
     wire net_clk, rx_step, rx_valid, rx_error, tx_valid, tx_step;
     wire [7:0] rx_byte, tx_byte;
+    reg slow = 0;
+    always @(posedge clk) slow <= present && !phy_status[15];
     prx_rgmii link_io (
         .ref200(ref200), .locked(locked), .calibrated(calibrated),
         .eth_rxc(eth_rxc), .eth_rx_ctl(eth_rx_ctl), .eth_rxd(eth_rxd),
         .eth_txc(eth_txc), .eth_tx_ctl(eth_tx_ctl), .eth_txd(eth_txd),
-        .slow(present && !phy_status[15]), .net_clk(net_clk),
+        .slow(slow), .net_clk(net_clk),
         .rx_byte(rx_byte), .rx_step(rx_step), .rx_valid(rx_valid), .rx_error(rx_error),
         .tx_byte(tx_byte), .tx_valid(tx_valid), .tx_step(tx_step)
     );

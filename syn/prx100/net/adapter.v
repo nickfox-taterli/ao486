@@ -24,9 +24,11 @@ module prx_adapter #(
     wire [7:0] isa_in, dma_in, isa_out, dma_out, tx_data, rx_data, save_data;
     wire isa_wr, dma_wr, save, tx_write, tx_start, loopback, tx_done, rx_ready, rx_pop;
     wire [10:0] tx_addr, tx_length, rx_addr;
-    // 解压完成前不让收包端改启动 ROM. 运行中重置网卡时 MAC 自己的队列继续排空.
+    // 解压完成前不让收包端改启动 ROM. 开始接收前先让复位条件在源端稳定一拍.
+    reg hold_rx = 1;
+    always @(posedge clk) hold_rx <= !rst_n || boot;
     (* ASYNC_REG = "TRUE" *) reg [1:0] held = 3;
-    always @(posedge net_clk) held <= {held[0], !rst_n || boot};
+    always @(posedge net_clk) held <= {held[0], hold_rx};
 
     prx_ne2000 nic (
         .clk(clk), .rst_n(rst_n && !boot), .port(port), .rd(rd), .wr(wr), .wdata(wdata),
