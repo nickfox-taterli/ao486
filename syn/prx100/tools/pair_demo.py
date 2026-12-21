@@ -37,7 +37,7 @@ def prx(args):
                    ethernet=True, verify=True)
         start = time.monotonic()
         log = bytearray()
-        with (args.out/"prx.com1").open("wb") as fp:
+        with args.com1.open("wb") as fp:
             while time.monotonic()-start < 150:
                 text, overflow = pcctl.read_console(conn)
                 log.extend(text)
@@ -155,6 +155,7 @@ def main():
     a.system = None if a.keep_z7 or a.hdd else "Linux"
     a.local_system = "Linux"
     a.client = False
+    a.com1 = a.out/"prx.com1"
     if a.port in (7010,8086) or not free_port(a.port):
         p.error("联调网页端口已占用, 或与 Z7 控制台冲突")
     media = [bzboot.LOADER, BUILD/"wire/bzImage", BUILD/"wire/initramfs.cpio.gz"]
@@ -182,11 +183,7 @@ def main():
                 if a.device:
                     from capture import capture_pc
                     capture_pc(conn,a.device,a.out/"prx.png")
-                data, overflow = pcctl.read_console(conn)
-                with (a.out/"prx.com1").open("ab") as fp:
-                    fp.write(data)
-                if overflow:
-                    print("验收记录较长, PRX100 串口历史已溢出")
+                check_pair.drain(conn, a.com1)
             if not a.check_only:
                 with viewer(a):
                     print(f"可打开 http://127.0.0.1:{a.port}/ , Ctrl+C 撤掉临时转发",flush=True)

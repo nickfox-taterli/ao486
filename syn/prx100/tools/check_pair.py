@@ -22,8 +22,8 @@ def board_state(jtag, address):
     return {"prx": info(jtag), "ps": json.loads(raw)}
 
 
-def get(port, route):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+def get(port, route, timeout=60):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         conn.request("GET", route, headers={"Connection":"close"})
         r = conn.getresponse()
@@ -97,9 +97,22 @@ def verify(record, data, system=None, local_system=None):
           f"Z7 收 {b['rx']-a['rx']} 发 {b['tx']-a['tx']}, 均无新增丢包")
 
 
+def management(args):
+    return ide_host.Client(ide_host.SOCKET) if args.client else Board(args.serial, 0)
+
+
+def drain(jtag, path):
+    if path:
+        import pcctl
+        data, overflow = pcctl.read_console(jtag)
+        with path.open("ab") as fp:
+            fp.write(data)
+        if overflow:
+            raise RuntimeError(f"PRX100 串口溢出, 日志不完整, 见 {path}")
+
+
 def acquire(args):
-    connection = ide_host.Client(ide_host.SOCKET) if args.client else Board(args.serial, 0)
-    with connection as jtag:
+    with management(args) as jtag:
         before = board_state(jtag, args.board)
         page = get(args.port,"/")
         if "双机联调".encode() not in page:
@@ -111,11 +124,15 @@ def acquire(args):
             verify_probe(row,seed,args.system or row["peer"]["system"],args.local_system or row["system"])
             probes.append(row)
             print(f"{i+1:4}  {seed:08x}  {row['answer']}  {row['peer']['system']}",flush=True)
+            # Linux 会逐行记录每轮结果. 每隔 64 轮取一次, 给 16 KiB 的串口队列留些空位.
+            if (i+1) % 64 == 0:
+                drain(jtag, args.com1)
         start = time.monotonic()
         data = get(args.port,f"/block/{inputs[-1]:08x}")
         elapsed = time.monotonic()-start
         time.sleep(.65)
         after = board_state(jtag,args.board)
+        drain(jtag, args.com1)
     record = dict(before=before,after=after,inputs=inputs,probes=probes,block_seconds=elapsed)
     args.out.mkdir(exist_ok=True,parents=True)
     (args.out/"pair.json").write_text(json.dumps(record,indent=2)+"\n")
@@ -138,6 +155,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--serial",help="PRX100 下载器序列号")
     p.add_argument("--client", action="store_true", help="从 PRX100 的供盘进程读取 JTAG 计数器")
+    p.add_argument("--com1", type=Path, help="压测时取出 PRX100 串口输出并追加到文件")
     p.add_argument("--board",default=os.getenv("Z7_BOARD"),help="Z7 的 SSH 目标")
     p.add_argument("--count",type=int,default=5)
     p.add_argument("--system",choices=["Windows 95","Linux"],help="指定 Z7 客机的系统")
