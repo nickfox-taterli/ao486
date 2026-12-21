@@ -1,7 +1,7 @@
 VIVADO ?= /opt/xilinx/Vivado/2024.2/bin/vivado
 export TMPDIR := $(CURDIR)/build
-.PHONY: pc probe
-pc probe:
+.PHONY: pc probe hp
+pc probe hp:
 	mkdir -p build
 	rm -f build/$@/$@.bin.swap build/$@/$@.bin build/$@/$@.bit
 	$(VIVADO) -mode batch -source build.tcl -tclargs $@
@@ -14,6 +14,7 @@ DEFS := --language 1364-2005 --top-module z7_pc -I$(CORE) -DAO486_SPLIT -DAO486_
 .PHONY: lint
 lint:
 	verilator --lint-only $(DEFS) $(CPU_RTL)
+	verilator --lint-only $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v
 
 build/model/Vz7_pc__ALL.a: $(CPU_RTL) $(wildcard $(CORE)/autogen/*.v)
 	mkdir -p build/model
