@@ -100,6 +100,35 @@ class Driver:
         self.put((3,target-1 if target!=0x4c else 0x7f),(7,0x40))
 
 
+def speed(b, name):
+    tag = b.register(14)
+    if tag>>16 != 0x4d44494f:
+        raise RuntimeError('改速率只用于独立网口探针, 请先下载 make wire-probe 的位流')
+    mode = ['auto','10','100','1000'].index(name)
+    b.register(0,0)
+    b.register(14,mode)
+    if b.register(14) != (0x4d44494f<<16 | mode):
+        raise IOError('自协商档位写入失败')
+    # 换档时 PHY 的旧状态还会保留一阵. 先让三次写结束, 再等新速率连续稳定半秒.
+    if (tag&3)!=mode:
+        time.sleep(1)
+    deadline=time.monotonic()+12
+    started=None
+    while time.monotonic()<deadline:
+        d=info(b)
+        if (d['phy']=='001cc915' and d['link'] and d['full'] and d['calibrated']
+                and (not mode or d['mbps']==int(name))):
+            if started is None:
+                started=time.monotonic()
+            if time.monotonic()-started>=.5:
+                print(f"协商完成, {d['mbps']} Mb/s 全双工, PHY {d['phy']}, 状态 {d['status']}",flush=True)
+                return
+        else:
+            started=None
+        time.sleep(.05)
+    raise TimeoutError(f'链路还没有按 {name} 协商成功, {d}')
+
+
 def check(b, device, rounds, bursts=0):
     # 只在两台设备的地址间互发实验类型帧, 不用 ARP 或 DHCP.
     host = bytes.fromhex(Path('/sys/class/net',device,'address').read_text().strip().replace(':',''))
@@ -169,6 +198,7 @@ if __name__=='__main__':
     p.add_argument('--serial')
     p.add_argument('--divisor',type=int,default=1)
     p.add_argument('--check',metavar='网口名',help='会停下 486, 需要本机有发以太网帧的权限')
+    p.add_argument('--speed',choices=['auto','10','100','1000'],help='仅独立网口探针可选, 单位 Mb/s')
     p.add_argument('--rounds',type=int,default=1)
     p.add_argument('--bursts',type=int,default=0,help='在互发后额外测多少串连续大包')
     args = p.parse_args()
@@ -176,5 +206,7 @@ if __name__=='__main__':
         p.error('互发轮数范围是 1 到 7000, 连续大包串数是 0 到 7000')
     with Board(args.serial,args.divisor) as board:
         print(json.dumps(info(board)))
+        if args.speed:
+            speed(board,args.speed)
         if args.check:
             check(board,args.check,args.rounds,args.bursts)
