@@ -168,3 +168,9 @@ test-autoboot: build/boot00.hex
 	iverilog -g2012 -s autoboot_tb -o build/autoboot_tb rtl/autoboot.v sim/autoboot_tb.v
 	cd build && vvp autoboot_tb
 	PYTHONPATH=tools python3 sim/autoboot_check.py $(PC_DIV)
+
+.PHONY: test-ch9350
+test-ch9350:
+	mkdir -p build
+	iverilog -g2012 -s ch9350_tb -o build/ch9350_tb pc/ch9350.v sim/ch9350_tb.v
+	vvp build/ch9350_tb
