@@ -107,7 +107,7 @@ build/memory: sim/memory.cpp ps/memory.h
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) $< -o $@
 
-test: lint sim-gp sim-cache sim-memory sim-devices sim-test
+test: lint sim-gp sim-hp sim-cache sim-memory sim-devices sim-test
 
 .PHONY: runtime
 runtime: build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img
@@ -119,3 +119,9 @@ runtime: build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch
 build/dos.img: ../prx100/tools/autoboot.py ../../sd/fd_1_44m/fdboot.img
 	mkdir -p build
 	PYTHONPATH=../prx100/tools python3 -c 'import autoboot,pathlib;pathlib.Path("$@").write_bytes(autoboot.minimal_disk())'
+
+.PHONY: sim-hp
+sim-hp:
+	mkdir -p build
+	iverilog -g2012 -s hp_tb -o build/hp.vvp rtl/hp_master.v sim/hp_tb.sv
+	vvp build/hp.vvp
