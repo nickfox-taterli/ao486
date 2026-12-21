@@ -33,6 +33,12 @@ for line in sys.stdin.buffer:
             latest=vga.stat().st_mtime_ns
             data=zlib.compress(vga.read_bytes(),1) if stamp!=latest else b''
             stamp=latest
+        elif action==b'cursor':
+            data=str((root/'com1').stat().st_size).encode()
+        elif action.startswith(b'com1:'):
+            with (root/'com1').open('rb') as stream:
+                stream.seek(int(action[5:]))
+                data=stream.read()
         elif action in (b'status',b'vga',b'text',b'com1'):
             data=(root/action.decode()).read_bytes()
             if action==b'vga': data=zlib.compress(data,1)
@@ -109,6 +115,9 @@ class Console:
 
     def status(self):
         return json.loads(self.ask(b'status'))
+
+    def serial_since(self, offset):
+        return self.ask(f'com1:{offset}'.encode())
 
     def frame(self):
         from frame import render

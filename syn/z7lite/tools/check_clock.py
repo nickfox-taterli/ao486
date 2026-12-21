@@ -10,30 +10,30 @@ from ctl import Console, options
 
 
 def measure(c, seconds):
-    cursor = len(c.ask(b'com1'))
-    c.write(f'{{ cat /proc/uptime; echo z7-before; sleep {seconds}; '
-            'cat /proc/uptime; echo z7-after; } >/dev/ttyS0\n')
+    cursor = int(c.ask(b'cursor'))
+    # 另一个进程也会输出 HTTP 结果. 每个时间和标记放在同一次 echo 里.
+    c.write(f'{{ read up rest </proc/uptime; echo z7-before $up; sleep {seconds}; '
+            'read up rest </proc/uptime; echo z7-after $up; } >/dev/ttyS0\n')
     deadline = time.monotonic() + seconds*2 + 30
     edges = []
+    stream = bytearray()
     for marker in (b'z7-before', b'z7-after'):
         while time.monotonic() < deadline:
-            stream = c.ask(b'com1')[cursor:].replace(b'\r', b'')
-            if marker+b'\n' in stream:
-                edges.append((time.monotonic(), c.status()))
+            stream.extend(c.serial_since(cursor+len(stream)))
+            match = re.search(rb'^'+marker+rb' (\d+\.\d+)\r?\n',stream,re.M)
+            if match:
+                edges.append((time.monotonic(), c.status(), float(match[1]), match[0]))
                 break
             time.sleep(.05)
         else:
             raise RuntimeError('等不到串口标记, 请先启动 Linux 并等待 shell')
-    (start, a), (end, b) = edges
+    (start, a, t0, first), (end, b, t1, last) = edges
     if a['pid']!=b['pid'] or not b['run']:
         raise RuntimeError('测量中途客机重启或已退出')
-    times = re.findall(rb'^(\d+\.\d+) [\d.]+\nz7-(?:before|after)$', stream, re.M)
-    if len(times)!=2:
-        raise RuntimeError(f'没有收到完整的 uptime, 收到 {stream!r}')
     # 状态只隔一段时间刷新一次, 所以 PIT 和 ARM 用同一对快照求差值.
-    return dict(request=seconds, host=end-start, guest=float(times[1])-float(times[0]),
+    return dict(request=seconds, host=end-start, guest=t1-t0,
                 ps=b['seconds']-a['seconds'], pit=(b['pit_ticks']-a['pit_ticks'])/1193182,
-                serial=stream.decode('ascii', errors='replace'), snapshots=[a,b])
+                serial=(first+last).decode('ascii'), snapshots=[a,b])
 
 
 def main():

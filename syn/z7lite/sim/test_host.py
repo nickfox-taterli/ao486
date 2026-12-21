@@ -88,6 +88,12 @@ class Control(unittest.TestCase):
                 c.status()
             (Path(root)/'status').write_bytes(b'{"run":1}')
             self.assertEqual(c.status(),{'run':1})
+            com = Path(root)/'com1'
+            com.write_bytes(b'first\n')
+            cursor = int(c.ask(b'cursor'))
+            with com.open('ab') as out:
+                out.write(b'second\n')
+            self.assertEqual(c.serial_since(cursor),b'second\n')
             c.write('A\n')
             self.assertEqual(sock.recv(256),b'K'+chord(['shift','a'])+chord(['\n']))
             c.mouse(-200,140,1)
