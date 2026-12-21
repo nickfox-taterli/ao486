@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """给两块板装入 486, 实测端口交换和文件块, 然后保留网页供浏览器操作."""
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, ExitStack
 import ctypes
 import http.client
 import os
@@ -178,25 +178,17 @@ def free_port(port):
 
 
 @contextmanager
-def viewer(args):
-    if not free_port(7010):
-        print("7010 已占用, 沿用当前的控制台",flush=True)
-        yield
-        return
-    script = ROOT.parent/"z7lite/tools/view.py"
-    cmd = [sys.executable, script, "--board", args.board]
-    if free_port(8086):
-        cmd.append("--http")
+def serve_viewer(cmd, port):
     with child(cmd) as proc:
         try:
             for _ in range(100):
                 if proc.poll() is not None:
-                    raise RuntimeError("Z7 控制台启动失败")
-                if not free_port(7010):
+                    raise RuntimeError(f"控制台启动失败, 端口 {port}")
+                if not free_port(port):
                     break
                 time.sleep(.1)
             else:
-                raise TimeoutError("Z7 控制台启动超时")
+                raise TimeoutError(f"控制台启动超时, 端口 {port}")
             yield
         finally:
             if proc.poll() is None:
@@ -204,12 +196,29 @@ def viewer(args):
                 proc.wait()
 
 
+@contextmanager
+def viewer(args):
+    with ExitStack() as stack:
+        if free_port(7010):
+            cmd = [sys.executable, "-u", ROOT.parent/"z7lite/tools/view.py", "--board", args.board]
+            if free_port(8086):
+                cmd.append("--http")
+            stack.enter_context(serve_viewer(cmd, 7010))
+        else:
+            print("7010 已占用, 沿用当前的 Z7 控制台", flush=True)
+        if args.device:
+            cmd = [sys.executable, "-u", ROOT/"tools/view.py", "--device", args.device]
+            cmd.extend(["--client"] if args.client else ["--serial", args.serial])
+            stack.enter_context(serve_viewer(cmd, 8042))
+        yield
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--board", default=os.getenv("Z7_BOARD"), help="Z7-Lite 的 SSH 目标")
     p.add_argument("--serial", required=True, help="PRX100 下载器的序列号")
     p.add_argument("--port", type=int, default=8048, help="浏览器在本机访问的端口")
-    p.add_argument("--device", help="如果指定采集卡, 还会检查 HDMI 信号并存图")
+    p.add_argument("--device", help="检查并保存 HDMI 画面, 交互模式同时打开 PRX100 控制台")
     p.add_argument("--ram", type=int, help="PRX100 内存 MiB, Linux 默认 64, Win95 默认 32")
     p.add_argument("--prx-hdd", type=Path, help="本机上装好 PRXPAIR 的 Win95 硬盘, 写入留在内存里")
     p.add_argument("--count", type=int, default=5, help="端口测试轮数, 每轮 1024 次")
@@ -236,6 +245,8 @@ def main():
     a.com1 = None if a.client else a.out/"prx.com1"
     if a.port in (7010,8086) or not free_port(a.port):
         p.error("联调网页端口已占用, 或与 Z7 控制台冲突")
+    if a.device and not a.check_only and (a.port == 8042 or not free_port(8042)):
+        p.error("PRX100 控制台需要本机 8042 端口")
     media = [a.prx_hdd] if a.client else [bzboot.LOADER, BUILD/"wire/bzImage",
                                         BUILD/"wire/initramfs.cpio.gz"]
     if not a.skip_program:
@@ -264,7 +275,8 @@ def main():
                 check_pair.drain(conn, a.com1)
             if not a.check_only:
                 with viewer(a):
-                    print(f"可打开 http://127.0.0.1:{a.port}/ , Ctrl+C 撤掉临时转发",flush=True)
+                    suffix = "#hdmi" if a.device else ""
+                    print(f"可打开 http://127.0.0.1:{a.port}/{suffix} , Ctrl+C 撤掉临时转发",flush=True)
                     while proc.poll() is None:
                         if drive and drive.poll() is not None:
                             raise RuntimeError("供盘进程已退出")
