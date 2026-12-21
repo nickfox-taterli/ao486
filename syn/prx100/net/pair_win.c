@@ -7,6 +7,12 @@
 static HWND state, values, message, progress;
 static char version[32];
 
+/* 调试端口和串口共用一条记录队列. 不动网卡, 下载器也知道服务何时开始监听. */
+static void console(const char *p) {
+    for (; *p; ++p) __asm__ volatile ("outb %0,$0xe9" : : "a"(*p));
+    __asm__ volatile ("outb %0,$0xe9" : : "a"((char)'\n'));
+}
+
 int describe(struct system_info *info) {
     MEMORYSTATUS mem;
     mem.dwLength=sizeof(mem);
@@ -18,6 +24,7 @@ int describe(struct system_info *info) {
 void report(const char *result, uint32_t seed, const char *value) {
     char line[180];
     wsprintfA(line,"%s     %08X     %s",result,seed,value);
+    console(line);
     SetWindowTextA(values,line);
     SetWindowTextA(message,result[0]=='E' ? "Check Z7 HTTP service" : "Verified on PRX100");
     wsprintfA(line,"Port tests   %u          64 KiB transfers   %u          Errors   %u",
@@ -62,6 +69,7 @@ static DWORD WINAPI worker(void *param) {
     }
     if (listen(server,5)) goto network;
     SetWindowTextA(state,"Online    /    " LOCAL " : 80    /    Winsock 1.1");
+    console("PRX HTTP ready, Windows 95 " LOCAL ":80");
     for (;;) {
         struct sockaddr_in peer;
         int len=sizeof(peer);
@@ -76,6 +84,8 @@ network:
 fail:
     wsprintfA(text,"Offline   /   Winsock error %d   /   Check " LOCAL,error);
     SetWindowTextA(state,text);
+    wsprintfA(text,"PRX HTTP error, Winsock %d",error);
+    console(text);
     return 1;
 }
 

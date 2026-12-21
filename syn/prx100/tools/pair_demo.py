@@ -50,25 +50,30 @@ def linux(args):
     with Board(args.serial, 0) as conn:
         pcctl.boot(conn, ram=args.ram, floppy=bzboot.LOADER, payloads=payload,
                    ethernet=True, verify=True)
-        start = time.monotonic()
-        log = bytearray()
-        with args.com1.open("wb") as fp:
-            while time.monotonic()-start < 150:
-                text, overflow = pcctl.read_console(conn)
-                log.extend(text)
-                fp.write(text)
-                fp.flush()
-                if overflow or b"PRX HTTP error," in log or b"Kernel panic" in log:
-                    raise RuntimeError(f"启动时串口溢出或客机出错, 见 {fp.name}")
-                if b"PRX HTTP ready," in log:
-                    nic = wire.info(conn)
-                    if nic["link"] and nic["calibrated"]:
-                        print(f"PRX100 客机就绪, {time.monotonic()-start:.2f} 秒, "
-                              f"{nic['mac']} {nic['mbps']} Mb/s", flush=True)
-                        pcctl.status(conn)
-                        return
-                time.sleep(.2)
-        raise TimeoutError(f"没有收到 PRX100 服务就绪信息, 见 {fp.name}")
+        prx_ready(conn, args)
+
+
+def prx_ready(conn, args):
+    # 两种系统都在 listen 成功后才发这个标记. 提前连 Win95 端口会反复收到拒绝.
+    start = time.monotonic()
+    log = bytearray()
+    with args.com1.open("wb") as fp:
+        while time.monotonic()-start < 240:
+            text, overflow = pcctl.read_console(conn)
+            log.extend(text)
+            fp.write(text)
+            fp.flush()
+            if overflow or b"PRX HTTP error," in log or b"Kernel panic" in log:
+                raise RuntimeError(f"启动时串口溢出或客机出错, 见 {fp.name}")
+            if b"PRX HTTP ready," in log:
+                nic = wire.info(conn)
+                if nic["imr"] and nic["link"] and nic["calibrated"]:
+                    print(f"PRX100 客机就绪, {time.monotonic()-start:.2f} 秒, "
+                          f"{nic['mac']} {nic['mbps']} Mb/s", flush=True)
+                    pcctl.status(conn)
+                    return
+            time.sleep(.2)
+    raise TimeoutError(f"没有收到 PRX100 服务就绪信息, 见 {fp.name}")
 
 
 def drive_free():
@@ -99,23 +104,20 @@ def prx(args):
         print(f"开始给 PRX100 供盘, 读写进度见 {path}", flush=True)
         try:
             start = time.monotonic()
-            while time.monotonic()-start < 180:
+            while time.monotonic()-start < 30:
                 if drive.poll() is not None:
                     raise RuntimeError(f"供盘进程已经退出, 见 {path}")
                 if ide_host.SOCKET.is_socket():
                     try:
                         with check_pair.management(args) as conn:
-                            nic = wire.info(conn)
+                            prx_ready(conn, args)
                     except (ConnectionRefusedError, FileNotFoundError):
                         time.sleep(.5)
                         continue
-                    if nic["imr"] and nic["link"] and nic["calibrated"]:
-                        print(f"PRX100 网卡就绪, {time.monotonic()-start:.2f} 秒, "
-                              f"{nic['mac']} {nic['mbps']} Mb/s", flush=True)
-                        yield drive
-                        return
+                    yield drive
+                    return
                 time.sleep(.5)
-            raise TimeoutError(f"PRX100 网卡没有开启中断, 请检查 Win95 设置, 见 {path}")
+            raise TimeoutError(f"PRX100 供盘没有就绪, 见 {path}")
         finally:
             if drive.poll() is None:
                 try:
@@ -146,7 +148,7 @@ def connect(args, drive):
         try:
             # 用网页本身探测, 这样连 SSH 隧道, 临时地址和客机网口一起检查了.
             start = time.monotonic()
-            while time.monotonic()-start < (150 if drive else 25):
+            while time.monotonic()-start < 25:
                 if proc.poll() is not None:
                     raise RuntimeError("中转连接提前退出")
                 if drive and drive.poll() is not None:
@@ -242,7 +244,7 @@ def main():
     a.system = None if a.keep_z7 else ("Windows 95" if a.hdd else "Linux")
     a.local_system = "Windows 95" if a.prx_hdd else "Linux"
     a.client = bool(a.prx_hdd)
-    a.com1 = None if a.client else a.out/"prx.com1"
+    a.com1 = a.out/"prx.com1"
     if a.port in (7010,8086) or not free_port(a.port):
         p.error("联调网页端口已占用, 或与 Z7 控制台冲突")
     if a.device and not a.check_only and (a.port == 8042 or not free_port(8042)):
