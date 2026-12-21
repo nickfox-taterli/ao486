@@ -35,8 +35,9 @@ module scanout_tb;
     scanout dut (.*);
     ddr_mux arbiter (.*);
 
-    integer i, cpu_reads = 0;
+    integer i, cpu_reads = 0, video_reads = 0;
     always @(posedge ui_clk) begin
+        if (read_req && read_accept) video_reads = video_reads + 1;
         ready <= 1;
         random_bits <= {random_bits[14:0], ^(random_bits & 16'hb400)};
         answers <= {answers[17:0], app_en && !app_write};
@@ -98,7 +99,9 @@ module scanout_tb;
         end
         if (dut.underruns || stats[95:64] || cpu_reads < 10000 || stats[63:32] < 3)
             $fatal(1, "有丢帧或漏读, %h", stats);
-        $display("720p 像素校验 %0d, 并发 PC 读 %0d, VGA 帧数 %0d OK", count, cpu_reads, stats[63:32]);
+        if (video_reads != 400*180) $fatal(1, "源行重复读取或漏读, 读了 %0d 次", video_reads);
+        $display("720p 像素校验 %0d, 并发 PC 读 %0d, 显示读 %0d, VGA 帧数 %0d OK",
+                 count, cpu_reads, video_reads, stats[63:32]);
         $finish;
     end
     initial #50000000 $fatal(1, "换帧超时");

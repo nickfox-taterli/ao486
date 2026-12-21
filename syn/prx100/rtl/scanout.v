@@ -90,7 +90,14 @@ module scanout (
     wire [10:0] step_y = {1'b0, ey} + {1'b0, height};
     wire [10:0] step_x = {1'b0, ex} + {1'b0, width};
     wire [8:0] next_y = sy + {8'd0, step_y >= 720};
-    wire prefetch = y == 749 || y < 719;
+    // 按源行的奇偶轮换缓存. 放大时重复显示同一行, 只从 DDR 读一次.
+    wire first = y == 747;
+    wire prefetch = first || y == 0 || (y < 720 && step_y >= 720);
+    wire [9:0] wanted = first ? 10'd0 : y == 0 ? 10'd1 : {1'b0, next_y} + 1'b1;
+    reg queued = 0, completed = 0, row_ready = 0;
+    reg [8:0] queued_y = 0;
+    reg [9:0] even_row = 0, odd_row = 0;
+    wire row_match = (sy[0] ? odd_row : even_row) == {1'b1, sy};
     reg swapped = 0;
     reg [15:0] underruns = 0, scans = 0;
     reg [31:0] counters = 0;
@@ -101,9 +108,9 @@ module scanout (
     reg [1:0] lane;
     wire [23:0] color = lane == 0 ? group_rgb[23:0]  : lane == 1 ? group_rgb[47:24] :
                         lane == 2 ? group_rgb[71:48] : group_rgb[95:72];
-    assign pixel = x >= 160 && x < 1120 && width != 0 ? color : 24'd0;
+    assign pixel = x >= 160 && x < 1120 && row_ready ? color : 24'd0;
     always @(posedge pixel_clk) begin
-        group_rgb <= rows[{y[0], sx[9:2]}];
+        group_rgb <= rows[{sy[0], sx[9:2]}];
         lane <= sx[1:0];
         swap_out <= {swap_out[0], swap_ack};
         line_out <= {line_out[0], line_ack};
@@ -113,21 +120,37 @@ module scanout (
             bars <= bars_in[1];
             scans <= scans + 1'b1;
             counters <= {underruns, scans};
+            even_row <= 0;
+            odd_row <= 0;
+            queued <= 0;
+        end else if (completed != line_out[1]) begin
+            completed <= line_out[1];
+            if (line_id[9]) odd_row <= {1'b1, line_id[8:0]};
+            else even_row <= {1'b1, line_id[8:0]};
         end
         if (swap_out[1] != swapped) begin
             swapped <= swap_out[1];
             {height, width} <= front_size;
         end
-        if (x == 0 && prefetch && width != 0) begin
-            if (line_req == line_out[1]) begin
-                line_req <= !line_req;
-                line_id <= y == 749 ? 10'b0 : {~y[0], next_y};
-            end
-            sy <= y == 749 ? 9'd0 : next_y;
-            ey <= y == 749 ? 10'd0 : step_y >= 720 ? step_y[9:0] - 10'd720 : step_y[9:0];
+        if (queued && line_req == line_out[1]) begin
+            line_req <= !line_req;
+            line_id <= {queued_y[0], queued_y};
+            queued <= 0;
         end
-        if (x == 1280 && prefetch && line_req != line_out[1])
-            underruns <= underruns + 1'b1;
+        if (x == 0 && prefetch && wanted < height) begin
+            queued <= 1;
+            queued_y <= wanted[8:0];
+        end
+        if (x == 0 && y < 720) begin
+            sy <= y == 0 ? 9'd0 : next_y;
+            ey <= y == 0 ? 10'd0 : step_y >= 720 ? step_y[9:0] - 10'd720 : step_y[9:0];
+        end
+        // 到真正要读第一个像素时再检查行号. 数据还没齐就整行留黑, 不拼上一帧的旧行.
+        if (x == 158) begin
+            row_ready <= y < 720 && width != 0 && row_match;
+            if (y < 720 && !bars && width != 0 && !row_match)
+                underruns <= underruns + 1'b1;
+        end
         if (x < 159) begin
             sx <= 0;
             ex <= 0;
