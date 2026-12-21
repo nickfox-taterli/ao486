@@ -129,6 +129,21 @@ def speed(b, name):
     raise TimeoutError(f'链路还没有按 {name} 协商成功, {d}')
 
 
+def sample(b):
+    if b.register(14)>>16 != 0x4d44494f:
+        raise RuntimeError('帧头采样只用于独立网口探针')
+    value = b.register(15)
+    beats = (value>>96)&0xffff
+    if not beats:
+        print('还没有采到有效帧')
+        return
+    symbols = [(value>>(6*i))&63 for i in reversed(range(min(beats,16)))]
+    data = ''.join(f'{x&15:x}' for x in symbols)
+    steps = ''.join('1' if x&32 else '0' for x in symbols)
+    errors = ''.join('1' if x&16 else '0' for x in symbols)
+    print(f'第 {value>>112} 帧, 共 {beats} 拍, 高半字节 {data}, 拼接 {steps}, 错误 {errors}')
+
+
 def check(b, device, rounds, bursts=0):
     # 只在两台设备的地址间互发实验类型帧, 不用 ARP 或 DHCP.
     host = bytes.fromhex(Path('/sys/class/net',device,'address').read_text().strip().replace(':',''))
@@ -199,6 +214,7 @@ if __name__=='__main__':
     p.add_argument('--divisor',type=int,default=1)
     p.add_argument('--check',metavar='网口名',help='会停下 486, 需要本机有发以太网帧的权限')
     p.add_argument('--speed',choices=['auto','10','100','1000'],help='仅独立网口探针可选, 单位 Mb/s')
+    p.add_argument('--sample',action='store_true',help='读独立网口探针锁住的帧头, 低速时每拍一个半字节')
     p.add_argument('--rounds',type=int,default=1)
     p.add_argument('--bursts',type=int,default=0,help='在互发后额外测多少串连续大包')
     args = p.parse_args()
@@ -210,3 +226,5 @@ if __name__=='__main__':
             speed(board,args.speed)
         if args.check:
             check(board,args.check,args.rounds,args.bursts)
+        if args.sample:
+            sample(board)

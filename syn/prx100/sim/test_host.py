@@ -1,6 +1,8 @@
 """不用下载器也能检查初始化表, 键鼠事件和镜像校验."""
 
+from contextlib import redirect_stdout
 from datetime import datetime
+from io import StringIO
 from pathlib import Path
 import struct
 import tempfile
@@ -17,6 +19,7 @@ import inputs
 import ide_host
 import pcctl
 import view
+import wire
 
 
 class Dummy:
@@ -57,6 +60,31 @@ class Dummy:
 
 
 class HostTest(unittest.TestCase):
+    def test_wire_probe(self):
+        board = Mock()
+        board.register.return_value = 0
+        with self.assertRaises(RuntimeError):
+            wire.speed(board, '100')
+        board.register.assert_called_once_with(14)
+        # 即使链路已连通, 也等速率变了并连续稳定后才返回.
+        tag = 0x4d44494f << 16
+        board.register.side_effect = [tag, 0, 0, tag|2]
+        old = dict(phy='001cc915', status='ad02', mbps=1000, link=1, full=1, calibrated=1)
+        new = dict(old, mbps=100, status='6cc2')
+        now = 0
+        def wait(dt):
+            nonlocal now
+            now += dt
+        with patch.object(wire,'info',lambda b: old if now<1.5 else new), \
+             patch.object(wire.time,'sleep',wait), patch.object(wire.time,'monotonic',lambda:now):
+            wire.speed(board, '100')
+        self.assertGreaterEqual(now, 2)
+        # 半字节按到达顺序输出, 包含拼接位和错误位.
+        board.register.side_effect = [tag, 3<<112 | 5<<96 | 5<<24 | 37<<18 | 5<<12 | 37<<6 | 61]
+        with redirect_stdout(StringIO()) as log:
+            wire.sample(board)
+        self.assertIn('5555d, 拼接 01011, 错误 00001',log.getvalue())
+
     def test_cmos(self):
         now = datetime(2026, 12, 21, 23, 28, 51)
         table = firmware.cmos((1024, 16, 63), 128, False, now)
