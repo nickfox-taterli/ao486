@@ -52,7 +52,11 @@ test-memory:
 	iverilog -g2012 -s pc_memory_tb -o build/pc_memory_tb pc/pc_memory.v sim/pc_memory_tb.v
 	vvp build/pc_memory_tb
 
-.PHONY: test-fifo
+.PHONY: prove-fifo test-fifo
+YOSYS ?= yosys
+prove-fifo:
+	$(YOSYS) -c sim/fifo_equiv.tcl
+
 test-fifo:
 	mkdir -p build
 	iverilog -g2012 -s fifo_tb -o build/fifo_tb ../../rtl/common/simple_fifo.v sim/fifo_tb.v
