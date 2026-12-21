@@ -1,4 +1,6 @@
-module prx100 (
+module prx100 #(
+    parameter integer PC_DIV = 32
+) (
     input wire clk50,
     output wire [7:0] led,
     inout wire hdmi_scl, hdmi_sda,
@@ -14,7 +16,7 @@ module prx100 (
     inout wire [15:0] ddr3_dq
 );
     wire sys100, ref200, clk, pixel_clk, locked, video_locked;
-    clocks genclk (
+    clocks #(.PC_DIV(PC_DIV)) genclk (
         .clk50(clk50), .sys100(sys100), .ref200(ref200), .pc_clk(clk),
         .pixel_clk(pixel_clk), .locked(locked), .video_locked(video_locked)
     );
@@ -25,41 +27,74 @@ module prx100 (
         .clk50(clk50), .scl(hdmi_scl), .sda(hdmi_sda),
         .ready(configured), .index(i2c_index)
     );
-    hdmi video (
-        .clk(pixel_clk), .bars(1'b1), .rgb(24'd0), .x(), .y(),
-        .hdmi_clk(hdmi_clk), .hdmi_d(hdmi_d), .hdmi_hs(hdmi_hs),
-        .hdmi_vs(hdmi_vs), .hdmi_de(hdmi_de)
-    );
-
     wire ui_clk, calibrated, ui_rst;
+    wire ready = calibrated && !ui_rst;
     wire [7:0] op;
     wire [23:0] addr;
     wire [127:0] wdata, rdata;
     wire done;
-    wire mem_op = op == 1 || op == 2;
-    wire [6:0] status = {3'd0, video_locked, configured, locked, calibrated};
-    assign led = {mem_op, status};
+    wire [2:0] indicators;
+    wire [6:0] status = {indicators, video_locked, configured, locked, calibrated};
+    assign led = {op != 0, status};
     host_port host (
         .clk(clk), .status(status), .op(op), .addr(addr), .wdata(wdata),
-        .done(mem_op ? done : 1'b1),
-        .rdata(mem_op ? rdata : {116'd0, i2c_index, status})
+        .done(done), .rdata(rdata)
     );
 
-    wire req, app_rdy, app_wdf_rdy, rd_valid;
+    wire mem_valid, mem_done, frame, active, force_bars, running;
+    wire [23:0] mem_line, rgb;
+    wire [15:0] mem_be;
+    wire [127:0] mem_wdata, mem_rdata, video_status;
+    pc #(.SYS_HZ(1000000000 / PC_DIV), .FONT_FILE("../../../rtl/soc/vga/vga_font.bin")) computer (
+        .clk(clk), .op(op), .addr(addr), .wdata(wdata), .host_done(done), .host_data(rdata),
+        .mem_valid(mem_valid), .mem_line(mem_line), .mem_be(mem_be), .mem_wdata(mem_wdata),
+        .mem_done(mem_done), .mem_rdata(mem_rdata),
+        .frame(frame), .active(active), .rgb(rgb), .video_status(video_status),
+        .bars(force_bars), .running(running), .indicators(indicators)
+    );
+
+    wire req, accepted, rd_valid;
     wire [23:0] req_line;
     wire [15:0] req_be;
     wire [127:0] req_data, rd_data;
-    wire writing = |req_be;
-    wire accepted = app_rdy && (!writing || app_wdf_rdy);
-    wire issue = req && accepted;
-
     ddr_bridge bridge (
-        .clk(clk), .valid(mem_op), .line(addr),
-        .be(op == 2 ? 16'hffff : 16'd0), .wdata(wdata),
-        .done(done), .rdata(rdata),
-        .ui_clk(ui_clk), .calibrated(calibrated && !ui_rst),
+        .clk(clk), .valid(mem_valid), .line(mem_line), .be(mem_be), .wdata(mem_wdata),
+        .done(mem_done), .rdata(mem_rdata),
+        .ui_clk(ui_clk), .calibrated(ready),
         .req(req), .req_line(req_line), .req_be(req_be), .req_data(req_data),
         .accepted(accepted), .rd_valid(rd_valid), .rd_data(rd_data)
+    );
+
+    wire write_req, read_req, write_accept, read_accept, read_valid, bars;
+    wire [23:0] write_line, read_line, pixel;
+    wire [127:0] write_data;
+    wire [10:0] x;
+    wire [9:0] y;
+    scanout screen (
+        .clk(clk), .running(running), .frame(frame), .active(active), .rgb(rgb), .stats(video_status),
+        .ui_clk(ui_clk), .write_req(write_req), .write_line(write_line), .write_data(write_data),
+        .write_accept(write_accept), .read_req(read_req), .read_line(read_line),
+        .read_accept(read_accept), .read_valid(read_valid), .read_data(rd_data),
+        .pixel_clk(pixel_clk), .x(x), .y(y), .force_bars(force_bars), .bars(bars), .pixel(pixel)
+    );
+    hdmi video (
+        .clk(pixel_clk), .bars(bars), .rgb(pixel), .x(x), .y(y),
+        .hdmi_clk(hdmi_clk), .hdmi_d(hdmi_d), .hdmi_hs(hdmi_hs),
+        .hdmi_vs(hdmi_vs), .hdmi_de(hdmi_de)
+    );
+
+    wire app_rdy, app_wdf_rdy, app_rd_data_valid, issue, writing;
+    wire [23:0] line;
+    wire [15:0] be;
+    wire [127:0] data;
+    ddr_mux arbiter (
+        .ui_clk(ui_clk), .ready(ready), .req(req), .req_line(req_line),
+        .req_be(req_be), .req_data(req_data), .accepted(accepted), .rd_valid(rd_valid),
+        .write_req(write_req), .write_line(write_line), .write_data(write_data),
+        .write_accept(write_accept), .read_req(read_req), .read_line(read_line),
+        .read_accept(read_accept), .read_valid(read_valid),
+        .app_rdy(app_rdy), .app_wdf_rdy(app_wdf_rdy), .app_rd_data_valid(app_rd_data_valid),
+        .app_en(issue), .app_write(writing), .line(line), .be(be), .data(data)
     );
 
     // MIG 按 16 位字寻址. 一次 BL8 正好对应 128 位, 掩码和字节使能极性相反.
@@ -71,12 +106,12 @@ module prx100 (
         .ddr3_ck_p(ddr3_ck_p), .ddr3_ck_n(ddr3_ck_n), .ddr3_cke(ddr3_cke),
         .ddr3_dm(ddr3_dm), .ddr3_odt(ddr3_odt), .ddr3_dq(ddr3_dq),
         .ddr3_dqs_p(ddr3_dqs_p), .ddr3_dqs_n(ddr3_dqs_n),
-        .app_addr({1'b0, req_line, 3'b0}), .app_cmd({2'b0, !writing}),
+        .app_addr({1'b0, line, 3'b0}), .app_cmd({2'b0, !writing}),
         .app_en(issue), .app_rdy(app_rdy),
-        .app_wdf_data(req_data), .app_wdf_mask(~req_be),
+        .app_wdf_data(data), .app_wdf_mask(~be),
         .app_wdf_wren(issue && writing), .app_wdf_end(issue && writing),
         .app_wdf_rdy(app_wdf_rdy),
-        .app_rd_data(rd_data), .app_rd_data_valid(rd_valid), .app_rd_data_end(),
+        .app_rd_data(rd_data), .app_rd_data_valid(app_rd_data_valid), .app_rd_data_end(),
         .app_sr_req(1'b0), .app_ref_req(1'b0), .app_zq_req(1'b0),
         .app_sr_active(), .app_ref_ack(), .app_zq_ack()
     );

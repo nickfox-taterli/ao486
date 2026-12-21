@@ -20,7 +20,8 @@ test-hdmi:
 .PHONY: bit program
 bit: build/prx100.bit
 
-build/prx100.bit: build.tcl board.xdc $(wildcard rtl/*.v) $(MIG)
+build/prx100.bit: build.tcl board.xdc $(wildcard rtl/*.v pc/*.v ../../rtl/soc/*/*.v) \
+		../../rtl/soc/vga/vga_font.bin $(MIG) build/ao486.dcp
 	$(BATCH) -log build.log -source ../build.tcl
 
 program: build/prx100.bit
