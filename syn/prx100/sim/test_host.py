@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 import capture
+import check_os
 import firmware
 import inputs
 import ide_host
@@ -100,6 +101,25 @@ class HostTest(unittest.TestCase):
                     self.assertEqual(path.read_bytes()[512], 27 if mode == "rb" else 99)
                     with self.assertRaises(IOError):
                         disk.transfer(dev, (1023 << 32) | (2 << 8) | 0x21)
+
+    def test_fat_check(self):
+        dev = Dummy()
+        base = 64 << 20
+        # DOS 常用第 2 簇, Linux 还可能从第 3 簇开始找空位.
+        for cluster in (2, 3):
+            root = bytearray(512)
+            root[32:43] = b"TEST    TXT"
+            struct.pack_into("<HI", root, 32 + 26, cluster, 4)
+            dev.write(base + 128*512, root)
+            dev.write(base + (160 + 2*(cluster-2))*512, b"data" + bytes(508))
+            fat = bytearray(512)
+            struct.pack_into("<H", fat, 2*cluster, 0xffff)
+            dev.write(base + 64*512, fat)
+            dev.write(base + 96*512, bytes(512))
+            self.assertFalse(check_os.file_matches(dev, 64, b"TEST    TXT", b"data"))
+            dev.write(base + 96*512, fat)
+            self.assertTrue(check_os.file_matches(dev, 64, b"TEST    TXT", b"data"))
+            self.assertFalse(check_os.file_matches(dev, 64, b"TEST    TXT", b"dato"))
 
     def test_input(self):
         self.assertEqual(list(inputs.key_events(["win", "r"])),

@@ -5,6 +5,10 @@ PC_DIV ?= 22
 export PC_DIV
 PC_HZ = $(shell echo $$((1000000000 / $(PC_DIV))))
 SERIAL ?=
+RAM ?= 64
+DEVICE ?= /dev/video0
+JTAG = $(if $(SERIAL),--serial $(SERIAL))
+CHECK = $(JTAG) --device $(DEVICE)
 BATCH = cd build && TMPDIR=$$PWD $(VIVADO) -mode batch -nojournal -notrace
 MIG = build/ip/ddr3_intf/ddr3_intf.dcp
 BOOT_ROM = $(addsuffix .hex,$(addprefix build/boot,$(shell seq -w 0 34)))
@@ -152,9 +156,19 @@ build/%.img: boot/%.S
 	test "$$(stat -c %s $@)" = 512
 	truncate -s 1474560 $@
 
-.PHONY: check-board
+.PHONY: check-board check-dos check-linux run-linux
 check-board: build/check.img build/cache.img
-	python3 tools/check_pc.py $(if $(SERIAL),--serial $(SERIAL))
+	python3 tools/check_pc.py $(CHECK)
+
+check-dos: build/dos.img
+	python3 tools/check_os.py dos $(CHECK)
+
+check-linux: linux-loader
+	python3 tools/check_os.py linux --ram $(RAM) $(CHECK)
+
+run-linux: linux-loader
+	python3 tools/pcctl.py $(JTAG) boot --ram $(RAM) --kernel build/linux/bzImage \
+		--initrd build/linux/initramfs.cpio.gz --verify
 
 .PHONY: linux
 linux: linux-loader
