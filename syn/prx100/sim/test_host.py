@@ -8,6 +8,7 @@ import unittest
 
 import firmware
 import inputs
+import ide_host
 import pcctl
 
 
@@ -29,6 +30,9 @@ class Dummy:
             if val:
                 self.lines = val
             return 0
+        if addr == 3 and val == 1:
+            self.acked = True
+            return
         raise AssertionError(addr)
 
     def registers(self, pairs):
@@ -72,6 +76,24 @@ class HostTest(unittest.TestCase):
             pcctl.boot(dev, floppy=None, hdd=path, verify=True)
             self.assertEqual(dev.lines, (32 * 1048576 + 516096) // 16)
             self.assertEqual(dev.mem[(32 << 20) + 65536], bytes([78]) * 512)
+
+    def test_remote(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "ide.img"
+            path.write_bytes(bytes([27]) * 1024)
+            dev = Dummy()
+            for mode in ("rb", "r+b"):
+                with path.open(mode) as file:
+                    disk = ide_host.Drive(file, 1024)
+                    dev.mem[firmware.MAILBOX] = bytes([99]) * 512
+                    disk.transfer(dev, (1 << 32) | (1 << 8) | 0x61)
+                    disk.transfer(dev, (3 << 8) | 0x21)
+                    self.assertEqual(dev.mem[firmware.MAILBOX],
+                                     bytes([27]) * 512 + bytes([99]) * 512 + bytes(512))
+                    self.assertTrue(dev.acked)
+                    self.assertEqual(path.read_bytes()[512], 27 if mode == "rb" else 99)
+                    with self.assertRaises(IOError):
+                        disk.transfer(dev, (1023 << 32) | (2 << 8) | 0x21)
 
     def test_input(self):
         self.assertEqual(bytes(inputs.keycodes(["ctrl", "alt", "del"])),

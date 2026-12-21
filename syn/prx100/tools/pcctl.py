@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import time
 
+import ide_host
 from board import Board
 from inputs import keyboard, mouse, text_keys
 from firmware import BIOS, VGABIOS, FLOPPY, FD_BASE, EMPTY_CHS, setup
@@ -122,6 +123,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial")
     parser.add_argument("--divisor", type=int, default=0, help="TCK = 30 MHz / (1 + divisor)")
+    parser.add_argument("--client", action="store_true", help="借用正在供盘的进程")
+    parser.add_argument("--socket", type=Path, default=ide_host.SOCKET, help="供盘进程的本地管理口")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("status", help="读 CPU 和外设计数器")
     sub.add_parser("stop", help="让 PC 保持复位并显示彩条")
@@ -130,6 +133,8 @@ def main():
     start.add_argument("--ram", type=int, default=32, help="内存 MiB")
     start.add_argument("--floppy", type=Path)
     start.add_argument("--hdd", type=Path, help="原始 IDE 硬盘镜像, 默认从硬盘启动")
+    start.add_argument("--remote", action="store_true", help="留在前台, 通过下载器按需供盘")
+    start.add_argument("--writeback", action="store_true", help="把主机供盘时的改动写回原始镜像")
     start.add_argument("--chs", type=int, nargs=3, metavar=("C", "H", "S"))
     start.add_argument("--verify", action="store_true", help="逐字节核对上传内容")
     for action in ("key", "type"):
@@ -146,10 +151,23 @@ def main():
     move.add_argument("--buttons", type=int, choices=range(8), default=0, help="左 1, 右 2, 中 4")
     move.add_argument("--click", action="store_true", help="移动后松开按键")
     args = parser.parse_args()
-    with Board(args.serial, args.divisor) as board:
+    if args.action == "boot":
+        if args.client:
+            parser.error("先通过 stop 结束上一轮主机供盘")
+        if args.remote and not args.hdd:
+            parser.error("--remote 需要 --hdd")
+        if args.writeback and not args.remote:
+            parser.error("--writeback 只用于主机供盘")
+    connection = ide_host.Client(args.socket) if args.client else Board(args.serial, args.divisor)
+    with connection as board:
         if args.action == "boot":
             floppy = args.floppy or (None if args.hdd else FLOPPY)
-            boot(board, args.ram, floppy, args.hdd, args.chs, verify=args.verify)
+            if args.remote:
+                with args.hdd.open("r+b" if args.writeback else "rb") as file:
+                    chs = boot(board, args.ram, floppy, args.hdd, args.chs, True, args.verify)
+                    ide_host.serve(board, ide_host.Drive(file, math.prod(chs)), args.socket)
+            else:
+                boot(board, args.ram, floppy, args.hdd, args.chs, verify=args.verify)
         elif args.action == "status":
             status(board)
         elif args.action == "stop":
