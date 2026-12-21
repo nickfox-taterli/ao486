@@ -41,8 +41,10 @@ program: build/prx100.bit
 .PHONY: test-ddr
 test-ddr:
 	mkdir -p build
-	iverilog -g2012 -s ddr_bridge_tb -o build/ddr_tb rtl/ddr_bridge.v sim/ddr_bridge_tb.v
-	vvp build/ddr_tb
+	set -e; for half in 11 10.375 15.011; do \
+		iverilog -g2012 -s ddr_bridge_tb -Pddr_bridge_tb.HALF=$$half -o build/ddr_tb rtl/ddr_bridge.v sim/ddr_bridge_tb.v; \
+		vvp build/ddr_tb; \
+	done
 
 .PHONY: test-memory
 test-memory:

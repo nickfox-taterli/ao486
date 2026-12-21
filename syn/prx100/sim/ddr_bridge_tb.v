@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
-module ddr_bridge_tb;
+module ddr_bridge_tb #(parameter real HALF = 11.0, parameter integer JOBS = 6000);
     reg clk = 0, ui_clk = 0, calibrated = 0;
-    always #15 clk = !clk;
+    always #(HALF) clk = !clk;
     always #5 ui_clk = !ui_clk;
     reg valid = 0;
     wire done, req;
@@ -18,9 +18,11 @@ module ddr_bridge_tb;
     integer delay = 0, count = 0;
     always @(posedge ui_clk) begin
         accepted <= $random;
+        if (dut.want_read && dut.want_write)
+            $fatal(1, "同一笔请求不应同时发出读和写");
         if (req && accepted) begin
             if (!calibrated || !valid || req_line !== line || req_be !== be ||
-                req_data !== wdata || delay > 0)
+                req_data !== wdata || delay > 0 || dut.want_write !== (|be))
                 $fatal(1, "跨时钟请求有错");
             count <= count + 1;
             if (req_be == 0)
@@ -35,13 +37,14 @@ module ddr_bridge_tb;
     integer i;
     initial begin
         #500 calibrated = 1;
-        #2000000 $fatal(1, "超时");
+        #6000000 $fatal(1, "超时");
     end
     initial begin
-        for (i = 0; i < 2000; i = i + 1) begin
+        for (i = 0; i < JOBS; i = i + 1) begin
             @(negedge clk);
             valid = 1;
-            be = i[0] ? $random : 0;
+            // 随机连续读, 连续写和读写切换, 两个请求位都要覆盖多次翻转.
+            be = $urandom_range(0,1) ? $random : 0;
             line = $random;
             wdata = {$random, $random, $random, $random};
             @(posedge clk);
@@ -49,7 +52,7 @@ module ddr_bridge_tb;
             if (count != i + 1 || (be == 0 && rdata !== ~wdata))
                 $fatal(1, "返回值或请求次数不对, i=%0d", i);
         end
-        $display("DDR bridge OK");
+        $display("DDR bridge OK, PC 周期 %0.3f ns, %0d 笔", 2*HALF, count);
         $finish;
     end
 endmodule

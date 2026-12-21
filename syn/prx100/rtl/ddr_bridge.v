@@ -19,7 +19,8 @@ module ddr_bridge (
     input wire [127:0] rd_data
 );
     reg busy = 0, request = 0, ack = 0, reading = 0;
-    (* ASYNC_REG = "TRUE" *) reg [1:0] req_sync = 0, ack_sync = 0;
+    reg read_req = 0, write_req = 0, last_read = 0, last_write = 0;
+    (* ASYNC_REG = "TRUE" *) reg [1:0] read_sync = 0, write_sync = 0, ack_sync = 0;
 
     assign done = busy && ack_sync[1] == request;
     always @(posedge clk) begin
@@ -32,22 +33,30 @@ module ddr_bridge (
             req_be <= be;
             req_data <= wdata;
             request <= !request;
+            // 每次只翻转其中一路. 这样 DDR 域不必从异步的字节使能猜读写方向.
+            if (|be) write_req <= !write_req;
+            else read_req <= !read_req;
         end
     end
 
     // be 全零表示读. 读请求要等返回数据落稳, 写请求只等控制器收下.
-    assign req = calibrated && req_sync[1] != ack && !reading;
+    wire want_write = write_sync[1] != last_write;
+    wire want_read = read_sync[1] != last_read;
+    assign req = calibrated && (want_write || want_read) && !reading;
     always @(posedge ui_clk) begin
-        req_sync <= {req_sync[0], request};
+        read_sync <= {read_sync[0], read_req};
+        write_sync <= {write_sync[0], write_req};
         if (req && accepted) begin
-            if (|req_be)
-                ack <= req_sync[1];
+            last_read <= read_sync[1];
+            last_write <= write_sync[1];
+            if (want_write)
+                ack <= !ack;
             else
                 reading <= 1;
         end
         if (reading && rd_valid) begin
             rdata <= rd_data;
-            ack <= req_sync[1];
+            ack <= !ack;
             reading <= 0;
         end
     end
