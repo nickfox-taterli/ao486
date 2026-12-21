@@ -105,6 +105,8 @@ PC_DEFS = -DAO486_TRACE -DAO486_FULL_IO -DAO486_WRITE_THROUGH -DAO486_PS2_BYTES 
 
 .PHONY: lint
 lint:
+	# 也编译一遍默认接口, 防止移植选项影响原版的核心和外设.
+	iverilog -g2005 -tnull -s ao486 -s pit -s ps2 -s vga -I$(RTL)/ao486 $(filter-out pc/%,$(PC_RTL))
 	iverilog -g2005 -tnull -s pc $(PC_DEFS) $(PC_RTL)
 	iverilog -g2005 -i -tnull -s prx100 $(PC_DEFS) $(PC_RTL) rtl/*.v
 	verilator --lint-only --language 1364-2005 --top-module pc $(PC_DEFS) $(PC_RTL)
