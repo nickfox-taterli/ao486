@@ -26,7 +26,7 @@ build/probe.rom: sim/probe.S
 CXXFLAGS := -std=c++17 -D_FILE_OFFSET_BITS=64 -O3 -Wall -Wextra -Ips
 VINC = $(shell verilator -getenv VERILATOR_ROOT)/include
 MODEL_CXX = $(CXXFLAGS) -DMODEL -Ibuild/model -isystem $(VINC) -pthread
-build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/memory.h
+build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/history.h ps/memory.h
 	$(CXX) $(MODEL_CXX) $(filter-out %.h,$^) build/model/libverilated.a -o $@
 
 .PHONY: sim-test

@@ -108,11 +108,11 @@ struct PC {
         if((port&0xfff0)==0x4860 && n==4) v=link(port);
         else if((port&0xfff8)==0x1f0 || port==0x3f6) v=hd.in(port,n,pic);
         else for(u32 i=0;i<n;++i) v |= u32(input(port+i)) << (i*8);
-        if(io_log) fprintf(stderr,"in%u %04x %08x\n",n,port,v);
+        if(io_log && port!=0x1f0) fprintf(stderr,"in%u %04x %08x\n",n,port,v);
         return v;
     }
     void out(u16 port,u32 n,u32 v) {
-        if(io_log) fprintf(stderr,"out%u %04x %08x\n",n,port,v);
+        if(io_log && port!=0x1f0) fprintf(stderr,"out%u %04x %08x\n",n,port,v);
         if(port==0x4864 && n==4) {
             loopback=((v<<7)|(v>>25))+0x01048610u;
             ++exchanges;

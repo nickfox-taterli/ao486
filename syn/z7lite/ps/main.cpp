@@ -15,6 +15,8 @@ int main(int argc,char **argv) try {
 #else
     std::string state="/dev/shm/ao486";
 #endif
+    std::string history;
+    bool shadow=false;
     int ram=32;
     u64 limit=0;
     u32 step=8;
@@ -37,6 +39,8 @@ int main(int argc,char **argv) try {
         else if(arg=="--state") state=next();
         else if(arg=="--text") text=next();
         else if(arg=="--no-cache") cache=false;
+        else if(arg=="--history") history=next();
+        else if(arg=="--shadow") shadow=true;
         else if(arg=="--trace") trace=true;
         else if(arg=="--io") log=true;
         else throw std::runtime_error("不认识这个选项, "+arg);
@@ -52,10 +56,12 @@ int main(int argc,char **argv) try {
     if(hdd) pc.hd.open(hdd,writeback);
     pc.rtc.setup(ram,!pc.fd.image.empty(),pc.hd.cylinders,pc.hd.heads,pc.hd.spt);
     pc.io_log=log;
+    pc.mem.protect_rom=!shadow;
     Control remote;
     remote.start(state);
     Service service;
     service.verbose=trace;
+    if(!history.empty()) service.history=std::make_unique<History>(history);
     signal(SIGINT,interrupt);
     signal(SIGTERM,interrupt);
     using clock=std::chrono::steady_clock;
@@ -89,6 +95,7 @@ int main(int argc,char **argv) try {
     }
     service.trace();
     service.stats(pc.mem);
+    if(service.history) service.history->save();
     remote.snapshot(pc,service,std::chrono::duration<double>(clock::now()-start).count(),false,true);
     service.bus.write(0,0);
     if(text) std::ofstream(text)<<pc.video.text();

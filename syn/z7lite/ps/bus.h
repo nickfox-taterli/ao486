@@ -1,5 +1,7 @@
 #pragma once
 #include "memory.h"
+#include "history.h"
+#include <memory>
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
@@ -64,6 +66,7 @@ struct Service {
     u64 counts[7] = {};
     u64 polls = 0, irqs = 0;
     bool verbose = false;
+    std::unique_ptr<History> history;
     u64 purges=0;
     bool accelerated=false;
     void reset(Memory &mem,bool enabled=true) {
@@ -115,9 +118,11 @@ struct Service {
         if(op == Out && n<4) value &= (1u<<(8*n))-1;
         u32 result = n;
         pc.mem.bypass=false;
+        u32 cr3=((op<In) && (status & Paging)) ? bus.read(3) : 0;
         if(op == In) value = pc.in(addr,n);
         else if(op == Out) pc.out(addr,n,u32(value));
-        else result = pc.mem.cycle(pc.video,status,(status & Paging) ? bus.read(3) : 0,addr,value);
+        else result = pc.mem.cycle(pc.video,status,cr3,addr,value);
+        if(history) history->record(bus,status,addr,value,cr3,result);
         if(verbose) fprintf(stderr,"%04x a=%08x v=%016llx result=%x\n",status,addr,
                             (unsigned long long)value,result);
         // 写命令完成前就通知 PL 作废旧副本, 不能等下一轮轮询.
