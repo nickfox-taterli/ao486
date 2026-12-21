@@ -67,16 +67,27 @@ def chord(keys):
 
 
 class Console:
-    def __init__(self, target, state='/dev/shm/ao486'):
+    def __init__(self, target, state='/dev/shm/ao486', http=None):
         args = ['python3', '-u', '-c', PIPE, state]
         if target != 'local':
-            args = ['ssh', '-T', '-oBatchMode=yes', '-oConnectTimeout=6', target, shlex.join(args)]
+            ssh = ['ssh','-T','-oBatchMode=yes','-oConnectTimeout=6','-oServerAliveInterval=5',
+                   '-oServerAliveCountMax=3']
+            if http:
+                ssh += ['-oExitOnForwardFailure=yes','-L',f'127.0.0.1:{http}:127.0.0.1:{http}']
+            args = ssh+[target, shlex.join(args)]
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.lock = Lock()
 
     def close(self):
-        self.proc.stdin.close()
-        self.proc.wait(timeout=8)
+        try:
+            self.proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.terminate()
+            self.proc.wait(timeout=5)
         self.proc.stdout.close()
 
     def ask(self, action):

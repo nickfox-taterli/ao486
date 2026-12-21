@@ -24,7 +24,9 @@ class View:
 
     def connect(self):
         if self.link is None or self.link.proc.poll() is not None:
-            self.link = Console(self.args.board, self.args.state)
+            if self.link is not None:
+                self.link.close()
+            self.link = Console(self.args.board, self.args.state, self.args.http)
         return self.link
 
     def frame(self):
@@ -86,6 +88,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == '/':
                 mime = 'text/html; charset=utf-8'
                 data = Path(__file__).with_suffix('.html').read_bytes()
+                data = data.replace(b'const guestPort=0;', f'const guestPort={view.args.http or 0};'.encode())
             elif self.path == '/status':
                 with view.lock:
                     data = view.connect().ask(b'status')
@@ -124,7 +127,10 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     options(p)
     p.add_argument('--port', default=7010, type=int)
+    p.add_argument('--http', nargs='?', type=int, const=8086, help='顺便转发客机网页, 默认 8086')
     a = p.parse_args()
+    if a.http is not None and (not 0<a.http<65536 or a.http==a.port):
+        p.error('客机端口需要在 1 到 65535 之间且和控制台端口不同')
     server = ThreadingHTTPServer(('127.0.0.1', a.port), Handler)
     server.view = View(a)
     print(f'http://127.0.0.1:{server.server_port}/', flush=True)

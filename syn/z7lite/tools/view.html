@@ -23,6 +23,7 @@ button{background:#1a2026;border:1px solid #373f47;color:#e2e8ee;font:13px syste
 button:hover{border-color:var(--green)}
 button:active{background:#33404a}
 button.primary{color:#112e23;border-color:var(--green);background:var(--green);font-weight:600;margin-left:auto}
+#guest{color:var(--green);font-size:13px;text-underline-offset:4px;margin-left:8px}
 section{justify-content:space-between;padding:0 0 12px;border-bottom:1px solid var(--line);margin:0}
 section span{font:12px var(--mono);color:var(--green)}
 h2{font-size:15px;letter-spacing:.04em;margin:0}
@@ -50,7 +51,9 @@ footer{justify-content:space-between;gap:10px;margin:16px 0 26px;flex-wrap:wrap}
   <div class="toolbar">
     <button data-keys="esc">Esc</button><button data-keys="alt tab">Alt + Tab</button>
     <button data-keys="alt f4">Alt + F4</button><button data-keys="ctrl alt del">Ctrl + Alt + Del</button>
-    <button id="paste">粘贴文本</button><button class="primary" id="fullscreen">全屏</button>
+    <button id="paste">粘贴文本</button>
+    <a id="guest" target="_blank" rel="noopener" hidden>打开客机网页 ↗</a>
+    <button class="primary" id="fullscreen">全屏</button>
   </div>
   <footer><span id="tip">点击画面接管键鼠, Esc 释放鼠标</span><span id="size"></span></footer>
 </div>
@@ -75,12 +78,14 @@ footer{justify-content:space-between;gap:10px;margin:16px 0 26px;flex-wrap:wrap}
       <dt>输入设备</dt><dd id="input">—</dd><dt>试验端口往返</dt><dd id="link">—</dd>
       <dt>DDR 访问</dt><dd id="access">—</dd>
       <dt>HP0 写入次数</dt><dd id="stores">—</dd>
+      <dt id="lan" hidden>网卡收 / 发</dt><dd id="packets" hidden>—</dd>
     </dl>
   </div>
 </aside>
 </main>
 <script>
 "use strict";
+const guestPort=0;
 const screenImage = document.querySelector("#screen");
 const info = document.querySelector("#status");
 const tip = document.querySelector("#tip");
@@ -180,6 +185,11 @@ async function statusPoll() {
         ratio("i",s.ihit,s.fetch+(s.ifill||0)); ratio("d",s.dhit,s.reads+(s.dfill||0));
         set("access",s.hp ? "HP0 直访" : "ARM 转发");
         set("stores",s.hp ? s.hp_store.toLocaleString() : "—");
+        const guest=document.getElementById("guest");
+        guest.hidden=!(s.nic && s.run && guestPort);
+        if(!guest.hidden) guest.href="http://127.0.0.1:"+guestPort+"/";
+        for(const id of ["lan","packets"]) document.getElementById(id).hidden=!s.nic;
+        if(s.nic) set("packets",s.rx.toLocaleString()+" / "+s.tx.toLocaleString());
         set("ram",s.ram+" MiB");
         set("rb",(s.ide_read/2048).toFixed(2)+" MiB");
         set("wb",(s.ide_write/2048).toFixed(2)+" MiB");
