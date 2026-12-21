@@ -36,9 +36,12 @@ module pc_memory_tb;
             for (i = 0; i < 16; i = i + 1)
                 if (be[i]) ram[line*16+i] <= wdata[i*8 +: 8];
         end
-        if (valid)
+        // 连续两次读同一行时, 检查缓存写入没有偷用应答结束后的数据.
+        if (valid && !done)
             for (i = 0; i < 16; i = i + 1)
                 rdata[i*8 +: 8] <= ram[line*16+i];
+        else
+            rdata <= 'x;
     end
 
     task access(input [31:0] base, input [2:0] n, input wr);
@@ -90,6 +93,7 @@ module pc_memory_tb;
         #22 rst_n = 1;
         access('hfffffff0, 4, 0);
         if (lines != 1) $fatal(1, "一行取指发了多次请求");
+        if (dut.lanes[0].bytes[255] !== model['hffff0]) $fatal(1, "缓存行没写进去");
         access('hffff0, 4, 0);
         if (lines != 1 || cache_stats[31:0] != 1) $fatal(1, "BIOS 别名没命中");
         access('hffff4, 1, 1);

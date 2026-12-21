@@ -60,14 +60,20 @@ module pc_memory (
     wire fill = done && state == READ_LINE;
     wire store = done && state == WRITE_LINE;
     wire replace_line = fill || (store && &be);
-    wire [127:0] update = fill ? rdata : wdata;
+    // DDR 回来的那拍只锁存 data. SEND 的第一拍地址还没动, 刚好把这一行写进缓存.
+    // 这样异步总线不用直连分布式 RAM 的写口, CPU 收第一个字的时间也不变.
+    reg save_fill;
+    always @(posedge clk or negedge rst_n)
+        if (!rst_n) save_fill <= 0;
+        else save_fill <= fill;
+    wire [127:0] update = save_fill ? data : wdata;
     assign valid = mapped && ((state == READ_LINE && !hit) || (state == WRITE_LINE && |be));
     genvar byte_id;
     generate for (byte_id = 0; byte_id < 16; byte_id = byte_id + 1) begin : lanes
         // 部分写只更新已经命中的行. 缺的字节不能拿旧数据凑数.
         (* ram_style = "distributed" *) reg [7:0] bytes [0:255];
         always @(posedge clk)
-            if (replace_line || (store && hit && be[byte_id]))
+            if (save_fill || (store && (&be || (hit && be[byte_id]))))
                 bytes[index] <= update[byte_id*8 +: 8];
         assign cached[byte_id*8 +: 8] = bytes[index];
     end endgenerate
