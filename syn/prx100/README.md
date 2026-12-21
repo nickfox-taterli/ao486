@@ -1,0 +1,105 @@
+# PRX100-D 上的 ao486
+
+目标板是北京智能芯片 PRX100-D, 器件为 XC7A100T-2FGG676, 板上有 50 MHz 晶振, 16 位 DDR3 和 ADV7511. 处理器执行仓库原有的 x86 RTL. FPGA 自己做取指, 分页, 中断, VGA 渲染, 软驱 DMA 和 IDE 传输.
+
+## 直接上板
+
+从仓库根目录进入这里. 本机使用 Vivado 2024.2, GNU Make 4.4, Python 3.13, openFPGALoader, PyUSB, Pillow 和 FFmpeg. 另有 Icarus Verilog 和 Verilator 用于仿真. 编译和运行要保留本目录与仓库 rtl, sd 的相对位置.
+
+```sh
+cd syn/prx100
+make bit
+make program SERIAL=ME10E06D1010
+python3 tools/pcctl.py status
+python3 tools/capture.py build/screen.png
+```
+
+- 只有一个 Digilent 下载器时可以省略 SERIAL. 换安装位置时用 `make VIVADO=/opt/.../bin/vivado bit`. 下载只改 SRAM. 再次上电需重新下载.
+- 已有发布包时不用跑 Vivado. 在这里运行 `openFPGALoader -c digilent --ftdi-serial ME10E06D1010 --freq 15000000 build/prx100.bit`.
+- 位流下好后等几秒, 先显示彩条, 再进 FreeDOS 的 A 盘命令行. 不需要接 SD 卡或运行主机服务. 自启动压缩包在 35 块 RAMB36 中, 含 Bochs BIOS, VGA BIOS 和从原软盘提取的 KERNEL.SYS, COMMAND.COM 及新的 AUTOEXEC.BAT. 日期从 2026-01-01 中午开始. 主机加载时采用主机时间.
+- 32 MiB 客户机内存, 另有约 7.9 MiB FAT16 临时 C 盘. `boot` 会重置整机和临时盘. `stop` 让 CPU 保持复位, 输出整屏彩条. `python3 tools/capture.py build/bars.png --bars` 会测量八条颜色和噪声. 采集使用 /dev/video0, YUYV 1280x720 30 fps.
+- 板上 LED 为低有效. 从 led[0] 到 led[7] 依次表示 DDR 已校准, 主 PLL 锁定, ADV7511 已配置, 像素时钟锁定, CPU 运行, 磁盘访存, 主机供盘请求, 自启动或下载器忙.
+
+## 操作整机
+
+```sh
+python3 tools/pcctl.py type --enter 'ver'
+python3 tools/pcctl.py key --hold 0.1 ctrl+esc
+python3 tools/pcctl.py mouse -24 18 --buttons 1 --click
+python3 tools/pcctl.py console
+python3 tools/view.py
+```
+
+打开 http://127.0.0.1:8042/ 看实时采集. 点击画面接管键鼠, Esc 释放, 按钮可发送被浏览器拦截的组合键. SSH 可转发本机 8042 端口. 一次只开一个采集窗口. 退出时在终端按 Ctrl+C. 浏览器工具运行时占用下载器和采集卡, 跑其他实板测试前先退出. 鼠标需客户机驱动启用, 支持三个按键. 美式键位, 文本限可打印 ASCII 和回车等控制键. `console` 读取并取走 COM1 及 E9 等调试端口输出.
+
+用 `python3 tools/pcctl.py boot --verify` 切换到仓库原版 FreeDOS 软盘, 出菜单后可用 `python3 tools/pcctl.py key 2`. 用 `--floppy xxx.img` 换成任意 1.44 MiB 软盘. `--ram` 可选 16 到 224 MiB. `--verify` 回读核对上传区. 管理口走 FT2232H 的 USER1 链, 默认 TCK 30 MHz. 多块板时把 `--serial ME10E06D1010` 放在 pcctl 子命令之前. 连线环境不稳可用 `--divisor 1` 降到 15 MHz.
+
+## IDE 硬盘
+
+小镜像可以直接装到 DDR, 例如 `python3 tools/pcctl.py boot --ram 32 --hdd disk.img --verify`. 需要无头部的原始扇区镜像, 自动按 16 磁头和 63 扇区计算柱面数, 也可加 `--chs 柱面 磁头 扇区`. 镜像加内存超过 246 MiB 时启用按需供盘. 下面两组命令分别在两个终端运行.
+
+```sh
+python3 tools/pcctl.py boot --hdd disk.img --remote --ram 32 --verify
+```
+
+```sh
+python3 tools/pcctl.py --client status
+python3 tools/view.py --client
+python3 tools/pcctl.py --client stop
+```
+
+供盘时进程保持在前台. 客户机访问真实 RTL IDE 端口, FPGA 每次用 8 KiB 交换区向主机请求 1 到 16 个扇区. 主机按需读文件, 默认把写入留在内存, 停止供盘后丢弃. 需要持久化时在第一条命令加 `--writeback`, 会修改指定的文件. 先在客户机内正常关机, 再执行 `--client stop`. 供盘期间其他 pcctl 命令都加 `--client`, 走本地 Unix 套接字. 这时 `--verify` 核对上板固件, 不会预读整张硬盘.
+
+## Linux 和自动验收
+
+```sh
+make test
+make sim-cache
+make sim-boot
+make linux JOBS=2
+make check-board
+make check-dos
+make check-linux RAM=64
+make check-linux RAM=224
+make run-linux RAM=64
+```
+
+前四条无需板卡. 实板的 check 目标和 run-linux 都会重启客户机, 按顺序单独运行. 可指定 `SERIAL=...` 和采集卡 `DEVICE=/dev/video0`. 除了具体验收脚本外, 也能用 `python3 tools/board.py --full --divisor 0` 复位 CPU, 跑地址探针, 覆写整个 256 MiB 后再逐字节对比, 需要约七分钟. 之后重新加载软盘或位流.
+
+| 目标 | 检查内容 |
+| --- | --- |
+| test | Verilog 2005 语法及 Verilator 检查, 设备和缓存测试, 自启动逐笔核对, HDMI 缩放, 主机工具 |
+| sim-cache | 用 Verilator 执行实际 BIOS 和引导扇区, 数据写入后重新取指, 要求端口输出 ABBB |
+| sim-boot | 同一套整机仿真跑原版 FreeDOS 软盘, 用 CYCLES 调整长度, 输出在 build 下 |
+| check-board | 自修改代码, 软盘引导, IDE 扇区读写, 保护模式页探针, VGA 13h 八色图, JTAG 按键和 CH9350L 报文注入 |
+| check-dos | 从键盘敲命令向 C 盘写入文件, 从主机直接读 DDR 校验 |
+| check-linux | 上传后逐字节校验, 在 Linux 中挂载并重挂 FAT16, 浮点模拟, 按键和鼠标事件, 核对 COM1 和采集卡 |
+| run-linux | 装载内核和 initramfs, 进入交互 shell, 无需连接采集卡 |
+
+`make linux` 要用 Debian 上的 GCC 32 位后端, GNU binutils, make, flex, bison, bc, perl, libelf-dev, libssl-dev, Linux 用户态头文件, curl, tar, gzip, bzip2 和 xz. 下载的 Linux 5.15.180, musl 1.2.5 和 BusyBox 1.37.0 源码都在 build/linux 下做 SHA-256 校验. 根文件系统只在 RAM 里, 运行在 486SX 上, 浮点走内核软件模拟. 需要复用已有的内核时只运行 `make linux-loader`, 再用 `python3 tools/pcctl.py boot --ram 64 --kernel bzImage --initrd initramfs.cpio.gz`. 可加 `--append` 替换内核命令行. 必须是支持 i486 的 32 位 x86 内核.
+
+## 移植细节
+
+`core.tcl` 单独综合 CPU 并缓存网表. 导出前清除估频时钟, 在整机阶段重新检查 CPU 引脚确实接上 pc_raw. `make bit PC_DIV=22` 的系统时钟是 1000/22 MHz. `build.tcl` 同时检查布线后的建立和保持裕量. 分频变化也会重新生成固件的时间参数. DDR 用原厂 MIG, 400 MHz CK, 100 MHz 用户接口, 一次读写 16 字节. 不需要 Quartus, Qsys 或 Nios II.
+
+| DDR 字节范围 | 用途 |
+| --- | --- |
+| 0 到 RAM 末尾 | x86 物理地址空间, 复位向量别名落在 FFFF0h, A0000h 到 BFFFFh 由 VGA 处理 |
+| RAM 末尾到 0F5FFFFFh | 板上 IDE 原始镜像或空白临时盘 |
+| 0F600000h 到 0F767FFFh | 1.44 MiB 软盘 |
+| 0F7E0000h 到 0F7E1FFFh | 主机供盘交换区 |
+| 0F800000h 到 0FFFFFFFh | 四页画面, 每页 2 MiB |
+
+- `pc/pc_memory.v` 把 Avalon 突发合并到 128 位总线, 处理 A20 和 VGA 锁存器. BIOS 没开 L1 时也能用 4 KiB 分布式 RAM 直写缓存. DMA 和主机写入会使对应的缓存行失效.
+- 给此目标打开 `AO486_WRITE_THROUGH`. `boot/cache.S` 在板上先执行 A, 把指令改为 B, 经数据端回读, 执行 CPUID 后再取指, 最后 WBINVD 后重试. 原回写模式得到 ABAB, 表示第三步仍执行旧字节. 直写模式得到 ABBB.
+- 原 VGA 的可见像素经异步队列写入 DDR, 每四个 RGB 像素一笔. 只提交完整的帧, 消隐期换页. ADV7511 固定输出 1280x720 60 Hz, 中间 960x720 显示 4:3 图像. 支持宽 320 到 960 且为四的倍数, 高 200 到 512 的可见区域. 重复的源行只取一次. 换模式时不完整帧计入丢帧. 溢出指 VGA 打包队列已满, 缺行指 HDMI 开始画这一行时数据还没到.
+- `pc/ch9350.v` 接收板载 CH9350L 的 115200 8N1 信号. 兼容状态 0 和状态 2 的常用键鼠报文. 验收包括串行波形仿真和板上从字节层注入 B 键, 尚未验证人手操作实体 USB 键鼠. 这里没有接声卡, 网卡, SD 控制器和 HDMI 音频.
+- 调试寄存器以 `pc/pc.v` 和 `tools/pcctl.py` 为准. `status` 里的周期, 访存和磁盘计数为 32 位, HDMI 帧数和视频错误计数为 16 位, 都会回绕. 读 `console` 会弹出队列内容, 用 `status` 不影响串口输出.
+
+## 实测条件
+
+2026-12-22 的 PRX100-D, Vivado 2024.2, 默认 PC_DIV=22. 整机布线后 39,020 / 63,400 LUT, 19,298 / 126,800 寄存器, 133.5 / 135 BRAM, 4 / 240 DSP. 布线 56,343 / 56,343, 无布线错误. WNS +0.940 ns, WHS +0.053 ns, 未约束内部端点为 0. 时序报告仍有未设置同步 I/O 延迟的端口, 包括异步键鼠输入, 控制信号和指示灯. DRC 保留了 MIG 缓冲, RAMB 异步控制和流水线等警告. 发布包 reports 内有完整报告.
+
+Windows 95 验收使用自备的 1 GiB 原始镜像副本, 32 MiB RAM, CHS 2081/16/63. 测试副本来自 [windows95 v5.0.1](https://github.com/felixrieseberg/windows95/releases/tag/v5.0.1). 在副本中从启动组移出 W95Tools, 关闭 3D 迷宫屏保, 在 Windows 里改用 Standard Display Adapter (VGA), 在这套硬件配置里停用 NE2000. 原镜像与测试副本均未打包. 包内的 PRX100 位流只带 FreeDOS.
+
+读写验收在 MS-DOS 窗口运行 `ver`, `echo ao486-PRX100-Win95>c:\prx100.txt` 和 `type c:\prx100.txt`. 用开始菜单关机, 看到可关闭电源后停止供盘. 这张盘的 FAT32 分区从 LBA 63 开始, 在主机上可用 `mtype -i disk.img@@32256 ::prx100.txt` 复核. 该偏移量只适用于分区起点相同的硬盘.

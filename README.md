@@ -1,3 +1,7 @@
+### Xilinx 7 系列开发板
+
+- [PRX100-D 移植和实板验收](syn/prx100/README.md) 使用 XC7A100T, DDR3 和 HDMI. 下载后自动进入 FreeDOS, 也能通过 JTAG 装载 Linux 或为 Windows 95 按需供盘.
+
 ### Description
 
 The ao486 is an x86 compatible Verilog core implementing all features of a 486 SX.
@@ -35,7 +39,7 @@ The ao486 SoC consists of the following components:
 All components are modeled as Altera Qsys components. Altera Qsys connects all
 parts together, and supplies the SDRAM controller.
 
-The ao486 project is currently only running on the Terasic DE2-115 board.
+The original Qsys project targets the Terasic DE2-115 board.
 
 ### Resource usage
 
