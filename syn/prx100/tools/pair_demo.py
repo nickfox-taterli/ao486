@@ -230,6 +230,7 @@ def main():
     p.add_argument("--port", type=int, default=8048, help="浏览器在本机访问的端口")
     p.add_argument("--device", help="检查并保存 HDMI 画面, 交互模式同时打开 PRX100 控制台")
     p.add_argument("--ram", type=int, help="PRX100 内存 MiB, Linux 默认 64, Win95 默认 32")
+    p.add_argument("--z7-ram", type=int, choices=(32,128), help="Z7 客机内存 MiB, Win95 和 GP0 默认 32")
     p.add_argument("--prx-hdd", type=Path, help="本机上装好 PRXPAIR 的 Win95 硬盘, 写入留在内存里")
     p.add_argument("--count", type=int, default=5, help="端口测试轮数, 每轮 1024 次")
     p.add_argument("--out", type=Path, default=BUILD/"pair-check")
@@ -245,8 +246,10 @@ def main():
         a.ram = 32 if a.prx_hdd else 64
     if not a.board or not 1 <= a.port <= 65535 or not 3 <= a.count <= 2048 or not 16 <= a.ram <= 224:
         p.error("请设置 Z7_BOARD 或 --board, 检查端口, 轮数和内存范围")
-    if a.gp and a.keep_z7:
-        p.error("--keep-z7 不能同时切换位流")
+    if a.keep_z7 and (a.gp or a.z7_ram is not None):
+        p.error("--keep-z7 不能同时切换位流或内存")
+    if a.z7_ram is None:
+        a.z7_ram = 32 if a.gp or a.hdd else 128
     if not drive_free():
         p.error("PRX100 已经在供盘, 请先用 pcctl.py --client stop 结束供盘")
     a.system = None if a.keep_z7 else ("Windows 95" if a.hdd else "Linux")
@@ -262,7 +265,7 @@ def main():
     if not a.skip_program:
         media.append(BUILD/"wire/prx100.bit")
     if not a.keep_z7 and not a.hdd:
-        media.append(ROOT.parent/"z7lite/build"/("net-32.az7" if a.gp else "net-128.az7"))
+        media.append(ROOT.parent/"z7lite/build"/f"net-{a.z7_ram}.az7")
     for file in media:
         if not file.is_file():
             p.error(f"缺少 {file}, 请先构建或使用完整的双机包")
@@ -270,7 +273,7 @@ def main():
     if not a.keep_z7:
         z = Zynq(a.board)
         z.deploy(hp=not a.gp)
-        z.start("disk" if a.hdd else "net", ram=32 if a.gp or a.hdd else 128,
+        z.start("disk" if a.hdd else "net", ram=a.z7_ram,
                 hdd=a.hdd, port=8086)
     with prx(a) as drive, closing(Console(a.board)) as c:
         z7_ready(c)

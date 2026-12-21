@@ -24,6 +24,7 @@ python3 tools/pair_demo.py --serial "$SERIAL" --device /dev/video0 --trace --out
 | 省略 `--device` | 不需要采集卡和 FFmpeg, 只提供 Z7 控制台. 打开 http://127.0.0.1:8048/ |
 | `--count 96 --check-only` | 验收完成后自动退出, 可测 3 到 2048 轮. 测试过程中不要从别的窗口发请求, 脚本会核对全局计数 |
 | `--ram 224` | 指定 PRX100 客机内存 MiB, 可用 16 到 224, Win95 推荐 32 |
+| `--z7-ram 128` | 指定 Z7 客机内存 MiB, 选 32 或 128. Win95 和 GP0 默认 32, HP0 Linux 默认 128. 与 `--keep-z7` 互斥 |
 | `--keep-z7` | 沿用已在 Z7 提供网页服务的客机. Z7 上的转发端口应为 8086 |
 | `--skip-program` | PRX100 已有本项目带网口的位流, 跳过下载, 仍会重新启动客机 |
 | `--gp` | Z7 没有 HP0 预留区时走 GP0, 使用 32 MiB 客机, 启动较慢 |

@@ -21,7 +21,9 @@ def board_state(jtag, address):
                                    "--", address, "cat /sys/class/net/eth0/address /dev/shm/ao486/status"],
                                   timeout=15)
     mac, status = raw.split(b"\n", 1)
-    return {"prx": info(jtag), "ps": json.loads(status), "eth0": mac.decode("ascii")}
+    control = jtag.register(0)
+    card = dict(info(jtag), hz=control >> 32, ram=(control >> 8) & 255)
+    return {"prx": card, "ps": json.loads(status), "eth0": mac.decode("ascii")}
 
 
 def get(port, route, timeout=60):
@@ -61,6 +63,22 @@ def verify_block(data, seed):
             raise ValueError(f"第 {i} 个字有误, 期望 {b:08x}, 实收 {v:08x}")
 
 
+def verify_memory(board, start, end, system, rows):
+    # 旧记录没有 PRX 的内存和时钟. 新记录还要和独立的 JTAG 或 PS 读数对照.
+    for key in ("ram", "hz"):
+        if start.get(key) != end.get(key):
+            raise ValueError(f"{board} 的 {key} 中途变化")
+    values = {row["ram_kib"] for row in rows}
+    if len(values) != 1:
+        raise ValueError(f"{board} 客机报告的总内存中途变化")
+    kib = values.pop()
+    if "ram" in start:
+        # 客机扣除了保留区, Linux 还扣掉内核占用. 这里用随包内核的上限.
+        if not 0 <= 1024*start["ram"]-kib < (1024 if system == "Windows 95" else 8192):
+            raise ValueError(f"{board} 客机报告 {kib} KiB, 配置为 {start['ram']} MiB")
+        print(f"{board} 配置 {start['ram']} MiB, 客机报告 {kib} KiB")
+
+
 def verify(record, data, system=None, local_system=None):
     rows = record["probes"]
     seeds = record["inputs"]
@@ -89,6 +107,8 @@ def verify(record, data, system=None, local_system=None):
             b["drops"] != a["drops"]):
         raise ValueError("Z7 客机被重启, 端口计数不符或网卡丢包")
     start, end = before["prx"], after["prx"]
+    verify_memory("PRX100", start, end, local_system, rows)
+    verify_memory("Z7", a, b, system, (row["peer"] for row in rows))
     # RTL 的计数只有 16 位. 发送环和中断都可能绕回零.
     delta = {k: (end[k]-start[k]) & 65535 for k in ("rx", "tx", "irq_count")}
     if (not all(s["present"] and s["enabled"] and s["link"] and s["calibrated"] for s in (start,end)) or

@@ -33,6 +33,18 @@ class PairTest(unittest.TestCase):
             y = (x*2048 + x//2097152) ^ (i*0x04860100 + 0x7010)
             self.payload += struct.pack("<I", y % 2**32)
 
+    def test_memory(self):
+        start = dict(ram=128, hz=40000000)
+        rows = [dict(ram_kib=130572)]*3
+        with redirect_stdout(StringIO()):
+            check_pair.verify_memory("Z7", start, start, "Windows 95", rows)
+            check_pair.verify_memory("Z7", start, start, "Linux", [dict(ram_kib=125172)])
+        for end, values in ((dict(start, ram=32), rows), (dict(start, hz=37037037), rows),
+                            (start, rows+[dict(ram_kib=130575)]),
+                            (start, [dict(ram_kib=125172)]), (start, [dict(ram_kib=131073)])):
+            with self.assertRaises(ValueError):
+                check_pair.verify_memory("Z7", start, end, "Windows 95", values)
+
     def test_record(self):
         with redirect_stdout(StringIO()):
             check_pair.verify(self.data, self.payload, "Windows 95")
