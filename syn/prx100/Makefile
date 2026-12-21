@@ -107,7 +107,7 @@ RTL = ../../rtl
 PC_RTL = $(wildcard pc/*.v $(RTL)/common/*.v $(RTL)/ao486/memory/*.v $(RTL)/ao486/pipeline/*.v \
 	$(addprefix $(RTL)/ao486/,ao486.v avalon_io.v exception.v global_regs.v) \
 	$(addprefix $(RTL)/soc/,pic/*.v pit/*.v rtc/*.v ps2/*.v vga/*.v hdd/*.v floppy/*.v pc_dma/*.v))
-PC_DEFS = -DAO486_TRACE -DAO486_FULL_IO -DAO486_WRITE_THROUGH -DAO486_PS2_BYTES -DAO486_VIDEO -I$(RTL)/ao486
+PC_DEFS = -DAO486_TRACE -DAO486_FULL_IO -DAO486_WRITE_THROUGH -DAO486_PREFETCH_SPARE -DAO486_PS2_BYTES -DAO486_VIDEO -I$(RTL)/ao486
 
 .PHONY: lint
 lint:
