@@ -89,6 +89,9 @@ module pc_memory_tb;
         if (lines != 1) $fatal(1, "一行取指发了多次请求");
         a20 = 0;
         access('h100000, 4, 0);
+        access('h1a0000, 4, 1);
+        access('ha0000, 4, 0);
+        access('h1bfff8, 4, 0);
         a20 = 1;
         for (k = 0; k < 500; k = k + 1) begin
             case (k % 4)

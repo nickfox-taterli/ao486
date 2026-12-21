@@ -36,7 +36,8 @@ module pc_memory (
     reg writing;
 
     function is_vga(input [31:0] a);
-        is_vga = a[31:17] == 15'd5;
+        // A20 关着时, 1A0000 也要走 VGA 的读写锁存器.
+        is_vga = a[31:21] == 0 && (!a[20] || !a20) && a[19:17] == 5;
     endfunction
 
     // CPU 复位取指在 FFFFFFF0, 和 F0000 段共用那份 BIOS.
