@@ -115,7 +115,7 @@ public:
             "\"ihit\":%llu,\"dhit\":%llu,\"flush\":%llu,\"video\":%u,"
             "\"hp\":%d,\"maps\":%llu,\"ifill\":%llu,\"dfill\":%llu,\"hp_store\":%llu,"
             "\"nic\":%d,\"rx\":%llu,\"tx\":%llu,\"drops\":%llu}\n",
-            getpid(),running,unsigned(pc.mem.ram.size()>>20),s.accelerated ? 33333333u : 25000000u,
+            getpid(),running,unsigned(pc.mem.ram.size()>>20),s.hz,
             mode&65535,ip,ax,sp,mode>>16,!!(pc.kbc.mouse_status&32),unsigned(pc.kbc.keys.size()),
             sec,ll(s.polls),ll(s.counts[1]),ll(s.counts[2]),ll(s.counts[3]),ll(s.irqs),ll(pc.mem.faults),
             ll(pc.hd.reads),ll(pc.hd.writes),ll(pc.fd.reads),ll(pc.fd.writes),pc.exchanges,unsigned(pc.mem.cache),

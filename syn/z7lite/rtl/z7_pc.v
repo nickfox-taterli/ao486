@@ -1,5 +1,5 @@
 // PS 写 1 放开 CPU. 复位期间 GP0 仍然能读到版本号和状态.
-module z7_pc(
+module z7_pc #(parameter DIVIDER=27) (
     input clk, input rst_n,
 `ifdef AO486_HP
     output [62:0] ddr_req, input [34:0] ddr_rsp,
@@ -46,7 +46,8 @@ module z7_pc(
         6: rd_data = trace[95:64];
         7: rd_data = trace[127:96];
 `ifdef AO486_HP
-        8: rd_data = 32'h5a374103;
+        8: rd_data = 32'h5a374104;
+        15: rd_data = 1000000000/DIVIDER;
 `else
         8: rd_data = 32'h5a374102;
 `endif

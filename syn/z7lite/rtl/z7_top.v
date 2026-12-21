@@ -9,8 +9,13 @@ module z7_top(
     output [3:0] eth_txd, output eth_tx_en, eth_mdc, eth_resetn, inout eth_mdio
 );
     wire fclk, resetn, clk, locked, raw, fb;
-    // FCLK0 是 100 MHz. 降到 33.33 MHz, GP0 和 CPU 共用同一个时钟.
-    PLLE2_BASE #(.CLKIN1_PERIOD(10.0), .CLKFBOUT_MULT(10), .CLKOUT0_DIVIDE(30))
+    // FCLK0 是 100 MHz. CPU, GP0 和 HP0 共用同一条分频后的时钟.
+`ifdef AO486_HP
+    localparam DIVIDER = 27;
+`else
+    localparam DIVIDER = 30;
+`endif
+    PLLE2_BASE #(.CLKIN1_PERIOD(10.0), .CLKFBOUT_MULT(10), .CLKOUT0_DIVIDE(DIVIDER))
         pll(.CLKIN1(fclk), .CLKFBIN(fb), .CLKFBOUT(fb), .RST(!resetn),
             .PWRDWN(1'b0), .CLKOUT0(raw), .LOCKED(locked));
     BUFG g(.I(raw), .O(clk));
@@ -110,7 +115,7 @@ module z7_top(
     assign rd_data = rd_reg == 1 ? scratch : rd_reg == 2 ? ticks : 32'h5a374750;
 `else
     wire [31:0] reply;
-    z7_pc pc(.clk(clk), .rst_n(rst_n), .rd_reg(rd_reg), .rd_data(reply),
+    z7_pc #(.DIVIDER(DIVIDER)) pc(.clk(clk), .rst_n(rst_n), .rd_reg(rd_reg), .rd_data(reply),
 `ifdef AO486_HP
              .ddr_req(ddr_req), .ddr_rsp(ddr_rsp),
 `endif

@@ -112,6 +112,7 @@ struct Service {
     std::unique_ptr<History> history;
     u64 purges=0;
     bool accelerated=false, hp=false, live=false;
+    u32 hz=0;
     void halt() {
         bus.write(0,0);
         live=false;
@@ -122,9 +123,10 @@ struct Service {
     ~Service() { if(live) bus.write(0,0); }
     void reset(Memory &mem,bool enabled=true) {
         u32 id=bus.read(8);
-        hp=id==0x5a374103;
+        hp=id==0x5a374103 || id==0x5a374104;
         accelerated=hp || id==0x5a374102;
         if(!accelerated && id != 0x5a374101) throw std::runtime_error("PL 版本不符, 请先装入 pc 位流");
+        hz=id==0x5a374104 ? bus.read(15) : accelerated ? 33333333u : 25000000u;
         halt();
         mem.cache=enabled && accelerated;
         mem.direct=mem.cache && hp;
