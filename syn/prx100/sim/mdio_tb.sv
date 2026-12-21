@@ -1,7 +1,7 @@
 // 按线上看到的 MDC 解码, 模拟 PHY 轮流回三组数, 拔掉后应答也要消失.
-module mdio_tb;
+module mdio_tb #(parameter HALF=11, DELAY=50);
     reg clk = 0;
-    always #11 clk = ~clk;
+    always #HALF clk = ~clk;
     wire rst_n, mdc, ok;
     tri1 mdio;
     wire [31:0] id;
@@ -14,7 +14,16 @@ module mdio_tb;
     reg bit_out = 1;
     reg drive = 0;
     assign mdio = drive ? bit_out : 1'bz;
+    // paths.tcl 里按一个 MDC 周期 32 拍, 半周期 16 拍算. 检查实际引脚和采样点.
+    time last_edge = 0, last_change = 0;
+    always @(dut.drive or dut.value) if (rst_n && (dut.drive || !drive)) begin
+        if (last_edge && $time-last_edge < 32*HALF) $fatal(1, "MDIO 保持不足半个周期");
+        last_change = $time;
+    end
     always @(posedge mdc) begin
+        if (pos && $time-last_edge != 64*HALF) $fatal(1, "MDC 周期不对");
+        if ($time-last_change < 32*HALF) $fatal(1, "MDIO 建立不足半个周期");
+        last_edge = $time;
         if (!rst_n || (pos < 32 && mdio !== 1)) $fatal(1, "preamble");
         if (pos >= 32 && pos < 46) request = {request[12:0], mdio};
         if (pos == 46) begin
@@ -27,9 +36,13 @@ module mdio_tb;
             endcase
         end
     end
+    always @(negedge mdc) if (last_edge && $time-last_edge != 32*HALF)
+        $fatal(1, "MDC 高电平长度不对");
+    always @(posedge clk) if (dut.active && dut.step >= 47 && dut.timer[4:0] == 12)
+        if ($time-last_edge != 56*HALF) $fatal(1, "采样不在上升沿后第 28 拍");
     always @(posedge mdc) begin
         // 真板上 PHY 在上升沿之后就开始换下一位, 不能一直等到下降沿.
-        #50;
+        #DELAY;
         drive = reads < 3 && pos >= 46 && pos < 63;
         bit_out = pos == 46 ? 1'b0 : data[62-pos];
         if (pos == 63) reads = reads + 1;
@@ -37,14 +50,14 @@ module mdio_tb;
     end
     initial begin
         // 省掉漫长的上电等待.
-        #10 dut.power = 21'h0ffffc;
+        #5 dut.power = 21'h0ffffc;
         wait (reads == 3);
         #25;
         if (!ok || id !== 32'h001cc915 || status !== 16'hac00) $fatal(1, "data");
         wait (reads == 6);
         #25;
         if (ok) $fatal(1, "disconnect");
-        $display("MDIO PASS");
+        $display("MDIO 通过, CPU 周期 %0d ns, PHY 延时 %0d ns", HALF*2, DELAY);
         $finish;
     end
     initial #10000000 $fatal(1, "timeout");
