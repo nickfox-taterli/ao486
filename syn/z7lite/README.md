@@ -98,3 +98,66 @@ PIT 默认用 ARM 单调时间推算 1193182 Hz 滴答. 要复现早期的固定
 | 0x486c | 0x4864 写入次数低 32 位 |
 
 浏览器给出初值, `/probe/12345678` 让 486 逐轮执行 1024 次 IN 和 OUT, 返回处理器信息和最终结果. `/block/12345678` 在客机内按初值生成 64 KiB. 主页和主机验收脚本分别重算每个 32 位字. 两套客机共用 `guest/index.html`, `guest/exchange.h` 和 `guest/request.h`.
+
+## Windows 95
+
+发布包只带自己写的 Win32 程序, 不带 Windows 或安装盘. 本次在 [windows95 v5.0.1](https://github.com/felixrieseberg/windows95/releases/tag/v5.0.1) 的 1 GiB 原始盘副本上测试. 先用 Windows 的 Standard Display Adapter (VGA), 关闭 3D 迷宫屏保, 从启动组移走 W95Tools. 示例使用英文系统的启动组. 其他语言可传 `--startup`. 准备工具从 MBR 第一个分区读 FAT 起点, 也可用 `--lba` 显式指定. 这张盘是 FAT32, 起点为 63.
+
+### 验证正常关机后的数据
+
+1. 先在 Windows 的设备管理器中为这个硬件配置停用 NE2000. 用下面命令把测试程序放进启动组, 清掉旧的两个结果文件, 将副本传至板卡.
+2. 启动后等 Win32 对话框出现. 它会检查 CPUID, 从 ARM 的时钟读取耗时, 填写 1 MiB 再倒序核对, 写入 64 KiB 文件并重开校验, 再检查 1024 次 32 位端口往返. 关闭对话框后, 从开始菜单选择关机.
+3. 看到可以关闭电源的画面后再停进程并取回硬盘. `check_win95.py` 用 mtools 直接从盘中取报告, 在主机上独立计算每个双字.
+
+```sh
+python3 tools/prepare_win95.py original.img diagnostic.img
+rsync -azS diagnostic.img "$Z7_BOARD:/opt/ao486/"
+python3 tools/run.py disk --hdd diagnostic.img --ram 32 --writeback
+```
+
+```sh
+python3 tools/run.py stop
+rsync -azS "$Z7_BOARD:/opt/ao486/diagnostic.img" readback.img
+python3 tools/check_win95.py readback.img --export build/result
+```
+
+### 让 Win95 提供网页
+
+如果要在另一份盘上先配网卡, 用 `disk --hdd 配置盘文件名 --port 8086 --writeback` 启动. 在设备管理器中启用兼容 NE2000 的 ISA 网卡, 设 0x300 和 IRQ10, TCP/IP 选 DHCP. 用 `winipcfg` 看是否为 10.0.2.15, 完成正常关机, 用上面步骤取回已配置的盘. 再做成下面的联网副本.
+
+```sh
+python3 tools/prepare_win95.py configured.img server.img --web
+rsync -azS server.img "$Z7_BOARD:/opt/ao486/"
+python3 tools/run.py disk --hdd server.img --ram 32 --port 8086
+python3 tools/check_net.py --system 'Windows 95' --out build/win-net
+```
+
+当前这块板上准备好的联网盘叫 `win95-net-ready.img`, 在 `/opt/ao486` 下. 可直接用 `python3 tools/run.py disk --hdd win95-net-ready.img --port 8086`. 这份盘也保留了 `C:\Z7TEST.EXE`, 启动网页服务后仍可运行. 运行自动验收脚本时不要同时点击网页或另开自检, 脚本会逐次核对 ARM 上的全局端口计数.
+
+## 自动验收
+
+```sh
+make test
+make sim-net
+make sim-ddr
+```
+
+`make test` 包括主机工具正反测试, 端口握手, 缓存, 页表, 外设, NE2000, 两种 Verilator 整核模型与 x86 自检 ROM. `sim-net` 在主机经 libslirp 实测转发, ARP 和 DHCP. `sim-ddr` 用 2 MiB 小模型完成自迁移检查. 单独运行 `make test-host` 仅需要 Python. 以下命令要接板卡, 会重启 486. 全地址测试会覆写预留区. DOS 与 Linux 验收使用单独的 `ao486-check.img`.
+
+```sh
+python3 tools/run.py ddr --ram 128
+python3 tools/check_os.py --repeat 5 --out build/dos-on dos
+python3 tools/check_os.py --no-cache --repeat 5 --out build/dos-off dos
+python3 tools/check_os.py --ram 128 --big --out build/linux128 linux
+python3 tools/check_clock.py --seconds 15 --out build/clock.json
+python3 tools/run.py net --ram 128
+python3 tools/check_net.py --system Linux --count 96 --out build/netcheck
+```
+
+在发布包里也可以只用 Python 复核已导出的记录. 不用连板卡或准备 Windows 镜像.
+
+```sh
+python3 tools/check_win95.py ../../tests/fast
+python3 tools/check_net.py --replay ../../tests/fast/win-net/stress --system 'Windows 95'
+python3 tools/check_net.py --replay ../../tests/fast/net/stress --system Linux
+```
