@@ -27,7 +27,11 @@ def wait_for(board, text, timeout):
 
 
 def check(board, device, output):
-    boot(board, floppy=Path(__file__).resolve().parents[1] / "build" / "check.img", verify=True)
+    build = Path(__file__).resolve().parents[1] / "build"
+    boot(board, floppy=build / "cache.img", verify=True)
+    wait_for(board, "ABBB", 10)
+    print("一级缓存自修改代码检查通过")
+    boot(board, floppy=build / "check.img", verify=True)
     start = time.monotonic()
     wait_for(board, "BDPMV", 60)
     print(f"启动到 VGA 写完用时 {time.monotonic()-start:.2f} s")

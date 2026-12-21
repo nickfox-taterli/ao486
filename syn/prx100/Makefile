@@ -90,7 +90,7 @@ RTL = ../../rtl
 PC_RTL = $(wildcard pc/*.v $(RTL)/common/*.v $(RTL)/ao486/memory/*.v $(RTL)/ao486/pipeline/*.v \
 	$(addprefix $(RTL)/ao486/,ao486.v avalon_io.v exception.v global_regs.v) \
 	$(addprefix $(RTL)/soc/,pic/*.v pit/*.v rtc/*.v ps2/*.v vga/*.v hdd/*.v floppy/*.v pc_dma/*.v))
-PC_DEFS = -DAO486_TRACE -DAO486_FULL_IO -DAO486_PS2_BYTES -DAO486_VIDEO -I$(RTL)/ao486
+PC_DEFS = -DAO486_TRACE -DAO486_FULL_IO -DAO486_WRITE_THROUGH -DAO486_PS2_BYTES -DAO486_VIDEO -I$(RTL)/ao486
 
 .PHONY: lint
 lint:
@@ -111,6 +111,12 @@ FLOPPY ?= ../../sd/fd_1_44m/fdboot.img
 sim-boot: sim
 	python3 tools/firmware.py > build/init.cfg
 	build/sim/pc_sim build/init.cfg $(FLOPPY) $(CYCLES)
+
+.PHONY: sim-cache
+sim-cache: sim build/cache.img
+	python3 tools/firmware.py > build/init.cfg
+	build/sim/pc_sim build/init.cfg build/cache.img 10000000
+	test "$$(cat build/console.log)" = ABBB
 
 .PHONY: test-capture
 test-capture:
@@ -140,7 +146,7 @@ build/%.img: boot/%.S
 	truncate -s 1474560 $@
 
 .PHONY: check-board
-check-board: build/check.img
+check-board: build/check.img build/cache.img
 	python3 tools/check_pc.py
 
 .PHONY: linux

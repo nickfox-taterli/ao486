@@ -37,7 +37,13 @@ module tlb_memtype(
 
 assign cache_disable = (physical[31:4] >= 28'h000A000 && physical[31:4] < 28'h000C000);
 
+`ifdef AO486_WRITE_THROUGH
+// 指令缓存失效后会重新读外面, 看不到数据缓存里还没写回的字节.
+// 这里让数据缓存直写, Linux 修补代码后就能取到新指令.
+assign write_transparent = 1'b1;
+`else
 assign write_transparent = (physical[31:4] >= 28'h000A000 && physical[31:4] < 28'h000C000);
+`endif
 
 //------------------------------------------------------------------------------
 
