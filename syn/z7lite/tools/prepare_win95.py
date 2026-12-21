@@ -11,14 +11,20 @@ BUILD = Path(__file__).resolve().parents[1]/'build'
 STARTUP = 'WINDOWS/Start Menu/Programs/StartUp'
 
 
-def prepare(source, output, web=False, lba=None, startup=STARTUP, prx=False):
+def prepare(source, output, web=False, lba=None, startup=STARTUP, prx=False, prx_test=False):
     lba = partition(source, lba)
     startup = startup.strip('/')
     if not startup or any(c in startup for c in '*?:'):
         raise ValueError('请用从 C 盘根目录算起的启动组路径')
     target = f'::/{startup}/'
-    name = 'PRXPAIR.EXE' if prx else ('Z7WEB.EXE' if web else 'Z7TEST.EXE')
-    folder = BUILD.parents[1]/'prx100/build/wire' if prx else BUILD
+    if prx or prx_test:
+        name = 'PRXPAIR.EXE' if prx else 'PRXTEST.EXE'
+        folder = BUILD.parents[1]/'prx100/build'
+        if prx:
+            folder = folder/'wire'
+    else:
+        name = 'Z7WEB.EXE' if web else 'Z7TEST.EXE'
+        folder = BUILD
     binary = folder/name.lower()
     data = binary.read_bytes()
     if len(data)<512 or data[:2]!=b'MZ':
@@ -30,7 +36,8 @@ def prepare(source, output, web=False, lba=None, startup=STARTUP, prx=False):
         with source.open('rb') as src:
             shutil.copyfileobj(src, dst, 1024*1024)
     programs = ('Z7WEB.EXE', 'Z7TEST.EXE', 'PRXPAIR.EXE', 'PRXTEST.EXE')
-    for path in [target+f for f in programs] + ['::/'+f for f in FILES]:
+    results = FILES + ('PRXLOG.TXT','PRXDATA.BIN')
+    for path in [target+f for f in programs] + ['::/'+f for f in results]:
         exists = subprocess.run(['mdir','-i',device,path], stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL).returncode==0
         if exists:
@@ -51,9 +58,10 @@ def main():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument('--web',action='store_true',help='启动 Z7 网页服务, Win95 先配 DHCP')
     mode.add_argument('--prx',action='store_true',help='启动 PRX100 联调程序, Win95 先配 192.0.2.86/24')
+    mode.add_argument('--prx-test',action='store_true',help='启动 PRX100 Win32 读写自检')
     args = p.parse_args()
     try:
-        prepare(args.source,args.output,args.web,args.lba,args.startup,args.prx)
+        prepare(args.source,args.output,args.web,args.lba,args.startup,args.prx,args.prx_test)
     except (ValueError, OSError, subprocess.CalledProcessError) as e:
         raise SystemExit(str(e)) from None
 
