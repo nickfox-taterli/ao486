@@ -29,6 +29,9 @@
 module ao486 (
     input               clk,
     input               rst_n,
+`ifdef AO486_TRACE
+    output [127:0]      trace,
+`endif
     
     //--------------------------------------------------------------------------
     input               interrupt_do,
@@ -560,6 +563,9 @@ memory memory_inst(
 //------------------------------------------------------------------------------
 
 pipeline pipeline_inst(
+`ifdef AO486_TRACE
+    .trace                         (trace),
+`endif
     .clk                (clk),
     .rst_n              (rst_n),
     

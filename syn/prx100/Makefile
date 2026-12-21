@@ -43,3 +43,12 @@ test-fifo:
 	mkdir -p build
 	iverilog -g2012 -s fifo_tb -o build/fifo_tb ../../rtl/common/simple_fifo.v sim/fifo_tb.v
 	vvp build/fifo_tb
+
+CORE_FILES = $(wildcard ../../rtl/common/*.v ../../rtl/ao486/*.v ../../rtl/ao486/*/*.v)
+.PHONY: core
+core: build/ao486.dcp
+
+build/ao486.dcp: core.tcl core.xdc $(CORE_FILES)
+	mkdir -p build
+	$(BATCH) -log core.log -source ../core.tcl
+	test -s $@ && test -s build/ao486_stub.v

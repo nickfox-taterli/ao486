@@ -78,6 +78,10 @@ assign avalon_io_write = (address_out_of_bounds)? 1'b0 : avalon_io_write_reg;
 //------------------------------------------------------------------------------
 
 wire address_out_of_bounds =
+`ifdef AO486_FULL_IO
+    // 让外面的译码器也能接 COM1 和调试端口.
+    1'b0;
+`else
     (avalon_io_address >= 16'h0010 && avalon_io_address < 16'h0020) ||
     (avalon_io_address == 16'h0020 && avalon_io_byteenable[1:0] == 2'b00) ||
     (avalon_io_address >= 16'h0024 && avalon_io_address < 16'h0040) ||
@@ -95,6 +99,7 @@ wire address_out_of_bounds =
     (avalon_io_address >= 16'h03E0 && avalon_io_address < 16'h03F0) ||
     (avalon_io_address >= 16'h03F8 && avalon_io_address < 16'h8888) ||
     (avalon_io_address >= 16'h8890);
+`endif
     
 wire [31:0] avalon_io_readdata_final =
     (address_out_of_bounds)?            32'hFFFFFFFF :

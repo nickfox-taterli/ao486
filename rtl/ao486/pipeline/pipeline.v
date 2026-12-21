@@ -29,6 +29,9 @@
 module pipeline(
     input           clk,
     input           rst_n,
+`ifdef AO486_TRACE
+    output reg [127:0] trace,
+`endif
     
     //to memory
     output              pr_reset,
@@ -268,12 +271,6 @@ module pipeline(
 
 //------------------------------------------------------------------------------
 
-// synthesis translate_off
-wire _unused_ok = &{ 1'b0, SW[16:7], 1'b0 };
-// synthesis translate_on
-
-//------------------------------------------------------------------------------
-
 assign prefetch_cpl = cpl;
 
 //------------------------------------------------------------------------------ pipeline state
@@ -426,6 +423,11 @@ wire [31:0] edi;
 
 wire [15:0] es;
 wire [15:0] cs;
+`ifdef AO486_TRACE
+// 锁一份调试快照, 读寄存器时不让板级总线拖慢流水线.
+always @(posedge clk)
+    trace <= {esp, eax, exc_vector, exc_init, iflag, vmflag, cr0_cd, cr0_nw, cr0_pg, cr0_pe, real_mode, cs, eip};
+`endif
 wire [15:0] ss;
 wire [15:0] ds;
 wire [15:0] fs;
