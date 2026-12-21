@@ -1,4 +1,5 @@
 #include "timer.h"
+#include "input.h"
 #include "vga.h"
 #include <cassert>
 #include <cstdio>
@@ -53,7 +54,32 @@ static void test_vga() {
     for(int i=0;i<16;++i) assert(v.read(0xa0000+i)==5*i);
 }
 
+static void test_input() {
+    Interrupts pic;
+    Kbc k;
+    k.data(0xff);
+    assert(k.read(false)==0xfa && k.read(false)==0xaa);
+    k.command(0xd4);
+    k.data(0xf4);
+    k.advance(16,pic);
+    assert(k.read(true)&32);
+    assert(k.read(false)==0xfa && pic.slave.irr==16);
+    k.mouse(-10,20,1);
+    assert(k.read(false)==25 && k.read(false)==246 && k.read(false)==20);
+    k.keys.push_back(0x1e);
+    k.advance(2400,pic);
+    assert(k.read(false)==0x1e && pic.master.irr==2);
+    Serial s;
+    s.write(4,0x1a);
+    assert(s.read(6)==0x90);
+    s.write(1,1);
+    s.write(0,'A');
+    s.advance(pic);
+    assert(s.read(2)==4 && s.read(0)=='A' && s.read(2)==1);
+}
+
 int main() {
+    test_input();
     test_vga();
     test_timer();
     puts("PS devices PASS");
