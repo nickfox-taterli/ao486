@@ -7,6 +7,7 @@ PC_HZ = $(shell echo $$((1000000000 / $(PC_DIV))))
 SERIAL ?=
 RAM ?= 64
 DEVICE ?= /dev/video0
+MINGW_CC ?= i686-w64-mingw32-gcc
 JTAG = $(if $(SERIAL),--serial $(SERIAL))
 CHECK = $(JTAG) --device $(DEVICE)
 BATCH = cd build && TMPDIR=$$PWD $(VIVADO) -mode batch -nojournal -notrace
@@ -173,6 +174,17 @@ run-linux: linux-loader
 .PHONY: linux
 linux: linux-loader
 	bash linux/build.sh
+
+.PHONY: win95-test
+win95-test: build/prxtest.exe
+
+build/prxtest.exe: win95/prxtest.c
+	mkdir -p build
+	$(MINGW_CC) -march=i486 -msoft-float -Wall -Wextra -Os -ffreestanding -fno-stack-protector \
+		-nostdlib -mwindows -Wl,-e,_start,--major-subsystem-version,4,--minor-subsystem-version,0 \
+		-Wl,--major-os-version,4,--minor-os-version,0,--disable-dynamicbase,--disable-nxcompat \
+		-Wl,--no-insert-timestamp -s -o $@ $< -lkernel32 -luser32
+	! objdump -d $@ | grep -E '\b(endbr32|cmov[a-z]+|cmpxchg8b|sysenter|xmm[0-9]+)\b'
 
 .PHONY: FORCE test-autoboot
 build/clock: FORCE
