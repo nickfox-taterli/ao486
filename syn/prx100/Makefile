@@ -142,3 +142,7 @@ build/%.img: boot/%.S
 .PHONY: check-board
 check-board: build/check.img
 	python3 tools/check_pc.py
+
+.PHONY: linux
+linux: linux-loader
+	bash linux/build.sh

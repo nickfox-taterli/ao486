@@ -1,0 +1,21 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sysfs /sys
+/bin/busybox mount -t devtmpfs devtmpfs /dev
+/bin/busybox mount -t tmpfs tmpfs /tmp
+dmesg -n 4
+hostname prx100
+report() {
+    echo
+    uname -a
+    grep -E '^(vendor_id|cpu family|model name|fpu[[:space:]]|bogomips)' /proc/cpuinfo
+    free
+    uptime
+}
+report >/dev/ttyS0
+clear
+report
+echo
+export PS1='ao486:/# '
+exec /bin/busybox setsid /bin/busybox cttyhack /bin/sh -i
