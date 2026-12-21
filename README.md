@@ -1,6 +1,7 @@
 ### Xilinx 7 系列开发板
 
 - [PRX100-D 移植和实板验收](syn/prx100/README.md) 使用 XC7A100T, DDR3 和 HDMI. 下载后自动进入 FreeDOS, 也能通过 JTAG 装载 Linux 或为 Windows 95 按需供盘.
+- [Z7-Lite 移植和实板验收](syn/z7lite/README.md) 使用 XC7Z010. PL 跑 486 指令和缓存, PS 负责页表遍历和 PC 外设. 通过百兆以太网操作 FreeDOS, Linux 或 Windows 95, 还能访问 486 客机提供的网页.
 
 ### Description
 
