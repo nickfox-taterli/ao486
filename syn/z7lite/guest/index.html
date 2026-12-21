@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang=zh-CN>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width, initial-scale=1">
+<title>ao486 / Z7-Lite</title>
+<style>
+:root{--paper:#f4f3ed;--fg:#112923;--line:#c3cec7;--green:#116549;--dim:#53645d;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--fg);font:15px/1.55 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:5vh 26px}
+header,footer,.row,section{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{border-bottom:2px solid;padding-bottom:16px}
+strong{font:700 25px var(--mono);letter-spacing:-1px}
+small{font:14px var(--mono);letter-spacing:0;color:var(--dim)}
+#state{font-size:13px;color:var(--green);background:#daebde;border-radius:50px;padding:5px 13px}
+h1{margin:34px 0 0;font-size:clamp(25px,5vw,38px);font-weight:650;letter-spacing:-1px}
+p{color:var(--dim);margin:8px 0 24px}
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1px;border-radius:12px;overflow:hidden;background:#376055}
+.grid div{background:#11362d;color:#ddf5df;padding:18px 20px}
+label{display:block;font-size:13px}
+b{font:600 clamp(16px,3vw,24px) var(--mono);display:block;margin-top:5px}
+section{border-bottom:1px solid var(--line);padding:27px 0;flex-wrap:wrap}
+h2{margin:0 0 6px;font-size:19px}
+output{color:var(--dim);font-size:14px}
+output.ok{color:var(--green)}
+button{font:600 14px system-ui,sans-serif;color:white;background:var(--green);border:none;border-radius:7px;cursor:pointer;padding:11px 18px;min-width:125px}
+button:hover{background:#094a35}
+button:disabled{cursor:progress;opacity:.45}
+.row{gap:25px;font:15px var(--mono);flex-wrap:wrap;margin:14px 0 6px}
+code{background:#e1e7de;padding:3px 6px;border-radius:4px;font:14px var(--mono)}
+footer{font:13px var(--mono);margin-top:20px;flex-wrap:wrap;color:var(--dim)}
+@media(max-width:580px){.grid{grid-template-columns:1fr}.grid div{display:flex;align-items:center;justify-content:space-between;padding:11px 18px}b{margin:0}.row{gap:10px}button{width:100%}main{padding:4vh 17px}strong{font-size:21px}}
+</style>
+<main>
+<header><strong>ao486 <small>/ Z7-Lite</small></strong><span id=state>等待客机响应</span></header>
+<h1>486 客机在线测试</h1>
+<p>这页由板上的 i486 Linux 通过 NE2000 发出. 浏览器会独立核对每次返回的数据.</p>
+<div class=grid>
+<div><label>处理器标识</label><b id=cpu>…</b></div>
+<div><label>Linux 内核</label><b id=kernel>…</b></div>
+<div><label>客机总内存</label><b id=ram>…</b></div>
+</div>
+<section>
+<div><h2>PL 与 ARM 端口往返</h2>
+<div class=row><span>OUT <code id=seed>--------</code></span> <span>IN <code id=answer>--------</code></span></div>
+<output id=link>客机准备中</output></div>
+<button id=probe>重新测试</button>
+</section>
+<section>
+<div><h2>64 KiB 数据传输</h2>
+<output id=file>让 486 现场生成 16,384 个字, 逐个对照.</output></div>
+<button id=block>传输并核对</button>
+</section>
+<footer><span>XC7Z010 / i486 / 10.0.2.15</span><span id=seq>NE2000 / IRQ10</span></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id), hex=x=>(x>>>0).toString(16).padStart(8,"0");
+async function run(type){
+  const out=el(type==="probe"?"link":"file");
+  const seed=crypto.getRandomValues(new Uint32Array(1))[0];
+  document.querySelectorAll("button").forEach(b=>b.disabled=true);
+  out.className=""; out.value="正在等客机返回数据…";
+  try{
+    const start=performance.now();
+    const r=await fetch("/"+type+"/"+hex(seed),{cache:"no-store"});
+    if(!r.ok)throw Error("HTTP "+r.status);
+    if(type==="probe"){
+      const d=await r.json();
+      let v=seed;
+      for(let i=0;i<1024;i++){
+        const x=v^(i*1777);
+        v=((x<<7|x>>>25)+0x01048610)>>>0;
+      }
+      el("seed").textContent=hex(seed); el("answer").textContent=d.answer;
+      if(!d.ok||d.count!==1024||d.seed!==hex(seed)||d.answer!==hex(v))throw Error("端口数据不符");
+      el("cpu").textContent=d.vendor;
+      el("ram").textContent=d.ram_kib.toLocaleString()+" KiB";
+      el("kernel").textContent=d.kernel;
+      el("seq").textContent="NE2000 / IRQ10 / #"+d.request;
+      out.value="1024 轮全部通过, ARM 计时 "+d.ms+" ms";
+    }else{
+      const data=new DataView(await r.arrayBuffer());
+      const ms=Math.round(performance.now()-start);
+      if(data.byteLength!==65536)throw Error("长度不符");
+      for(let i=0;i<16384;i++)
+        if(data.getUint32(i*4,true)!==((Math.imul(i,0x9e3779b9)^(i>>>1)^seed)>>>0))throw Error("第 "+i+" 个字不符");
+      out.value="16,384 个字全部通过, 浏览器计时 "+ms+" ms";
+    }
+    out.className="ok"; el("state").textContent="核对通过";
+  }catch(e){out.value=String(e);el("state").textContent="测试未通过"}
+  finally{document.querySelectorAll("button").forEach(b=>b.disabled=false)}
+}
+el("probe").onclick=()=>run("probe");
+el("block").onclick=()=>run("block");
+run("probe");
+</script>
+</html>

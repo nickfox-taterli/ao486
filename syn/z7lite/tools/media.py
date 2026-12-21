@@ -40,7 +40,10 @@ if __name__ == '__main__':
     p.add_argument('--initrd', type=Path)
     p.add_argument('--ram', type=int, default=32)
     p.add_argument('--append', default=bzboot.CMDLINE)
+    p.add_argument('--nic', action='store_true')
     args = p.parse_args()
+    if args.nic:
+        args.append += ' ether=10,0x300,eth0'
     if args.kernel:
         linux(args.output, args.kernel, args.initrd, args.ram, args.append)
     else:

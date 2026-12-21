@@ -191,3 +191,28 @@ sim-net: build/net-test
 build/net-test: sim/net.cpp ps/network.h ps/ne2000.h
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) $< -ldl -o $@
+
+.PHONY: net
+net: build/net/bzImage
+	$(MAKE) -C ../prx100 linux-loader
+	$(MAKE) build/net-$(RAM).az7
+
+build/net/bzImage: guest/kernel.sh ../prx100/linux/config.sh
+	mkdir -p build
+	bash guest/kernel.sh
+
+build/net/z7httpd: guest/web.c guest/index.html build/net/bzImage
+	cd guest && ld -m elf_i386 -r -b binary index.html -o ../build/net/index.o
+	$(LINUX)/output/bin/musl-gcc -march=i486 -Os -Wall -Wextra -fno-stack-protector -fcf-protection=none \
+		-static -no-pie -Wl,-z,noexecstack -s -o $@ $< build/net/index.o
+	! objdump -d $@ | grep -E '\b(endbr32|cmov[a-z]+|cmpxchg8b|sysenter)\b'
+
+build/net/initramfs.cpio.gz: build/net/z7httpd ../prx100/linux/init ../prx100/linux/files
+	sed -e 's/hostname prx100/hostname z7lite/' -e '/^export PS1/i /bin/z7httpd >/dev/ttyS0 2>\&1 \&' ../prx100/linux/init > build/net/init
+	sed 's@/init init @/init $(CURDIR)/build/net/init @' ../prx100/linux/files > build/net/files
+	echo 'file /bin/z7httpd $(CURDIR)/build/net/z7httpd 755 0 0' >>build/net/files
+	cd $(LINUX) && linux-5.15.180/usr/gen_init_cpio $(CURDIR)/build/net/files > $(CURDIR)/build/net/initramfs.cpio
+	gzip -9nc build/net/initramfs.cpio > $@
+
+build/net-%.az7: build/net/initramfs.cpio.gz build/net/bzImage tools/media.py ../prx100/build/linux.img
+	python3 tools/media.py $@ --ram $* --kernel build/net/bzImage --initrd $< --nic
