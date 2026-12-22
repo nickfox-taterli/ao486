@@ -144,7 +144,7 @@ def connections(packets):
     return sessions
 
 
-def evidence(root, recheck=True):
+def evidence(root, recheck=True, page=None):
     obj=json.loads((root/"pair.json").read_bytes())
     block=(root/"block.bin").read_bytes()
     if recheck:
@@ -166,6 +166,8 @@ def evidence(root, recheck=True):
         if uri=="/":
             if port!=80 or "双机联调".encode() not in body:
                 raise ValueError("主页面内容或端口不对")
+            if homepage or (page is not None and body != page):
+                raise ValueError("实线记录中的联调页重复或与指定页面不同")
             homepage=True
         else:
             routes[port].append((uri,body))
@@ -194,4 +196,6 @@ def evidence(root, recheck=True):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("folder",type=Path)
-    evidence(p.parse_args().folder)
+    p.add_argument("--page", type=Path, help="还要逐字节核对客机提供的 HTML 文件")
+    args=p.parse_args()
+    evidence(args.folder, page=args.page.read_bytes() if args.page else None)
