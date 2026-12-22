@@ -93,6 +93,8 @@ z7_patch() {
     fi
 }
 z7_patch a9
+# 只有普通 RAM 和 ISA IDE 能一起快传. 比较时用 Z7_PIO_SINGLE 恢复逐字访问.
+z7_patch pio
 for name in z7io.h z7io.c; do
     cmp -s "$root/tools/$name" "hw/net/$name" || cp "$root/tools/$name" "hw/net/"
 done

@@ -1,0 +1,150 @@
+--- a/include/hw/ide/isa.h
++++ b/include/hw/ide/isa.h
+@@ -14,6 +14,8 @@
+ #define TYPE_ISA_IDE "isa-ide"
+ OBJECT_DECLARE_SIMPLE_TYPE(ISAIDEState, ISA_IDE)
+
++unsigned z7_isa_pio(MemoryRegion *mr, uint8_t *ram, unsigned words, bool out);
++
+ ISADevice *isa_ide_init(ISABus *bus, int iobase, int iobase2, int irqnum,
+                         DriveInfo *hd0, DriveInfo *hd1);
+
+--- a/hw/ide/isa.c
++++ b/hw/ide/isa.c
+@@ -25,6 +25,7 @@
+
+ #include "qemu/osdep.h"
+ #include "hw/isa/isa.h"
++#include "qemu/bswap.h"
+ #include "hw/qdev-properties.h"
+ #include "migration/vmstate.h"
+ #include "qapi/error.h"
+@@ -46,6 +47,42 @@
+     uint32_t  iobase2;
+     uint32_t  irqnum;
+ };
++
++/* 调用时已持有 BQL. 每个字仍走 IDE 现成的读写函数, 最后一个字交给原来的循环处理.
++ * 这样成批传数据时不会触发下一个扇区的回调, 端口的方向和 DRQ 也由原来的设备检查. */
++unsigned z7_isa_pio(MemoryRegion *mr, uint8_t *ram, unsigned words, bool out)
++{
++    Object *parent = OBJECT(mr)->parent;
++    ISAIDEState *ide;
++    IDEState *s;
++    unsigned room;
++
++    if (!parent || !object_dynamic_cast(parent, TYPE_ISA_IDE)) {
++        return 0;
++    }
++    ide = ISA_IDE(parent);
++    if (!ide->bus.portio_list.nr || ide->bus.portio_list.regions[0] != mr) {
++        return 0;
++    }
++    s = ide_bus_active_if(&ide->bus);
++    if (!(s->status & DRQ_STAT) || s->io8 ||
++        !s->data_ptr || s->data_ptr >= s->data_end) {
++        return 0;
++    }
++    room = (s->data_end - s->data_ptr) / 2;
++    if (room < 2) {
++        return 0;
++    }
++    words = MIN(words, room - 1);
++    for (unsigned n = 0; n < words; n++) {
++        if (out) {
++            ide_data_writew(&ide->bus, ide->iobase, lduw_le_p(ram + n * 2));
++        } else {
++            stw_le_p(ram + n * 2, ide_data_readw(&ide->bus, ide->iobase));
++        }
++    }
++    return words;
++}
+
+ static void isa_ide_reset(DeviceState *d)
+ {
+--- a/target/i386/helper.h
++++ b/target/i386/helper.h
+@@ -78,6 +78,7 @@
+ DEF_HELPER_2(inb, tl, env, i32)
+ DEF_HELPER_3(outw, void, env, i32, i32)
+ DEF_HELPER_2(inw, tl, env, i32)
++DEF_HELPER_3(z7_pio, tl, env, tl, i32)
+ DEF_HELPER_3(outl, void, env, i32, i32)
+ DEF_HELPER_2(inl, tl, env, i32)
+ DEF_HELPER_FLAGS_3(check_io, TCG_CALL_NO_WG, void, env, i32, i32)
+--- a/target/i386/tcg/system/misc_helper.c
++++ b/target/i386/tcg/system/misc_helper.c
+@@ -26,6 +26,44 @@
+ #include "exec/cputlb.h"
+ #include "tcg/helper-tcg.h"
+ #include "hw/i386/apic.h"
++#include "hw/isa/isa.h"
++#include "hw/ide/isa.h"
++
++/* 原循环先访问一个字, 此处只尝试当前页内后续的普通 RAM.
++ * TLB 带有断点, 脏页保护或设备映射时拿不到直连指针, 让原来的逐字路径接手. */
++target_ulong helper_z7_pio(CPUX86State *env, target_ulong addr, uint32_t mode)
++{
++    bool out = mode & 0x100;
++    unsigned port = env->regs[R_EDX] & 0xffff;
++    unsigned n = env->regs[R_ECX] & 0xffff;
++    unsigned offset = addr & ~TARGET_PAGE_MASK;
++    hwaddr start, len = 2;
++    MemoryRegion *mr;
++    void *ram;
++
++    if (port != 0x1f0 || n < 8 || env->df != 1 || offset < 2 ||
++        (addr & 1) || qemu_tcg_mttcg_enabled()) {
++        return 0;
++    }
++    /* CX 低 16 位清零时, REP 要回到主循环响应中断. 也别跨过 DI 或 SI 的回绕点. */
++    n = MIN(n - 1, (TARGET_PAGE_SIZE - offset) / 2);
++    if (mode & 0x200) {
++        unsigned index = env->regs[out ? R_ESI : R_EDI] & 0xffff;
++        n = MIN(n, (65536 - index) / 2);
++    }
++    if (n < 4) {
++        return 0;
++    }
++    BQL_LOCK_GUARD();
++    mr = address_space_translate(&address_space_io, port, &start, &len, out,
++                                 cpu_get_mem_attrs(env));
++    if (start || len < 2) {
++        return 0;
++    }
++    ram = tlb_vaddr_to_host(env, addr, out ? MMU_DATA_LOAD : MMU_DATA_STORE,
++                            mode & 0xff);
++    return ram ? z7_isa_pio(mr, ram, n, out) : 0;
++}
+
+ void helper_outb(CPUX86State *env, uint32_t port, uint32_t data)
+ {
+--- a/target/i386/tcg/translate.c
++++ b/target/i386/tcg/translate.c
+@@ -1397,6 +1397,26 @@
+     fn(s, ot, dshift);
+     tcg_gen_mov_tl(cpu_regs[R_ECX], cx_next);
+     gen_update_cc_op(s);
++
++#if !defined(CONFIG_USER_ONLY) && !defined(TARGET_X86_64) && !defined(CONFIG_PLUGIN)
++    /* 先让原指令处理权限, 首字和异常. 只在本来就能连跑多次时才成批搬运. */
++    if (can_loop && (fn == gen_ins || fn == gen_outs) && ot == MO_16 &&
++        !(s->flags & HF_IOBPT_MASK) && !g_getenv("Z7_PIO_SINGLE")) {
++        bool out = fn == gen_outs;
++        int mode = s->mem_index | (out ? 0x100 : 0) |
++                   (s->aflag == MO_16 ? 0x200 : 0);
++        if (out) {
++            gen_string_movl_A0_ESI(s);
++        } else {
++            gen_string_movl_A0_EDI(s);
++        }
++        gen_helper_z7_pio(s->T0, tcg_env, s->A0, tcg_constant_i32(mode));
++        tcg_gen_sub_tl(cx_next, cx_next, s->T0);
++        tcg_gen_mov_tl(cpu_regs[R_ECX], cx_next);
++        tcg_gen_shli_tl(s->T0, s->T0, 1);
++        gen_op_add_reg(s, s->aflag, out ? R_ESI : R_EDI, s->T0);
++    }
++#endif
+
+     /* Leave if REP condition fails.  */
+     if (is_repz_nz) {
