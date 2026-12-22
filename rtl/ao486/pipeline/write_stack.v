@@ -65,14 +65,48 @@ module write_stack(
 
 //------------------------------------------------------------------------------ stack
 
-wire [2:0]  wr_push_length_minus_1;
-
 assign wr_stack_esp = (ss_cache[`DESC_BIT_D_B])? wr_stack_offset : { esp[31:16], wr_stack_offset[15:0] };
 
 assign wr_push_linear = ss_base + wr_stack_offset;
 
 assign wr_push_length = (wr_push_length_word || (~(wr_push_length_dword) && wr_operand_16bit))?  3'd2 : 3'd4;
 
+assign wr_new_stack_esp = (glob_descriptor[`DESC_BIT_D_B])? wr_stack_offset : { esp[31:16], wr_stack_offset[15:0] };
+
+assign wr_new_push_linear = glob_desc_base + wr_stack_offset;
+
+
+`ifdef AO486_HP
+// 7010 上长度译码出来得晚. 先算到段尾还有多少字节, 最后只用长度挑低两位的结果.
+function z7_stack_fault;
+    input [31:0] offset, limit;
+    input down, wide, two;
+    reg [32:0] room;
+    reg past_top, near_top;
+    begin
+        room = {1'b0,limit} - {1'b0,offset};
+        // 向下扩展的段要求首字节高于界限. 段顶由 D/B 选择 0xffff 或 0xffffffff.
+        past_top = !wide && |offset[31:16];
+        near_top = &offset[15:2] && (!wide || &offset[31:16]);
+        if(down)
+            z7_stack_fault = !room[32] || past_top ||
+                             (near_top && (two ? &offset[1:0] : |offset[1:0]));
+        else
+            z7_stack_fault = room[32] ||
+                             (!(|room[31:2]) && (two ? !(|room[1:0]) : !(&room[1:0])));
+    end
+endfunction
+
+assign wr_new_push_ss_fault = wr_new_push_ss_fault_check &&
+    (glob_descriptor[43] || !glob_descriptor[41] ||
+     z7_stack_fault(wr_stack_offset,glob_desc_limit,!glob_descriptor[43] && glob_descriptor[42],
+                    glob_descriptor[`DESC_BIT_D_B],wr_push_length[1]));
+
+assign wr_push_ss_fault = wr_push_ss_fault_check &&
+    z7_stack_fault(wr_stack_offset,ss_limit,!ss_cache[43] && ss_cache[42],
+                   ss_cache[`DESC_BIT_D_B],wr_push_length[1]);
+`else
+wire [2:0]  wr_push_length_minus_1;
 assign wr_push_length_minus_1 =  wr_push_length - 3'd1;
 
 //------------------------------------------------------------------------------ write_new_stack_virtual
@@ -80,11 +114,6 @@ assign wr_push_length_minus_1 =  wr_push_length - 3'd1;
 wire [31:0] w_new_upper_limit;
 wire        w_new_push_not_fit;
 wire        w_new_push_limit_overflow;
-
-assign wr_new_stack_esp = (glob_descriptor[`DESC_BIT_D_B])? wr_stack_offset : { esp[31:16], wr_stack_offset[15:0] };
-
-assign wr_new_push_linear = glob_desc_base + wr_stack_offset;
-
 
 assign w_new_upper_limit = (glob_descriptor[`DESC_BIT_D_B])? 32'hFFFFFFFF : 32'h0000FFFF; //d-b
 
@@ -121,6 +150,8 @@ assign wr_push_ss_fault = wr_push_ss_fault_check && (w_push_not_fit || w_push_li
 
 //------------------------------------------------------------------------------
 
+`endif
+
 // synthesis translate_off
 wire _unused_ok = &{ 1'b0, glob_descriptor[63:55], glob_descriptor[53:44], glob_descriptor[40:0], esp[15:0], ss_cache[63:55], ss_cache[53:44], ss_cache[41:0], 1'b0 };
 // synthesis translate_on
@@ -128,4 +159,3 @@ wire _unused_ok = &{ 1'b0, glob_descriptor[63:55], glob_descriptor[53:44], glob_
 //------------------------------------------------------------------------------
 
 endmodule
-

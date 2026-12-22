@@ -341,6 +341,10 @@ test-desk:
 tcg-a9:
 	bash tools/build_tcg.sh
 
+.PHONY: prove-stack
+prove-stack:
+	yosys -s sim/stack.ys
+
 .PHONY: sim-mult
 sim-mult: sim/mult.v ../../rtl/common/simple_mult.v
 	mkdir -p build

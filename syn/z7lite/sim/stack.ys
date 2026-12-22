@@ -1,0 +1,10 @@
+# 对照原来的写栈检查. 包括寄存器值, 线性地址, 写入长度和两条段错误信号.
+read_verilog -I../../rtl/ao486 ../../rtl/ao486/pipeline/write_stack.v
+rename write_stack initial_stack
+read_verilog -DAO486_HP -I../../rtl/ao486 ../../rtl/ao486/pipeline/write_stack.v
+proc
+opt_clean
+equiv_make initial_stack write_stack check
+hierarchy -top check
+equiv_simple
+equiv_status -assert
