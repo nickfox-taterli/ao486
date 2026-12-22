@@ -154,6 +154,7 @@ function update(s){
   $('chord').hidden=windows;
   $('guest').hidden=!(s.run&&s.profile?.web&&(s.pl?.http||s.bridge?.http));
   $('pair').hidden=$('guest').hidden||!s.pair;
+  $('report').hidden=!s.report;
   if(!s.run){
     $('cover').hidden=false;
     $('cover').querySelector('strong').textContent=s.error?'启动失败':s.id?'本次会话已结束':'控制台已连接';

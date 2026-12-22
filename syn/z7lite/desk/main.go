@@ -137,6 +137,17 @@ func (m *manager) proxy(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(resp.StatusCode)
 	io.Copy(w, io.LimitReader(resp.Body, 1<<20))
 }
+// 这份报告来自解压后的双机包. 只开放这一份文件, 不把硬盘目录当网站根目录.
+const reportName = "results.html"
+
+func serveReport(w http.ResponseWriter, r *http.Request) {
+	if !regular(reportName) {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeFile(w, r, reportName)
+}
+
 func (m *manager) routes() http.Handler {
 	var stats load
 	mux := http.NewServeMux()
@@ -144,6 +155,7 @@ func (m *manager) routes() http.Handler {
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		status := m.status()
 		status["board"] = stats.read()
+		status["report"] = regular(reportName)
 		reply(w, status)
 	})
 	mux.HandleFunc("GET /api/frame", func(w http.ResponseWriter, r *http.Request) {
@@ -254,6 +266,7 @@ func (m *manager) routes() http.Handler {
 		mux.HandleFunc(p, m.proxy)
 	}
 	mux.HandleFunc("GET /pair/", m.pairPage)
+	mux.HandleFunc("GET /results.html", serveReport)
 	mux.Handle("GET /", http.FileServer(http.FS(assets)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

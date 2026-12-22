@@ -29,6 +29,9 @@ def install(board,a9):
             path=BUILD.parents[1]/'prx100/build/linux/bzImage'
         if path.is_file():
             files.append(path)
+    report=BUILD.parents[2]/'results.html'
+    if report.is_file():
+        files.append(report)
     probe=BUILD/'board/probe'
     if probe.is_file():
         files.append(probe)
