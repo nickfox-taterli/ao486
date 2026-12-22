@@ -22,6 +22,7 @@ import firmware
 import hdmi_stream
 import inputs
 import ide_host
+import packed
 import pcctl
 import view
 import wire
@@ -177,6 +178,38 @@ class Dummy:
         return self.mem.get(addr, bytes(length))
 
 
+class PackedBoard(Dummy):
+    def __init__(self):
+        super().__init__()
+        self.tag = 0
+        self.params = 0
+        self.phy = 0x4e45 << 112
+
+    def register(self, addr, val=None):
+        if addr == 14:
+            if val is not None:
+                assert self.control & 35 == 33
+                self.params = val
+            return self.tag | self.params
+        if addr in (3, 15):
+            return 0
+        if addr == 0 and val == 0:
+            self.params = 0
+        return super().register(addr, val)
+
+    def registers(self, pairs):
+        self.init = list(pairs)
+        for addr, val in self.init:
+            if addr < 256:
+                self.register(addr, val)
+
+    def read(self, addr, length):
+        for pos, data in self.mem.items():
+            if pos <= addr and addr+length <= pos+len(data):
+                return data[addr-pos:addr-pos+length]
+        raise AssertionError(addr)
+
+
 class HostTest(unittest.TestCase):
     def test_wire_send(self):
         sock = Mock()
@@ -245,6 +278,31 @@ class HostTest(unittest.TestCase):
             pcctl.boot(dev, floppy=None, hdd=path, verify=True)
             self.assertEqual(dev.lines, (32 * 1048576 + 516096) // 16)
             self.assertEqual(dev.mem[(32 << 20) + 65536], bytes([78]) * 512)
+
+    def test_packed_boot(self):
+        dev = PackedBoard()
+        dev.control = 0x2003
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d)/"a.img"
+            dest = Path(d)/"a.p4k"
+            src.write_bytes(b"K"*8192)
+            packed.create(src, dest, chs=(2081, 16, 63))
+            volume = packed.Volume(dest)
+            with self.assertRaisesRegex(RuntimeError, "program-packed"):
+                pcctl.boot(dev, floppy=None, volume=volume)
+            dev.tag = packed.IDENT<<88
+            for options in (dict(hdd=src), dict(remote=True), dict(chs=[1,1,1]), dict(ram=33)):
+                with self.assertRaises(ValueError):
+                    pcctl.boot(dev, volume=volume, **options)
+            self.assertEqual(dev.control, 0x2003)
+            self.assertEqual(dev.mem, {})
+            pcctl.boot(dev, floppy=None, volume=volume, verify=True, ethernet=True)
+            self.assertEqual(dev.control, 0x2033)
+            self.assertEqual(dev.lines, volume.base >> 4)
+            self.assertEqual(dev.init[:3], [(0, 0), (0, 0x2031), (14, volume.config())])
+            self.assertEqual(dict(dev.init)[0x306], 0)
+            self.assertEqual(dev.read(volume.base, 4096), volume.header)
+            self.assertNotIn(firmware.FD_BASE, dev.mem)
 
     def test_ethernet(self):
         dev = Dummy()

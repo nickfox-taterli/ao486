@@ -96,17 +96,24 @@ def cmos(chs, ram_mib, floppy, now):
     return table
 
 
-def setup(hz, ram_mib=32, chs=EMPTY_CHS, floppy=True, remote=False, now=None, ethernet=False):
+def setup(hz, ram_mib=32, chs=EMPTY_CHS, floppy=True, remote=False, now=None, ethernet=False, packed=None):
     if not 16 <= ram_mib <= 224:
         raise ValueError("内存大小须在 16 到 224 MiB 之间")
     cyl, heads, spt = chs
     if not (1 <= cyl <= 65535 and 1 <= heads <= 16 and 1 <= spt <= 63):
         raise ValueError("CHS 超出控制器范围")
-    if not remote and (ram_mib << 20) + cyl * heads * spt * 512 > FD_BASE:
+    if packed is not None and (remote or not 0 < packed < 1 << 68 or cyl*heads*spt > 1 << 23):
+        raise ValueError("压缩盘不能和主机供盘同时启用, 容量上限 4 GiB")
+    if not remote and packed is None and (ram_mib << 20) + cyl * heads * spt * 512 > FD_BASE:
         raise ValueError("硬盘超出 DDR 剩余空间, 可用主机模式")
     control = (ram_mib << 8) | (int(ethernet) << 4) | (int(remote) << 2) | 1
+    if packed is not None:
+        control |= 32
     yield 0, 0
     yield 0, control
+    # 先解除复位, 等压缩盘记下页表位置之后再放行 CPU.
+    if packed is not None:
+        yield 14, packed
     # 软驱接口的等待寄存器只有 16 位. 虚拟介质没有机械寻道时间.
     params = [int(floppy), 0, 80, 18, 2880, 2, FD_BASE >> 9, hz // 10000,
               hz // 1000, hz // 600, hz // 500, hz // 2000, 0x80 if floppy else 0x20]
@@ -114,7 +121,7 @@ def setup(hz, ram_mib=32, chs=EMPTY_CHS, floppy=True, remote=False, now=None, et
         yield 0x200 + i, min(val, 65535) if 7 <= i <= 11 else val
     for value in identify(chs):
         yield 0x300, value
-    params = [cyl, heads, spt, heads*spt, cyl*heads*spt, 0 if remote else ram_mib << 11]
+    params = [cyl, heads, spt, heads*spt, cyl*heads*spt, 0 if remote or packed is not None else ram_mib << 11]
     for i, val in enumerate(params, 1):
         yield 0x300 + i, val
     yield 0x180, hz - 1

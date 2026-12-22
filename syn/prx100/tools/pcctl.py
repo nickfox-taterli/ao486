@@ -8,6 +8,7 @@ import time
 
 import bzboot
 import ide_host
+import packed
 import wire
 from board import Board
 from inputs import keyboard, mouse, text_keys
@@ -35,6 +36,10 @@ def status(board):
               f"写 {cache >> 64 & 0xffffffff} 外部写 {cache >> 96}")
     print(f"磁盘 读 {disk >> 64 & 0xffffffff} 写 {disk >> 96} 扇区  "
           f"LBA {disk >> 32 & 0xffffffff}  状态 {disk & 0xffff:04x}")
+    if control & 32:
+        stats = packed.counters(board)
+        print("压缩盘 页 {pages} 查表 {maps} 解压 {inflates} 读 {reads} 写 {writes} 行  "
+              "可写页 已用 {used} 剩余 {free}  状态 {state} 错误 {fault}".format(**stats))
     print(f"CH9350L 字节 {usb & 0xffffffff} 键盘 {usb >> 32 & 0xffff} 鼠标 {usb >> 48 & 0xffff} "
           f"异常 {usb >> 64 & 0xffff} 状态包 {usb >> 80 & 0xffff} 末四字节 {usb >> 96:08x}")
     if control & 16:
@@ -48,10 +53,12 @@ def status(board):
           f"缺行 {video >> 112}", flush=True)
 
 
-def upload(board, path, address, verify, cleared=False):
+def upload(board, path, address, verify, cleared=False, offset=0):
     sent = 0
     start = time.monotonic()
     with path.open("rb") as file:
+        file.seek(offset)
+        address += offset
         while block := file.read(65536):
             if not cleared or block.count(0) < len(block):
                 board.write(address, block)
@@ -63,17 +70,26 @@ def upload(board, path, address, verify, cleared=False):
 
 
 def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=False,
-         payloads=(), ethernet=False):
+         payloads=(), ethernet=False, volume=None, reuse=False):
     if not board.status() & 1:
         raise RuntimeError("DDR 还没校准")
     hz = board.register(0) >> 32
     if not 10000000 <= hz <= 100000000:
         raise RuntimeError("请先下载整机位流")
-    chs = geometry(hdd, chs)
+    if reuse and volume is None:
+        raise ValueError("只有压缩盘支持复用")
+    if volume is not None and (hdd or remote or chs or volume.ram != ram):
+        raise ValueError("压缩盘已指定内存和 CHS, 不能和其它硬盘同时用")
+    chs = volume.chs if volume else geometry(hdd, chs)
     # 先检查位流, 参数写错时别停掉正在运行的 PC.
     if ethernet and board.register(11) >> 112 != 0x4e45:
         raise RuntimeError("请先下载带网卡的整机位流, 见 make program-wire")
-    config = list(setup(hz, ram, chs, floppy is not None, remote, ethernet=ethernet))
+    packet = None
+    if volume:
+        packed.info(board, healthy=False)
+        cursor = volume.current_cursor(board, verify) if reuse else volume.first
+        packet = volume.config(cursor)
+    config = list(setup(hz, ram, chs, floppy is not None, remote, ethernet=ethernet, packed=packet))
     images = [(BIOS, 65536), (VGABIOS, 32768)]
     if floppy is not None:
         images.append((floppy, 1474560))
@@ -83,7 +99,7 @@ def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=
 
     board.register(0, 0)
     # 本地硬盘和 RAM 一起清零, 上传时可跳过大段空白扇区.
-    total = (ram << 20) + (0 if remote else math.prod(chs) * 512)
+    total = (ram << 20) + (0 if remote or volume else math.prod(chs) * 512)
     board.register(5, total >> 4)
     start = time.monotonic()
     while board.register(5):
@@ -95,7 +111,17 @@ def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=
     upload(board, VGABIOS, 0xc0000, verify)
     if floppy is not None:
         upload(board, floppy, FD_BASE, verify)
-    if not hdd:
+    if volume:
+        if reuse:
+            print(f"复用 DDR 内的盘, 已写 {cursor-volume.first} 页", flush=True)
+        else:
+            # 最后才写盘头. 中途掉线时, 复用检查能认出没传完的盘.
+            board.write(volume.base, bytes(16))
+            upload(board, volume.path, volume.base, verify, offset=packed.PAGE)
+            board.write(volume.base, volume.header)
+            if board.read(volume.base, packed.PAGE) != volume.header:
+                raise IOError("压缩盘头回读不一致")
+    elif not hdd:
         for sector, part in scratch_disk():
             board.write((ram << 20) + 512 * sector, part)
     if hdd and not remote:
@@ -106,7 +132,12 @@ def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=
         if verify and board.read(addr, len(aligned)) != aligned:
             raise IOError(f"Linux 在 {addr:08x} 处回读不一致")
         print(f"Linux {addr:08x} 已传 {len(data)} 字节", flush=True)
-    board.registers(config)
+    if volume:
+        board.registers(config[:-1])
+        volume.check_config(board, cursor)
+        board.register(*config[-1])
+    else:
+        board.registers(config)
     if board.register(0) & 0xffff != config[-1][1]:
         raise IOError("启动控制字回读不匹配")
     print(f"CPU 已运行, {hz} Hz", flush=True)
@@ -151,14 +182,20 @@ def main():
     sub.add_parser("stop", help="让 PC 保持复位并显示彩条")
     sub.add_parser("console", help="取走 COM1 及调试端口的输出")
     start = sub.add_parser("boot", help="复位并启动, 不带参数就从仓库里的 FreeDOS 软盘启动")
-    start.add_argument("--ram", type=int, default=32, help="内存 MiB")
+    start.add_argument("--ram", type=int, help="内存 MiB, 默认取压缩盘参数或 32")
     medium = start.add_mutually_exclusive_group()
     medium.add_argument("--floppy", type=Path)
     medium.add_argument("--kernel", type=Path, help="用引导软盘启动 i486 bzImage")
     start.add_argument("--initrd", type=Path, help="Linux 初始文件系统")
     start.add_argument("--append", default=bzboot.CMDLINE, help="Linux 命令行")
     start.add_argument("--ethernet", action="store_true", help="启用板载网口, NE2000 在 0x300 和 IRQ10")
-    start.add_argument("--hdd", type=Path, help="原始 IDE 硬盘镜像, 默认从硬盘启动")
+    drive = start.add_mutually_exclusive_group()
+    drive.add_argument("--hdd", type=Path, help="原始 IDE 硬盘镜像, 默认从硬盘启动")
+    drive.add_argument("--packed", type=Path, help="把打包好的 IDE 盘加载到 DDR, 运行时由 PL 解压")
+    start.add_argument("--reuse", action="store_true", help="沿用 DDR 里的同一压缩盘和客机写入")
+    save = sub.add_parser("save", help="客机关机后把压缩盘的写入合并到一份新镜像")
+    save.add_argument("volume", type=Path, help="原来的压缩盘")
+    save.add_argument("dest", type=Path, help="另存的原始硬盘镜像")
     start.add_argument("--remote", action="store_true", help="留在前台, 通过下载器按需供盘")
     start.add_argument("--writeback", action="store_true", help="把主机供盘时的改动写回原始镜像")
     start.add_argument("--chs", type=int, nargs=3, metavar=("C", "H", "S"))
@@ -180,6 +217,11 @@ def main():
     args = parser.parse_args()
     payloads = []
     if args.action == "boot":
+        if args.reuse and not args.packed:
+            parser.error("--reuse 需要 --packed")
+        volume = packed.Volume(args.packed) if args.packed else None
+        if args.ram is None:
+            args.ram = volume.ram if volume else 32
         if args.kernel:
             if not bzboot.LOADER.is_file():
                 parser.error("请先运行 make linux-loader")
@@ -198,7 +240,7 @@ def main():
     connection = ide_host.Client(args.socket) if args.client else Board(args.serial, args.divisor)
     with connection as board:
         if args.action == "boot":
-            floppy = args.floppy or (None if args.hdd else FLOPPY)
+            floppy = args.floppy or (None if args.hdd or volume else FLOPPY)
             if args.remote:
                 with args.hdd.open("r+b" if args.writeback else "rb") as file:
                     chs = boot(board, args.ram, floppy, args.hdd, args.chs, True, args.verify,
@@ -206,7 +248,10 @@ def main():
                     ide_host.serve(board, ide_host.Drive(file, math.prod(chs)), args.socket)
             else:
                 boot(board, args.ram, floppy, args.hdd, args.chs, verify=args.verify,
-                     payloads=payloads, ethernet=args.ethernet)
+                     payloads=payloads, ethernet=args.ethernet, volume=volume, reuse=args.reuse)
+        elif args.action == "save":
+            pages = packed.Volume(args.volume).save(board, args.dest)
+            print(f"取回 {pages} 页, 已另存 {args.dest}, {args.dest.stat().st_size} 字节")
         elif args.action == "status":
             status(board)
         elif args.action == "stop":
