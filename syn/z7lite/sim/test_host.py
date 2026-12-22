@@ -32,6 +32,28 @@ class Reports(unittest.TestCase):
         with self.assertRaises(ValueError):
             jit_stats(sample.replace('TB count','old count'))
 
+    def test_mandel(self):
+        from check_mandel import STEPS,progress,check_pixels
+        report='RACE DATA GenuineIntel 1111 4 130572 1024 768 192 199'
+        lines=['RACE START','RACE DRAW']
+        lines.extend(f'RACE ROW{i*16} {n} {i*1000}' for i,n in enumerate(STEPS,1))
+        lines.extend([report,'RACE PASS'])
+        x,y,ticks=progress(lines,'GenuineIntel',report)
+        self.assertEqual((x,y,ticks[-1]),(192,199,24000))
+        for old,new in [('ROW32','ROW16'),('41523655','41523654'),('24000','22'),('RACE PASS','RACE FAIL')]:
+            with self.assertRaises(ValueError):
+                progress([line.replace(old,new) for line in lines],'GenuineIntel',report)
+        with self.assertRaises(ValueError):
+            progress(lines,'GeniuneAO486',report)
+        with self.assertRaises(ValueError):
+            check_pixels(bytes(1024*768*3),x,y)
+
+    def test_console_files(self):
+        names=compare_net.files(['dos','test','bench','linux','mandel'])
+        self.assertEqual(len(set(names)),len(names))
+        self.assertTrue({'scratch.img','dos.img','race.img','compare.img','mandel.img',
+                         'vgabios-vbe.bin','bzImage','initramfs.cpio.gz','linux-128.az7'}<=set(names))
+
     def test_desktop_files(self):
         names=compare_net.files([],'.demo.img')
         self.assertIn('.demo.img',names)
