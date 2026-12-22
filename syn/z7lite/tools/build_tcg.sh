@@ -73,8 +73,20 @@ cd armhf
     --enable-system --enable-tcg --enable-pixman --enable-slirp --enable-vnc \
     --disable-tools --disable-guest-agent --disable-debug-info --enable-fdt=system \
     --cross-prefix=arm-linux-gnueabihf- --target-list=i386-softmmu --with-devices-i386=z7 \
-    --extra-cflags="-O3 -mcpu=cortex-a9 -mfpu=neon-vfpv3 -I$sys/usr/include -I$sys/usr/include/arm-linux-gnueabihf" \
+    --extra-cflags="-O3 -mcpu=cortex-a9 -mfpu=neon-vfpv3 -ffile-prefix-map=$base=. -I$sys/usr/include -I$sys/usr/include/arm-linux-gnueabihf" \
     --extra-ldflags="-L$lib -Wl,-rpath-link,$lib"
+# Meson 把交叉编译库的绝对路径写入了运行时搜索路径. 板上用系统库, 保留链接时的 -rpath-link 即可.
+python3 - "$lib" <<'PY'
+from pathlib import Path
+import sys
+p=Path("build.ninja")
+s=p.read_text()
+p.write_text(s.replace(" -Wl,-rpath,"+sys.argv[1]+" ", " "))
+PY
 ninja -j "${JOBS:-2}" qemu-system-i386
+if arm-linux-gnueabihf-readelf -d qemu-system-i386 | grep -E '\((RUNPATH|RPATH)\)'; then
+    echo "ARM 程序里还有编译机的库路径" >&2
+    exit 1
+fi
 arm-linux-gnueabihf-strip -o "$out/qemu-system-i386" qemu-system-i386
 sha256sum "$out/qemu-system-i386"
