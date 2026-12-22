@@ -7,7 +7,7 @@
 
 /* 对面只会发两种客机的信息. 校验格式, 运算结果和本轮的输入, 都对上了才交给浏览器. */
 struct peer {
-    char system[16], kernel[32];
+    char system[16], kernel[32], vendor[13];
     unsigned id, ram, up, seed, value, ms;
 };
 
@@ -23,13 +23,14 @@ static int verify_peer(struct peer *p, const char *buf, size_t n, uint32_t seed)
     char canonical[512];
     int fields = sscanf(buf,
         "{\"request\":%u,\"system\":\"%15[A-Za-z0-9 ]\",\"machine\":\"i486\","
-        "\"vendor\":\"GeniuneAO486\",\"kernel\":\"%31[0-9.]\",\"ram_kib\":%u,"
+        "\"vendor\":\"%12[A-Za-z0-9]\",\"kernel\":\"%31[0-9.]\",\"ram_kib\":%u,"
         "\"uptime\":%u,\"seed\":\"%8x\",\"answer\":\"%8x\",\"count\":1024,\"ms\":%u",
-        &p->id, p->system, p->kernel, &p->ram, &p->up, &p->seed, &p->value, &p->ms);
-    if (fields != 8 || (strcmp(p->system, "Windows 95") && strcmp(p->system, "Linux")) ||
+        &p->id, p->system, p->vendor, p->kernel, &p->ram, &p->up, &p->seed, &p->value, &p->ms);
+    if (fields != 9 || (strcmp(p->vendor,"GeniuneAO486") && strcmp(p->vendor,"GenuineIntel")) ||
+        (strcmp(p->system, "Windows 95") && strcmp(p->system, "Linux")) ||
         p->seed != seed || p->value != expected(seed)) return 0;
     int len = format_reply(canonical, sizeof(canonical), PROBE_FORMAT,
-        p->id, p->system, "i486", "GeniuneAO486", p->kernel,
+        p->id, p->system, "i486", p->vendor, p->kernel,
         p->ram, p->up, seed, p->value, 1024u, p->ms, "true");
     return len > 0 && len < (int)sizeof(canonical) && (size_t)len == n && !memcmp(canonical, buf, n);
 }

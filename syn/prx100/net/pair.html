@@ -85,7 +85,7 @@ a{color:var(--green);text-underline-offset:3px}
 <div><dt>端口交换</dt><dd id=count>—</dd></div>
 <div><dt>往返耗时</dt><dd id=elapsed>—</dd></div>
 </dl>
-<section><div><h2>端口运算</h2><p id=result aria-live=polite>每轮由 Z7-Lite 的 486 和 ARM 完成 1,024 次端口交换.</p></div>
+<section><div><h2>端口运算</h2><p id=result aria-live=polite>每轮在 Z7-Lite 的 PS 和 PL 之间完成 1,024 次端口交换.</p></div>
 <button id=probe>再算一轮</button></section>
 <section><div><h2>数据传输</h2><p id=file aria-live=polite>Z7-Lite 生成数据, PRX100 逐字检查并变换, 浏览器再次核对.</p></div>
 <button id=block>校验 64 KiB</button></section>
@@ -163,14 +163,17 @@ async function test(binary) {
             show('file','16,384 个字全部通过 · 输入 '+hex(seed)+' · '+Math.round(performance.now()-start)+' ms','ok');
         } else {
             const row=await r.json(),peer=row.peer;
+            if (row.vendor!=='GeniuneAO486'||!['GeniuneAO486','GenuineIntel'].includes(peer.vendor))
+                throw Error('处理器标识不符');
             for (const v of [row,peer])
-                if (v.vendor!=='GeniuneAO486'||v.machine!=='i486'||v.seed!==hex(seed)||
+                if (v.machine!=='i486'||v.seed!==hex(seed)||
                     v.answer!==hex(compare(seed))) throw Error('校验值不符');
             if (peer.count!==1024 || peer.ok!==true ||
                 ![row,peer].every(v=>['Linux','Windows 95'].includes(v.system))) throw Error('客机状态异常');
             for (const [id,v] of [['local',row],['remote',peer]]) {
                 show(id,v.system+' '+v.kernel);
-                show(id+'cpu',v.machine+' · '+(v.ram_kib/1024).toFixed(1)+' MiB');
+                const core=v.vendor==='GenuineIntel'?'TCG':'ao486';
+                show(id+'cpu',core+' · '+(v.ram_kib/1024).toFixed(1)+' MiB');
             }
             show('seed',row.seed);
             show('answer',peer.answer);

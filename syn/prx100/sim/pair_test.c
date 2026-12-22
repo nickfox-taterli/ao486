@@ -49,6 +49,12 @@ int main(void) {
     assert(!verify_peer(&remote,buf,n,1));
     assert(!verify_peer(&remote,buf,n-1,0));
     assert(!verify_peer(&remote,buf,n+1,0));
+    char *vendor = strstr(buf,"GeniuneAO486");
+    memcpy(vendor,"GenuineIntel",12);
+    assert(verify_peer(&remote,buf,n,0) && !strcmp(remote.vendor,"GenuineIntel"));
+    vendor[0]='x';
+    assert(!verify_peer(&remote,buf,n,0));
+    vendor[0]='G';
     *strstr(buf,"true") = 'f';
     assert(!verify_peer(&remote,buf,n,0));
     *strstr(buf,"frue") = 't';
