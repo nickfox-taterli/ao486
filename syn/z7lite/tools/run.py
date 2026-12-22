@@ -158,6 +158,16 @@ exit 1"""
         test='--ports' if ports else 'probe.rom'+arg
         print(self.run(f'cd {HOME} && flock -n /dev/shm/ao486/lock ./probe {test}'),end='')
 
+    def pio(self, sectors, repeat):
+        if sectors<16 or sectors>32768 or sectors%16 or not 1<=repeat<=9:
+            raise SystemExit('扇区数要是 16 的倍数, 范围 16 到 32768, 测试 1 到 9 轮')
+        if not self.check().get('ide_buffer'):
+            raise SystemExit('需要带 IDE 缓冲的 HP0 位流和新版探针')
+        self.stop()
+        self.copy(BUILD/'board/pio',BUILD/'board/pio.rom')
+        command=f'cd {HOME} && chmod u+x pio && flock -n /dev/shm/ao486/lock taskset -c 1 ./pio pio.rom {sectors} {repeat}'
+        subprocess.run(self.ssh+[command],check=True)
+
     def ddr(self, ram, vbe_hp=False):
         if not 2 <= ram <= 128:
             raise SystemExit('直访测试范围是 2 到 128 MiB')
@@ -233,6 +243,9 @@ def main():
     probe=sub.add_parser('probe').add_mutually_exclusive_group()
     probe.add_argument('--no-cache',action='store_true')
     probe.add_argument('--ports',action='store_true',help='暂停 PL 核, 让 ARM 通过 GP0 检查 PL 实验端口')
+    pio=sub.add_parser('pio',help='在同一位流上交替开启和关闭 IDE 扇区缓冲')
+    pio.add_argument('--sectors',type=int,default=4096)
+    pio.add_argument('--repeat',type=int,default=3)
     ddr=sub.add_parser('ddr')
     ddr.add_argument('--ram', type=int, default=128)
     ddr.add_argument('--vbe-hp',action='store_true',help='再验证直连的 8 MiB 显存和原有内存互不影响')
@@ -259,6 +272,8 @@ def main():
         getattr(board,a.cmd)()
     elif a.cmd == 'probe':
         board.probe(not a.no_cache,a.ports)
+    elif a.cmd == 'pio':
+        board.pio(a.sectors,a.repeat)
     elif a.cmd == 'ddr':
         board.ddr(a.ram,a.vbe_hp)
     else:

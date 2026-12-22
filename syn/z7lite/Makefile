@@ -114,15 +114,16 @@ build/memory: sim/memory.cpp ps/memory.h
 test-host:
 	PYTHONPATH=tools python3 -B sim/test_host.py
 
-test: lint test-host sim-ide sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
+test: lint test-host sim-ide sim-pio sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
 
 .PHONY: runtime
-runtime: build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img build/ddr-arm build/ddr.rom
+runtime: build/pio-arm build/pio.rom build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img build/ddr-arm build/ddr.rom
 	mkdir -p build/board
 	cp build/ao486 build/probe.rom build/dos.img build/scratch.img tools/load.sh build/board/
 	cp build/probe-arm build/board/probe
 	cp build/ddr-arm build/board/ddr
-	cp build/ddr.rom build/board/
+	cp build/pio-arm build/board/pio
+	cp build/ddr.rom build/pio.rom build/board/
 	cp ../../sd/bios/bochs_legacy ../../sd/vgabios/vgabios-lgpl build/board/
 
 build/Z7BENCH.COM: guest/bench.S
@@ -180,6 +181,22 @@ build/sim-pc-hp: ps/main.cpp build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)
 sim-direct: build/sim-direct build/probe.rom
 	build/sim-direct build/probe.rom
 	build/sim-direct build/probe.rom --no-cache
+
+build/pio.rom: sim/pio.S
+	mkdir -p build
+	as --32 $< -o build/pio.o
+	ld -m elf_i386 -Ttext=0 -e 0 --oformat binary build/pio.o -o $@
+
+build/pio-arm: sim/pio.cpp $(wildcard ps/*.h)
+	mkdir -p build
+	$(ARM_CXX) $(ARM_FLAGS) $< -o $@
+
+build/sim-pio: sim/pio.cpp build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)
+	$(CXX) $(HP_DEFS) $(filter-out %.h,$^) build/hp-model/libverilated.a -o $@
+
+.PHONY: sim-pio
+sim-pio: build/sim-pio build/pio.rom
+	build/sim-pio build/pio.rom 16 1
 
 build/ddr.rom: sim/ddr.S
 	mkdir -p build
