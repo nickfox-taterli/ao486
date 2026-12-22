@@ -11,25 +11,39 @@ import subprocess
 import time
 
 
-def board_state(jtag, address):
+def board_state(jtag, address, desk=None):
     from wire import info
     # 单独走管理通道, 不让网页自己证明收发计数.
+    bridge=json.loads(get(desk,"/api/status")).get("bridge") if desk else None
+    query="cd /opt/ao486 && ./probe --info" if bridge else "cat /dev/shm/ao486/status"
     raw = subprocess.check_output(["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=8",
-                                   "--", address, "cat /sys/class/net/eth0/address /dev/shm/ao486/status"],
-                                  timeout=15)
+                                   "--", address, "cat /sys/class/net/eth0/address && "+query], timeout=15)
     mac, status = raw.split(b"\n", 1)
+    ps=json.loads(status)
+    if bridge:
+        bridge["probe"]=ps
+        ps=bridge
+        verify_bridge(ps)
     control = jtag.register(0)
     card = dict(info(jtag), hz=control >> 32, ram=(control >> 8) & 255, control=control & 65535)
     if control & 32:
         from packed import counters
         card["packed"] = counters(jtag)
-    return {"prx": card, "ps": json.loads(status), "eth0": mac.decode("ascii")}
+    return {"prx": card, "ps": ps, "eth0": mac.decode("ascii")}
+
+
+def verify_bridge(ps):
+    # PS 执行 x86 时, 要再从独立的进程读 PL 计数器. 时间和回复里的数都不能代替这一步.
+    hw=ps["probe"]
+    if (not hw["hp"] or hw["run"] or not hw["ports"] or not hw["http"] or
+            hw["hz"]!=ps["hz"] or hw["exchanges"]!=ps["exchanges"] or not ps["http"]):
+        raise ValueError("GP0 端口状态与管理台的记录不一致")
 
 
 def get(port, route, timeout=60):
     if isinstance(port,str):
         conn = http.client.HTTPConnection(port, timeout=timeout)
-        if route!="/api/status":
+        if route not in ("/api/status", "/frame.png"):
             route="/pair"+route
     else:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
@@ -44,13 +58,14 @@ def get(port, route, timeout=60):
         conn.close()
 
 
-def verify_probe(row, seed, system, local_system):
+def verify_probe(row, seed, system, local_system, gp0=False):
     value = seed
     for i in range(1024):
         x = value ^ (i*1777)
         value = ((x << 7 | x >> 25) + 0x01048610) & 0xffffffff
-    for report, name in ((row, local_system), (row["peer"], system)):
-        if (report["system"] != name or report["vendor"] != "GeniuneAO486" or
+    remote="GenuineIntel" if gp0 else "GeniuneAO486"
+    for report, name, vendor in ((row, local_system, "GeniuneAO486"), (row["peer"], system, remote)):
+        if (report["system"] != name or report["vendor"] != vendor or
                 report["machine"] != "i486" or report["answer"] != f"{value:08x}" or
                 report["seed"] != f"{seed:08x}" or report["ram_kib"] <= 0):
             raise ValueError(f"机器信息或结果不符, {report}")
@@ -97,10 +112,11 @@ def verify(record, data, system=None, local_system=None):
     local_system = local_system or rows[0]["system"]
     if any(s not in ("Windows 95", "Linux") for s in (local_system, system)):
         raise ValueError("未知客机系统")
+    gp0=record["before"]["ps"].get("gp0",False)
     for i, (row, seed) in enumerate(zip(rows, seeds)):
         if not 0 <= seed < 2**32:
             raise ValueError("输入超出 32 位")
-        verify_probe(row, seed, system, local_system)
+        verify_probe(row, seed, system, local_system, gp0)
         if (row["request"] != rows[0]["request"]+i or
                 row["peer"]["request"] != rows[0]["peer"]["request"]+i or
                 row["errors"] != rows[0]["errors"]):
@@ -110,10 +126,16 @@ def verify(record, data, system=None, local_system=None):
     if before.get("eth0") != after.get("eth0"):
         raise ValueError("Z7 实体网口地址中途变化")
     a, b = before["ps"], after["ps"]
+    if gp0!=b.get("gp0",False):
+        raise ValueError("对端处理器发生变化")
+    if gp0:
+        verify_bridge(a)
+        verify_bridge(b)
+    errors="full" if gp0 else "drops"
     count = b["exchanges"] - a["exchanges"]
     if (a["pid"] != b["pid"] or not all(s["run"] and s["nic"] for s in (a,b)) or
             count != 1024*len(rows) or b["rx"] <= a["rx"] or b["tx"] <= a["tx"] or
-            b["drops"] != a["drops"]):
+            b[errors] != a[errors]):
         raise ValueError("Z7 客机被重启, 端口计数不符或网卡丢包")
     start, end = before["prx"], after["prx"]
     if start.get("control") != end.get("control"):
@@ -134,7 +156,8 @@ def verify(record, data, system=None, local_system=None):
             any(end[k] != start[k] for k in ("bad", "overrun", "missed", "mac", "phy")) or
             not delta["irq_count"] or min(delta["rx"], delta["tx"]) < len(rows)+45):
         raise ValueError(f"PRX100 链路, 中断或丢包计数异常, {delta}")
-    print(f"PRX100 {local_system} 和 Z7 {system} 共 {len(rows)} 轮, ARM 端口交换 {count} 次")
+    cpu="A9 TCG" if gp0 else "PL ao486"
+    print(f"PRX100 {local_system} 和 Z7 {system} ({cpu}) 共 {len(rows)} 轮, PS 和 PL 交换 {count} 次")
     print(f"两端 64 KiB 的 16384 个字通过, 用时 {record['block_seconds']:.3f} 秒")
     print(f"PRX100 收 {delta['rx']} 发 {delta['tx']} 中断 {delta['irq_count']}, "
           f"Z7 收 {b['rx']-a['rx']} 发 {b['tx']-a['tx']}, 均无新增丢包")
@@ -158,8 +181,9 @@ def drain(jtag, path):
 
 
 def acquire(args):
+    desk=getattr(args,'desk',None)
     with management(args) as jtag:
-        before = board_state(jtag, args.board)
+        before = board_state(jtag, args.board,desk)
     # 采样之后关掉管理连接. 使用板内盘时, 网页请求和传文件都不占用下载器.
     port=getattr(args,"desk",None) or args.port
     if isinstance(port,str):
@@ -173,7 +197,7 @@ def acquire(args):
     probes = []
     for i, seed in enumerate(inputs):
         row = json.loads(get(port,f"/probe/{seed:08x}"))
-        verify_probe(row,seed,args.system or row["peer"]["system"],args.local_system or row["system"])
+        verify_probe(row,seed,args.system or row["peer"]["system"],args.local_system or row["system"],before["ps"].get("gp0",False))
         probes.append(row)
         print(f"{i+1:4}  {seed:08x}  {row['answer']}  {row['peer']['system']}",flush=True)
         # Linux 会逐行记录每轮结果. 每隔 64 轮取一次, 给 16 KiB 的串口队列留些空位.
@@ -185,7 +209,7 @@ def acquire(args):
     elapsed = time.monotonic()-block_start
     time.sleep(.65)
     with management(args) as jtag:
-        after = board_state(jtag,args.board)
+        after = board_state(jtag,args.board,desk)
         drain(jtag, args.com1)
     record = dict(before=before,after=after,inputs=inputs,probes=probes,block_seconds=elapsed)
     if isinstance(port,str):

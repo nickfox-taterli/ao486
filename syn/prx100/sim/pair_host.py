@@ -89,6 +89,29 @@ class PairTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_pair.verify_memory("Z7", start, end, "Windows 95", values)
 
+    def test_bridge(self):
+        for stage in ("before", "after"):
+            ps = self.data[stage]["ps"]
+            ps.update(gp0=True, hz=55555556, http=1, full=0,
+                      probe=dict(hp=True, run=0, ports=1, hz=55555556, http=1, exchanges=ps["exchanges"]))
+        with self.assertRaises(ValueError):
+            check_pair.verify(self.data, self.payload)
+        for row in self.data["probes"]:
+            row["peer"]["vendor"] = "GenuineIntel"
+        with redirect_stdout(StringIO()):
+            check_pair.verify(self.data, self.payload)
+        for key, value in (("run", 1), ("ports", 0), ("exchanges", 0), ("hz", 50000000),
+                           ("http", 0), ("hp", False)):
+            data = deepcopy(self.data)
+            data["after"]["ps"]["probe"][key] = value
+            with self.assertRaises(ValueError):
+                check_pair.verify(data, self.payload)
+        for key, value in (("full", 1), ("gp0", False), ("http", 0)):
+            data = deepcopy(self.data)
+            data["after"]["ps"][key] = value
+            with self.assertRaises(ValueError):
+                check_pair.verify(data, self.payload)
+
     def test_record(self):
         with redirect_stdout(StringIO()):
             check_pair.verify(self.data, self.payload, "Windows 95")
