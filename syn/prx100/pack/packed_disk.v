@@ -98,7 +98,8 @@ module packed_disk (
     assign result = enable && state == ZERO ? 128'd0 : rdata;
 
     // 映射有误或写满时停在出错请求上. 不向 BIOS 谎报成功, 管理口仍能取出已经改写的页.
-    always @(posedge clk or negedge rst_n) begin
+    // rst_n 来自同一时钟的开机寄存器. 只复位控制和计数, 数据在用前写满.
+    always @(posedge clk) begin
         if (!rst_n) begin
             state <= IDLE;
             fault <= 0;

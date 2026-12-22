@@ -32,7 +32,8 @@ module unpack4k (
         if (put_byte) history[pos] <= dst;
     end
 
-    always @(posedge clk or negedge rst_n) begin
+    // rst_n 来自同一时钟的开机寄存器. 只复位控制和计数, 数据在用前写满.
+    always @(posedge clk) begin
         if (!rst_n) begin
             state <= IDLE;
             pos <= 0;
