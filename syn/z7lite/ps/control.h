@@ -84,6 +84,17 @@ public:
     void snapshot(PC &pc,Service &s,double sec,bool running,bool status) {
         if(sock<0) return;
         auto &ext=pc.video.vbe;
+        bool watch=false;
+        if(ext.shared && ext.active()) {
+            u32 state=s.bus.read(14);
+            watch=(state>>16)==0x5642;
+            // 新版先清标志再复制, 复制期间来的写入会留下下一帧标志. 老版按状态轮询刷新.
+            if(watch && (state&2)) {
+                s.bus.write(14,0);
+                __sync_synchronize();
+                ++pc.video.changes;
+            } else if(!watch && status) ++pc.video.changes;
+        }
         if(changes!=pc.video.changes && ext.active()) {
             changes=pc.video.changes;
             ext.frame(visible,pc.video.dac,pc.video.mask);
@@ -109,7 +120,7 @@ public:
             publish("text",text.data(),text.size());
         }
         if(!status) return;
-        char buf[1024];
+        char buf[1536];
         using ll=unsigned long long;
         auto &b=s.bus;
         u32 ip=b.read(4), mode=b.read(5), ax=b.read(6), sp=b.read(7);
@@ -121,6 +132,7 @@ public:
             "\"fd_read\":%llu,\"fd_write\":%llu,\"exchanges\":%u,\"cache\":%u,"
             "\"ihit\":%llu,\"dhit\":%llu,\"flush\":%llu,\"video\":%u,"
             "\"hp\":%d,\"maps\":%llu,\"ifill\":%llu,\"dfill\":%llu,\"hp_store\":%llu,"
+            "\"vbe_hp\":%d,\"vbe_watch\":%d,\"video_maps\":%llu,\"soft_ram\":%llu,"
             "\"nic\":%d,\"rx\":%llu,\"tx\":%llu,\"drops\":%llu,\"pit_ticks\":%llu,\"http\":%d,\"vbe\":%d,\"width\":%u,\"height\":%u,\"bpp\":%u}\n",
             getpid(),running,unsigned(pc.mem.ram.size()>>20),s.hz,
             mode&65535,ip,ax,sp,mode>>16,!!(pc.kbc.mouse_status&32),unsigned(pc.kbc.keys.size()),
@@ -128,6 +140,7 @@ public:
             ll(pc.hd.reads),ll(pc.hd.writes),ll(pc.fd.reads),ll(pc.fd.writes),pc.exchanges,unsigned(pc.mem.cache),
             ll(sample(s,9)),ll(sample(s,10)),ll(s.purges),pc.video.changes,
             pc.mem.direct,ll(pc.mem.maps),ll(sample(s,11)),ll(sample(s,12)),ll(sample(s,13)),
+            ext.shared!=nullptr,watch,ll(pc.mem.video_maps),ll(pc.mem.soft_ram),
             pc.nic.link!=nullptr,ll(pc.nic.received),ll(pc.nic.sent),ll(pc.nic.dropped),ll(pc.pit.ticks),
             pc.http_ready,ext.active(),unsigned(ext.width),unsigned(ext.height),unsigned(ext.depth));
         if(len<0 || size_t(len)>=sizeof(buf)) throw std::runtime_error("状态太长");

@@ -3,6 +3,7 @@
 #include "ide.h"
 #include "floppy.h"
 #include "pc.h"
+#include "shared.h"
 #include <cassert>
 #include <cstdio>
 
@@ -84,6 +85,40 @@ static void test_vbe() {
     m.direct=true;
     assert(m.cycle(v,Store|(4<<3)|Mapping|Write,0,Vbe::base+4094,value)==4);
     assert(m.get(v,Vbe::base+4094,4)==value);
+}
+
+static void test_layout() {
+    constexpr u32 slot=Memory::video_slot, size=Memory::video_size;
+    // 同时看 ARM 的客机地址和 HP0 端的实际内容, 还要覆盖内存刚好截在显存中间的情况.
+    for(u32 mb:{8,64,68,72,128}) {
+        FILE *f=tmpfile();
+        assert(f && !ftruncate(fileno(f),128u<<20));
+        Memory m(mb);
+        Shared ddr;
+        m.fast_video=true;
+        m.ram[0]=42;
+        m.ram[m.ram.size()-1]=99;
+        assert(ddr.map(m,fileno(f),0));
+        assert(m.pixels && m.ram[0]==42 && m.ram[m.ram.size()-1]==99);
+        auto byte=[&](u32 address) {
+            u8 value;
+            assert(pread(fileno(f),&value,1,address)==1);
+            return value;
+        };
+        assert(byte(0)==42 && !byte(slot) && !byte(slot+size-1));
+        m.pixels[0]=0xa5;
+        m.pixels[size-1]=0x5a;
+        if(mb>=64) m.ram[slot-1]=13;
+        if(mb>64) {
+            assert(!m.ram[slot] && m.ram[m.ram.size()-1]==99);
+            m.ram[slot]=0xff;
+        }
+        if(mb>72) m.ram[slot+size]=14;
+        assert(byte(slot)==0xa5 && byte(slot+size-1)==0x5a);
+        if(mb>=64) assert(byte(slot-1)==13);
+        if(mb>72) assert(byte(slot+size)==14 && byte(m.ram.size()-1)==99);
+        fclose(f);
+    }
 }
 
 static void test_linear() {
@@ -228,6 +263,7 @@ int main() {
     test_input();
     test_vga();
     test_vbe();
+    test_layout();
     test_linear();
     test_timer();
     puts("PS devices PASS");

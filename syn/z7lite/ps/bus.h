@@ -17,12 +17,19 @@ struct Bus {
 #ifdef MODEL_HP
     Memory *ddr=nullptr;
     u32 address=0, delay=0, enables=0, word=0;
-    void share(Memory &mem) { ddr=&mem; }
+    std::vector<u8> screen;
+    void share(Memory &mem) {
+        ddr=&mem;
+        if(mem.fast_video) {
+            screen.assign(Memory::video_size,0);
+            mem.pixels=screen.data();
+        }
+    }
     // 和 PS 页表遍历共用同一份 RAM. 插入等待周期, 每拍只搬四个字节.
     void beat() {
         dut.ddr_rsp=0;
         if(!delay || --delay>3) return;
-        auto *ptr=ddr->ram.data()+address;
+        auto *ptr=ddr->in_slot(address) ? ddr->pixels+(address-Memory::video_slot) : ddr->ram.data()+address;
         if(enables) {
             for(int i=0;i<4;i++) if(enables&(1u<<i)) ptr[i]=u8(word>>(8*i));
             dut.ddr_rsp=2ull<<32;
@@ -40,7 +47,7 @@ struct Bus {
         enables=(req>>62) ? 0 : req&15;
         word=u32(req>>4);
         if(!enables) address&=~15u;
-        if(address>=ddr->ram.size()) throw std::runtime_error("HP0 越界");
+        if(address>=ddr->ram.size() && !ddr->in_slot(address)) throw std::runtime_error("HP0 越界");
         delay=6+(cycles&3);
     }
 #else
@@ -135,6 +142,7 @@ struct Service {
         halt();
         mem.cache=enabled && accelerated;
         mem.direct=mem.cache && hp;
+        if(mem.fast_video && !mem.direct) throw std::runtime_error("显存直连需要启用 HP0");
         if(mem.direct) bus.share(mem);
         bus.write(0,1);
         live=true;
