@@ -2,6 +2,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "mandel.h"
+#ifdef Z7_COOP
+#include "coop.h"
+#endif
 
 static BITMAPINFO info;
 static OSVERSIONINFOA ver;
@@ -54,8 +57,15 @@ static int render(HWND win) {
     for(int i=0;i<HEIGHT/STRIP;i++) {
         // 每条单独存成从下向上的 DIB. 窗口重新显示时不用再算一遍.
         for(int y=0;y<STRIP;y++)
+#ifdef Z7_COOP
+            if(!row_pixels(&pixels[i][(STRIP-1-y)*WIDTH],i*STRIP+y,&steps)) {
+                ReleaseDC(win,dc);
+                return 0;
+            }
+#else
             for(int x=0;x<WIDTH;x++)
                 pixels[i][(STRIP-1-y)*WIDTH+x]=mandel(x,i*STRIP+y,&steps);
+#endif
         completed=i+1;
         if(!draw(dc,i)) pass=0;
         unsigned c=pixels[i][0];
@@ -68,6 +78,10 @@ static int render(HWND win) {
                   (pass && steps==41523655 ? "PASS" : "FAIL") : "Drawing...");
         label(dc,HEIGHT+64,status);
     }
+#ifdef Z7_COOP
+    wsprintfA(line,"COOP %s %u %u\r\n",unit,read_port(0x4874),read_port(0x487c));
+    mark(line);
+#endif
     ReleaseDC(win,dc);
     return pass && steps==41523655;
 }
@@ -100,7 +114,15 @@ void start(void) {
     HWND win=CreateWindowExA(WS_EX_TOPMOST,cls.lpszClassName,"Z7-Lite   /   Mandelbrot",
         style,(sx-width)/2,(sy-height)/2,width,height,NULL,NULL,h,NULL);
     if(!win) ExitProcess(3);
+#ifdef Z7_COOP
+    if(!connect_unit(vendor.text)) {
+        mark("RACE FAIL\r\n");
+        ExitProcess(4);
+    }
+    wsprintfA(title,"%s    /    Windows 95    /    640 x 384    /    %s assist",vendor.text,unit);
+#else
     wsprintfA(title,"%s    /    Windows 95    /    640 x 384    /    12-bit fraction",vendor.text);
+#endif
     SetCursorPos(sx-64,sy-64);
     ShowWindow(win,SW_SHOW);
     UpdateWindow(win);

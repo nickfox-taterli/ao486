@@ -298,16 +298,19 @@ vbe-rom:
 	cp "$(VBE_ROM)" build/vgabios-vbe.bin
 
 .PHONY: win95-compare
-win95-compare: build/race.exe build/mandel.exe
-build/race.exe build/mandel.exe: build/%.exe: guest/%.c
+win95-compare: build/race.exe build/mandel.exe build/coop.exe
+build/race.exe: guest/race.c
+build/mandel.exe build/coop.exe: guest/mandel.c guest/mandel.h
+build/coop.exe: guest/coop.h
+build/coop.exe: COOP_FLAGS := -DZ7_COOP
+build/race.exe build/mandel.exe build/coop.exe:
 	mkdir -p build
-	$(MINGW_CC) -march=i486 -msoft-float -Wall -Wextra -Werror -Os -ffreestanding -fno-stack-protector \
+	$(MINGW_CC) $(COOP_FLAGS) -march=i486 -msoft-float -Wall -Wextra -Werror -Os -ffreestanding -fno-stack-protector \
 		-nostdlib -mwindows -Wl,-e,_start,--major-subsystem-version,4,--minor-subsystem-version,0 \
 		-Wl,--major-os-version,4,--minor-os-version,0,--disable-dynamicbase,--disable-nxcompat \
 		-Wl,--no-insert-timestamp -s -o $@ $< -lkernel32 -luser32 -lgdi32
 	! objdump -d $@ | grep -E '\b(endbr32|cmov[a-z]+|cmpxchg8b|sysenter|xmm[0-9]+)\b'
 
-build/mandel.exe: guest/mandel.h
 
 .PHONY: sim-rows
 sim-rows: build/rows/Vescape_row

@@ -20,6 +20,7 @@ static unsigned shade(unsigned t) {
     return rgb;
 }
 
+#ifndef Z7_COOP
 // 走完一个像素才累计步数. 用越过边界的距离在两档颜色之间插值.
 static unsigned mandel(int col,int row,unsigned *steps) {
     int a=11*(2*col-WIDTH+1)-2560, b=11*(2*row-HEIGHT+1);
@@ -38,3 +39,4 @@ static unsigned mandel(int col,int row,unsigned *steps) {
     *steps+=LIMIT;
     return 0x091627;
 }
+#endif
