@@ -4,7 +4,7 @@ read_verilog [list rtl/hot_cache.v rtl/split_memory.v rtl/z7_pc.v]
 set defines {AO486_TRACE AO486_SPLIT}
 set options {}
 if {$kind eq "hp"} {
-    read_verilog [list rtl/hp_cache.v rtl/ide_read.v rtl/hp_master.v rtl/vbe_watch.v rtl/z7_io.v]
+    read_verilog [list rtl/hp_cache.v rtl/ide_read.v rtl/hp_master.v rtl/vbe_watch.v rtl/z7_io.v rtl/escape_row.v]
     lappend defines AO486_HP
     # PLL 和 ARM 读回的时钟一起改. 不传参时用 RTL 里经过实板验收的分频数.
     if {[info exists ::env(HP_DIV)]} {

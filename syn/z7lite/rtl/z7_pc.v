@@ -14,7 +14,11 @@ module z7_pc #(parameter DIVIDER=27) (
     wire [127:0] trace;
     wire [31:0] reply;
 `ifdef AO486_HP
-    wire [31:0] ps_answer, ps_count;
+    wire [31:0] ps_answer, ps_count, point;
+    wire row_busy;
+    // 复位中的 CPU 用不到访存回包, 让 PS 暂借这几个寄存器做一行定点运算.
+    escape_row draw(.clk(clk), .reset(!rst_n || run || (wr_en && wr_reg==10)),
+        .wr_en(wr_en), .wr_reg(wr_reg), .wr_data(wr_data), .busy(row_busy), .result(point));
     wire video_dirty, video_saved, ps_ready;
     wire [5:0] video_first, video_last;
     z7_io ports(.clk(clk), .rst_n(rst_n), .run(run),
@@ -57,6 +61,8 @@ module z7_pc #(parameter DIVIDER=27) (
         6: rd_data = trace[95:64];
         7: rd_data = trace[127:96];
 `ifdef AO486_HP
+        1: rd_data = run ? reply : {24'h4d424c,7'h18,row_busy};
+        2: rd_data = run ? reply : point;
         8: rd_data = 32'h5a374104;
         // PL 核复位时才允许 PS 用这个接口. 10 号寄存器的标记也用来区分旧位流.
         10: rd_data = run ? reply : 32'h3031375a;

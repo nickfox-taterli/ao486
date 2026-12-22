@@ -1,5 +1,6 @@
 #include "bus.h"
 #include "timer.h"
+#include "rows.h"
 #include <fstream>
 #include <string>
 
@@ -59,14 +60,22 @@ int main(int argc,char **argv) try {
         bool run=status&Running;
         bool ports=service.hp && !run && b.read(10)==0x3031375a;
         printf("{\"id\":\"%08x\",\"hz\":%u,\"hp\":%d,\"run\":%d,\"ports\":%d,"
-               "\"ide_buffer\":%d,\"http\":%u,\"exchanges\":%u}\n",id,service.hz,service.hp,run,ports,!!(status&IdeRead),
-               ports ? b.read(13) : 0,ports ? b.read(12) : 0);
+               "\"ide_buffer\":%d,\"rows\":%d,\"http\":%u,\"exchanges\":%u}\n",id,service.hz,service.hp,run,ports,!!(status&IdeRead),
+               ports && (b.read(1)&~1u)==0x4d424c30,ports ? b.read(13) : 0,ports ? b.read(12) : 0);
         return 0;
     }
     if(std::string(argv[1])=="--ports") {
         Service service;
         service.identify();
         ports(service);
+        return 0;
+    }
+    if(std::string(argv[1])=="--rows") {
+        Service service;
+        service.identify();
+        if(!service.hp || (service.bus.read(0)&Running))
+            throw std::runtime_error("请停下 PL 核, 装入带分形单元的 HP0 位流");
+        verify_rows(service.bus);
         return 0;
     }
     Probe pc;
@@ -97,6 +106,8 @@ int main(int argc,char **argv) try {
     service.halt();
 #ifdef MODEL_HP
     ports(service);
+    if(service.bus.read(1)!=0x4d424c30 || verify_line(service.bus,-9589,-4213,22)==0)
+        throw std::runtime_error("通过 GP0 回读分形失败");
 #endif
     puts(pass ? "Z7 x86 PASS" : "Z7 x86 FAIL");
     return pass ? 0 : 1;

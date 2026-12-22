@@ -16,7 +16,7 @@ DEFS := --language 1364-2005 --top-module z7_pc -I$(CORE) -DAO486_SPLIT -DAO486_
 .PHONY: lint
 lint:
 	verilator --lint-only $(DEFS) $(CPU_RTL)
-	verilator --lint-only $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v rtl/ide_read.v rtl/vbe_watch.v rtl/z7_io.v
+	verilator --lint-only $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v rtl/ide_read.v rtl/vbe_watch.v rtl/z7_io.v rtl/escape_row.v
 
 build/model/Vz7_pc__ALL.a: $(CPU_RTL) $(wildcard $(CORE)/autogen/*.v)
 	mkdir -p build/model
@@ -31,7 +31,7 @@ SLIRP_INCLUDE ?= /usr/include/slirp
 CXXFLAGS := -std=c++17 -D_FILE_OFFSET_BITS=64 -O3 -Wall -Wextra -Ips -I$(SLIRP_INCLUDE)
 VINC = $(shell verilator -getenv VERILATOR_ROOT)/include
 MODEL_CXX = $(CXXFLAGS) -DMODEL -Ibuild/model -isystem $(VINC) -pthread
-build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/ide.h ps/history.h ps/memory.h ps/timer.h ps/shared.h
+build/sim-test: sim/test.cpp sim/rows.h build/model/Vz7_pc__ALL.a ps/bus.h ps/ide.h ps/history.h ps/memory.h ps/timer.h ps/shared.h
 	$(CXX) $(MODEL_CXX) $(filter-out %.h,$^) build/model/libverilated.a -o $@
 
 .PHONY: sim-test
@@ -55,7 +55,7 @@ ARM_FLAGS := $(CXXFLAGS) -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard
 build/ao486: ps/main.cpp $(wildcard ps/*.h)
 	mkdir -p build
 	$(ARM_CXX) $(ARM_FLAGS) $< -ldl -o $@
-build/probe-arm: sim/test.cpp ps/memory.h ps/bus.h ps/ide.h ps/history.h ps/timer.h ps/shared.h
+build/probe-arm: sim/test.cpp sim/rows.h ps/memory.h ps/bus.h ps/ide.h ps/history.h ps/timer.h ps/shared.h
 	mkdir -p build
 	$(ARM_CXX) $(ARM_FLAGS) $< -o $@
 
@@ -171,11 +171,11 @@ sim-physical:
 	vvp build/hp-system.vvp
 
 HP_DEFS = $(CXXFLAGS) -DMODEL -DMODEL_HP -Ibuild/hp-model -isystem $(VINC) -pthread
-build/hp-model/Vz7_pc__ALL.a: $(CPU_RTL) rtl/hp_cache.v rtl/ide_read.v rtl/vbe_watch.v rtl/z7_io.v $(wildcard $(CORE)/autogen/*.v)
+build/hp-model/Vz7_pc__ALL.a: $(CPU_RTL) rtl/hp_cache.v rtl/ide_read.v rtl/vbe_watch.v rtl/z7_io.v rtl/escape_row.v $(wildcard $(CORE)/autogen/*.v)
 	mkdir -p build/hp-model
-	verilator --cc --build -j 2 --Mdir build/hp-model $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v rtl/ide_read.v rtl/vbe_watch.v rtl/z7_io.v
+	verilator --cc --build -j 2 --Mdir build/hp-model $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v rtl/ide_read.v rtl/vbe_watch.v rtl/z7_io.v rtl/escape_row.v
 
-build/sim-direct: sim/test.cpp build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)
+build/sim-direct: sim/test.cpp sim/rows.h build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)
 	$(CXX) $(HP_DEFS) $(filter-out %.h,$^) build/hp-model/libverilated.a -o $@
 
 build/sim-pc-hp: ps/main.cpp build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)

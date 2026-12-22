@@ -151,11 +151,11 @@ exit 1"""
             raise SystemExit("没有读到本次开机匹配的位流和自检程序, 请先运行 deploy")
         return json.loads(raw)
 
-    def probe(self, cache, ports=False):
+    def probe(self, cache, ports=False, rows=False):
         self.check()
         self.stop()
         arg = '' if cache else ' --no-cache'
-        test='--ports' if ports else 'probe.rom'+arg
+        test='--rows' if rows else '--ports' if ports else 'probe.rom'+arg
         print(self.run(f'cd {HOME} && flock -n /dev/shm/ao486/lock ./probe {test}'),end='')
 
     def pio(self, sectors, repeat):
@@ -243,6 +243,7 @@ def main():
     probe=sub.add_parser('probe').add_mutually_exclusive_group()
     probe.add_argument('--no-cache',action='store_true')
     probe.add_argument('--ports',action='store_true',help='暂停 PL 核, 让 ARM 通过 GP0 检查 PL 实验端口')
+    probe.add_argument('--rows',action='store_true',help='暂停 PL 核, 通过 GP0 逐点核对硬件分形')
     pio=sub.add_parser('pio',help='在同一位流上交替开启和关闭 IDE 扇区缓冲')
     pio.add_argument('--sectors',type=int,default=4096)
     pio.add_argument('--repeat',type=int,default=3)
@@ -271,7 +272,7 @@ def main():
     elif a.cmd in ('program','stop'):
         getattr(board,a.cmd)()
     elif a.cmd == 'probe':
-        board.probe(not a.no_cache,a.ports)
+        board.probe(not a.no_cache,a.ports,a.rows)
     elif a.cmd == 'pio':
         board.pio(a.sectors,a.repeat)
     elif a.cmd == 'ddr':
