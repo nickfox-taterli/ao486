@@ -100,6 +100,8 @@ dialog form{justify-content:flex-end;gap:10px}
 #scores .logtop{gap:10px}
 #scores button{color:var(--main);font-size:14px}
 #scores p{font-size:13px;line-height:1.6;color:var(--dim);margin-top:12px}
+#drawOption:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;margin-top:14px;font-size:14px}
+#gain{font-variant-numeric:tabular-nums}
 #scores .bad{color:#a33c21}
 #scores table{font-size:14px;width:100%;border-collapse:collapse;margin-top:12px;table-layout:fixed}
 #scores th,#scores td{border-bottom:1px solid #e2e9e8;padding:10px 12px;text-align:right;font:14px var(--mono)}

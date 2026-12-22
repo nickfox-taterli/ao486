@@ -15,6 +15,32 @@ import (
 //go:embed mandel.json
 var mandelReference []byte
 
+// 长时间渲染会把 E9 开头挤出日志末尾. 只随分数保存本轮原始进度和设备回执.
+func drawMarks(raw, cpu string, coop bool) ([]string, error) {
+	want := "COOP A9 384 245760"
+	if cpu == "tcg" {
+		want = "COOP PL 384 245760"
+	}
+	var marks []string
+	seen := false
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if strings.HasPrefix(line, "COOP ") {
+			if !coop || seen || line != want {
+				return nil, errors.New("协同计算来源或完成点数不符")
+			}
+			seen = true
+		} else if !strings.HasPrefix(line, "RACE ") {
+			continue
+		}
+		marks = append(marks, line)
+	}
+	if coop && !seen {
+		return nil, errors.New("没有收到协同计算结果")
+	}
+	return marks, nil
+}
+
 func mandelValues(raw, vendor string, elapsed time.Duration) (items []float64, x, y int, rgb string, err error) {
 	var ref struct {
 		Steps []int

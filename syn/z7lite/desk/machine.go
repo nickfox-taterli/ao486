@@ -32,10 +32,14 @@ type profile struct {
 }
 
 type config struct {
-	state                          string
-	cpu, cache                     int
-	windows                        string
-	snap, pair, directVideo, ports bool
+	state                                string
+	cpu, cache                           int
+	windows                              string
+	snap, pair, directVideo, ports, rows bool
+}
+
+func (p profile) drawing() bool {
+	return p.Mode == "mandel" || p.Mode == "coop"
 }
 
 func regular(name string) bool {
@@ -51,7 +55,7 @@ func (cfg config) catalog() []profile {
 			p := profile{ID: cpu + "-" + mode, CPU: cpu, Label: label, Memory: mb, Mode: mode, Disk: disk, Web: web}
 			files := []string{disk}
 			ram := strconv.Itoa(mb)
-			windows := mode == "windows" || mode == "test" || mode == "mandel" || mode == "www" || mode == "resume"
+			windows := mode == "windows" || mode == "test" || p.drawing() || mode == "www" || mode == "resume"
 			if cpu == "pl" {
 				p.args = []string{"./ao486", "--ram", ram, "--state", cfg.state, "--hdd", disk}
 				files = append(files, "ao486", "bochs_legacy")
@@ -112,6 +116,8 @@ func (cfg config) catalog() []profile {
 				}
 				if web {
 					p.args = append(p.args, "-device", "z7-io,stats="+cfg.state+"/meters")
+				} else if mode == "coop" {
+					p.args = append(p.args, "-device", "z7-io,rows=on,stats="+cfg.state+"/meters")
 				}
 				switch mode {
 				case "dos":
@@ -144,6 +150,9 @@ func (cfg config) catalog() []profile {
 		}
 		add("test", "Windows 95 性能测试", "race.img", 128, false)
 		add("mandel", "Windows 95 分形渲染", "mandel.img", 128, false)
+		if cpu == "pl" || cfg.rows {
+			add("coop", "Windows 95 协同渲染", "coop.img", 128, false)
+		}
 		if cpu == "pl" || cfg.ports {
 			add("www", "Windows 95 网页服务", "net-vbe.img", 128, true)
 			add("net", "Linux 网页服务", "scratch.img", 128, true)
@@ -370,7 +379,7 @@ func (m *manager) change(id string, expected int64) error {
 	delete(m.scores, p.ID)
 	m.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
-	if g.Mode == "bench" || g.Mode == "test" || g.Mode == "mandel" {
+	if g.Mode == "bench" || g.Mode == "test" || g.drawing() {
 		go m.observe(ctx, g)
 	}
 	go func() {
@@ -447,11 +456,22 @@ func (m *manager) status() message {
 		return res
 	}
 	dir := m.cfg.state
-	if g.Mode == "bench" || g.Mode == "test" || g.Mode == "mandel" {
+	if g.Mode == "bench" || g.Mode == "test" || g.drawing() {
 		m.mu.RLock()
 		list := make(map[string]score)
 		if m.current == g {
 			res["benchError"] = m.benchError
+			if g.drawing() {
+				// 两次运行都通过了才比较纯绘图用时, 不把开机耗时混进倍数.
+				gain := make(map[string]float64)
+				for _, cpu := range []string{"pl", "tcg"} {
+					plain, mixed := m.scores[cpu+"-mandel"], m.scores[cpu+"-coop"]
+					if len(plain.Items) == 4 && len(mixed.Items) == 4 && mixed.Items[3] > 0 {
+						gain[cpu] = plain.Items[3] / mixed.Items[3]
+					}
+				}
+				res["drawGain"] = gain
+			}
 			for _, cpu := range []string{"pl", "tcg"} {
 				if v, ok := m.scores[cpu+"-"+g.Mode]; ok {
 					list[cpu] = v

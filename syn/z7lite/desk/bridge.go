@@ -10,17 +10,18 @@ import (
 )
 
 // 先查本次装过的位流和空闲的 GP0, 避免拿旧的计数寄存器当成实验端口.
-func hasPorts(dir string) bool {
+func portSupport(dir string) (ports, rows bool) {
 	if exec.Command("sha256sum", "-c", "--status", filepath.Join(dir, "loaded")).Run() != nil {
-		return false
+		return false, false
 	}
 	data, err := exec.Command("./probe", "--info").Output()
-	var status struct{ Ports int }
+	var status struct{ Ports, Rows int }
 	if err != nil || json.Unmarshal(data, &status) != nil || status.Ports != 1 {
-		return false
+		return false, false
 	}
 	help, err := exec.Command("qemu-system-i386", "-device", "z7-io,help").CombinedOutput()
-	return err == nil && bytes.Contains(help, []byte("stats="))
+	ports = err == nil && bytes.Contains(help, []byte("stats="))
+	return ports, ports && status.Rows == 1 && bytes.Contains(help, []byte("rows="))
 }
 
 // 文件只在本次会话存在. 网卡收发来自 QEMU, 交换次数和服务就绪位由 A9 从 PL 读回.

@@ -137,6 +137,7 @@ func (m *manager) proxy(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(resp.StatusCode)
 	io.Copy(w, io.LimitReader(resp.Body, 1<<20))
 }
+
 // 这份报告来自解压后的双机包. 只开放这一份文件, 不把硬盘目录当网站根目录.
 const reportName = "results.html"
 
@@ -316,7 +317,7 @@ func main() {
 	if !cfg.snap {
 		log.Print("TCG 桌面快照不可用, 请检查 QEMU 的 ISA VGA 和 qemu-img")
 	}
-	cfg.ports = hasPorts(cfg.state)
+	cfg.ports, cfg.rows = portSupport(cfg.state)
 	m := &manager{cfg: cfg}
 	if cfg.pair {
 		cleanup, err := m.link()

@@ -65,3 +65,24 @@ func TestPortOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestRowsOption(t *testing.T) {
+	for _, rows := range []bool{false, true} {
+		cfg := config{ports: true, rows: rows, state: "/tmp/z7"}
+		n := 0
+		for _, p := range cfg.catalog() {
+			if slices.Contains(p.args, "z7-io,rows=on,stats=/tmp/z7/meters") != (p.Mode == "coop" && p.CPU == "tcg") {
+				t.Fatal(p.ID)
+			}
+			if p.Mode == "coop" {
+				n++
+				if p.Web || p.Disk != "coop.img" || !p.drawing() || p.Memory != 128 {
+					t.Fatal(p)
+				}
+			}
+		}
+		if rows && n != 2 || !rows && n != 1 {
+			t.Fatal("协同启动项数量不符", n)
+		}
+	}
+}

@@ -92,16 +92,24 @@ function scores(s){
   const group=s.scores;
   $('scores').hidden=!group;
   if(!group){scoreKey='';return;}
-  const cpu=s.profile.cpu,mode=s.profile.mode,win=mode==='test',drawing=mode==='mandel';
+  const cpu=s.profile.cpu,mode=s.profile.mode,win=mode==='test',coop=mode==='coop',drawing=mode==='mandel'||coop;
   const row=drawing?[...(s.e9||s.debug||'').matchAll(/^RACE ROW(\d+) /gm)].at(-1)?.[1]:null;
   const other=cpu==='pl'?'tcg':'pl';
   const available=profiles.some(p=>p.id===other+'-'+mode&&!p.missing);
   $('other').disabled=menuBusy||!available;
+  const next=cpu+(coop?'-mandel':'-coop');
+  $('drawOption').hidden=!drawing;
+  $('alternate').disabled=menuBusy||!profiles.some(p=>p.id===next&&!p.missing);
   const key=[s.id,s.run,group.pl?.id,group.tcg?.id,s.benchError,row].join('/');
   if(key===scoreKey)return;
   scoreKey=key;
   text('other','切换到 '+modeName(other)+' 测试');
-  text('timing',drawing?'Win95 分形':win?'Windows 95':'486 基准测试');
+  if(drawing){
+    text('alternate',coop?'同核心跑纯 CPU':'同核心跑协同渲染');
+    const gains=['pl','tcg'].filter(k=>s.drawGain?.[k]).map(k=>(k==='pl'?'PL 借助 A9':'TCG 借助 PL')+' '+s.drawGain[k].toFixed(2)+' 倍');
+    text('gain',gains.length?'绘图速度  '+gains.join('  ·  '):'同一核心跑完两项可对照绘图速度.');
+  }
+  text('timing',coop?'Win95 协同':drawing?'Win95 分形':win?'Windows 95':'486 基准测试');
   const done=group[cpu]?.id===s.id;
   const waiting=row?(row==='384'?'正在核对整幅图…':'已完成 '+row+' / 384 行, 请保持窗口露出.'):'正在等客机完成测试…';
   text('progress',s.benchError||(!done?(s.run?waiting:'测试已中止'):
@@ -126,7 +134,7 @@ function scores(s){
     }
     return tr;
   }));
-  text('method',(drawing?'中间四项从开始绘图累计. 两边都用 486 定点运算, 完成后管理台核对 245760 个像素.':win?'分项取自 Win95 程序, 128 MiB, 1024 × 768 × 32 位.':'分项取五轮 PIT 计时的中位数, 32 MiB, 运行时重复读写指定范围.')+
+  text('method',(coop?'PL 上的 486 请 A9 做迭代, TCG 通过 GP0 请 FPGA 做迭代. 两边都由客机着色并贴图, 包含数据往返. 管理台核对 245760 个像素.':drawing?'中间四项从开始绘图累计. 两边都用 486 定点运算, 完成后管理台核对 245760 个像素.':win?'分项取自 Win95 程序, 128 MiB, 1024 × 768 × 32 位.':'分项取五轮 PIT 计时的中位数, 32 MiB, 运行时重复读写指定范围.')+
     ' 首行和末行用 A9 时钟估算, 从客机启动算起. 每列保留该核心最近一次通过的成绩, 重启管理台后清空.');
 }
 function update(s){
@@ -151,7 +159,7 @@ function update(s){
   text('state',s.run?'运行中':s.id?'已停止':'就绪');
   text('clock',clock(s.uptime||0));
   $('led').className=s.run?'on':'idle';
-  const windows=['windows','test','mandel','www','resume'].includes(s.profile?.mode);
+  const windows=['windows','test','mandel','coop','www','resume'].includes(s.profile?.mode);
   $('startMenu').hidden=!windows;
   $('chord').hidden=windows;
   $('guest').hidden=!(s.run&&s.profile?.web&&(s.pl?.http||s.bridge?.http));
@@ -233,6 +241,11 @@ $('profile').onchange=setButtons;
 $('boot').onclick=()=>change($('profile').value);
 $('stop').onclick=()=>change('stop');
 $('save').onclick=()=>change('save');
+$('alternate').onclick=async()=>{
+  const cpu=state.profile.cpu,mode=state.profile.mode==='coop'?'mandel':'coop';
+  await change(cpu+'-'+mode);
+  if(state.profile?.id===cpu+'-'+mode) select(cpu,mode);
+};
 $('other').onclick=async()=>{
   const next=state.profile.cpu==='pl'?'tcg':'pl',mode=state.profile.mode;
   await change(next+'-'+mode);

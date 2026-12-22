@@ -20,6 +20,7 @@ type score struct {
 	Boot   float64   `json:"boot_ms"`
 	Total  float64   `json:"total_ms"`
 	Items  []float64 `json:"items_ms"`
+	Marks  []string  `json:"marks,omitempty"`
 }
 
 func pitValues(raw, vendor string) ([]float64, float64, error) {
@@ -112,7 +113,7 @@ func (m *manager) record(g *guest, result score, err error) {
 func (m *manager) observe(ctx context.Context, g *guest) {
 	// 读本次进程的串口或 E9. 只用板上的单调时钟, 避开浏览器轮询和网络延迟.
 	path, start, end := "com1", "\r\nGO\r\n", "AO486 BENCH PASS\r\n"
-	if g.Mode == "test" || g.Mode == "mandel" {
+	if g.Mode == "test" || g.drawing() {
 		path, start, end = "log", "RACE START\r\n", "RACE PASS\r\n"
 		if g.CPU == "tcg" {
 			path = "e9"
@@ -123,7 +124,7 @@ func (m *manager) observe(ctx context.Context, g *guest) {
 	var first, draw time.Time
 	var buf [2048]byte
 	delay := 6 * time.Millisecond
-	if g.Mode == "test" || g.Mode == "mandel" {
+	if g.Mode == "test" || g.drawing() {
 		delay = 50 * time.Millisecond
 	}
 	for wait(ctx, delay) {
@@ -156,7 +157,7 @@ func (m *manager) observe(ctx context.Context, g *guest) {
 		if first.IsZero() && strings.Contains(raw, start) {
 			first = now
 		}
-		if g.Mode == "mandel" && draw.IsZero() && strings.Contains(raw, "RACE DRAW\r\n") {
+		if g.drawing() && draw.IsZero() && strings.Contains(raw, "RACE DRAW\r\n") {
 			draw = now
 		}
 		if !strings.Contains(raw, end) {
@@ -177,10 +178,13 @@ func (m *manager) observe(ctx context.Context, g *guest) {
 			if delta := r.Total - r.Boot - pit; failure == nil && (delta < -85 || delta > 85) {
 				failure = errors.New("PIT 和 A9 的计时差异超过 85 ms")
 			}
-		} else if g.Mode == "mandel" {
+		} else if g.drawing() {
 			var x, y int
 			var rgb string
 			r.Items, x, y, rgb, failure = mandelValues(raw, r.Vendor, now.Sub(draw))
+			if failure == nil {
+				r.Marks, failure = drawMarks(raw, g.CPU, g.Mode == "coop")
+			}
 			if failure == nil {
 				failure = g.verifyMandel(ctx, x, y, rgb)
 			}

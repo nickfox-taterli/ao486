@@ -48,3 +48,22 @@ func TestMandelRGB(t *testing.T) {
 		t.Fatal("漏掉了最后一个像素")
 	}
 }
+
+func TestCooperation(t *testing.T) {
+	for cpu, unit := range map[string]string{"tcg": "PL", "pl": "A9"} {
+		msg := "COOP " + unit + " 384 245760\r\n"
+		plain := "日志\nRACE START\r\n"
+		marks, err := drawMarks(plain+msg, cpu, true)
+		if err != nil || len(marks) != 2 || marks[1]+"\r\n" != msg {
+			t.Fatal(marks, err)
+		}
+		if _, err = drawMarks(plain+msg, cpu, false); err == nil {
+			t.Fatal("协同结果记到纯 CPU 项了")
+		}
+		for _, bad := range []string{plain, msg + msg, strings.Replace(msg, unit, "X", 1), strings.Replace(msg, "245760", "0", 1)} {
+			if _, err = drawMarks(bad, cpu, true); err == nil {
+				t.Fatal("误认了协同结果", bad)
+			}
+		}
+	}
+}
