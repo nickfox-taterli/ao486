@@ -93,6 +93,8 @@ z7_patch() {
     fi
 }
 z7_patch a9
+# 单页更新仍要标记显存和迁移, 但可以共用一次读锁.
+z7_patch dirty
 # 只有普通 RAM 和 ISA IDE 能一起快传. 比较时用 Z7_PIO_SINGLE 恢复逐字访问.
 z7_patch pio
 # 普通内存里的 REP MOVS 和 STOS 按页搬运. 设 Z7_MOVE_SINGLE 可以对照原循环.

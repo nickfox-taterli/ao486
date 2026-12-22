@@ -1,0 +1,45 @@
+--- a/accel/tcg/cputlb.c
++++ b/accel/tcg/cputlb.c
+@@ -1339,17 +1339,33 @@
+         tb_invalidate_phys_range_fast(ram_addr, size, retaddr);
+     }
+
+-    /*
+-     * Set both VGA and migration bits for simplicity and to remove
+-     * the notdirty callback faster.
+-     */
+-    cpu_physical_memory_set_dirty_range(ram_addr, size, DIRTY_CLIENTS_NOCODE);
++    /* 单页里反复写代码旁边的数据, 不必每个字都走区间循环.
++     * 仍然原子置位. 可能退出当前翻译块的失效处理要留在读锁之外. */
++    if (likely(size && size <= TARGET_PAGE_SIZE - (ram_addr & (TARGET_PAGE_SIZE - 1)))
++        && !xen_enabled()) {
++        unsigned long page = ram_addr >> TARGET_PAGE_BITS;
++        unsigned long idx = page / DIRTY_MEMORY_BLOCK_SIZE;
++        unsigned long off = page % DIRTY_MEMORY_BLOCK_SIZE;
++        DirtyMemoryBlocks *vga, *migration;
+
+-    /* We remove the notdirty callback only if the code has been flushed. */
+-    if (!cpu_physical_memory_is_clean(ram_addr)) {
+-        trace_memory_notdirty_set_dirty(mem_vaddr);
+-        tlb_set_dirty(cpu, mem_vaddr);
++        RCU_READ_LOCK_GUARD();
++        migration = qatomic_rcu_read(&ram_list.dirty_memory[DIRTY_MEMORY_MIGRATION]);
++        vga = qatomic_rcu_read(&ram_list.dirty_memory[DIRTY_MEMORY_VGA]);
++        set_bit_atomic(off, migration->blocks[idx]);
++        set_bit_atomic(off, vga->blocks[idx]);
++        if (!z7_page_bit(ram_addr, DIRTY_MEMORY_CODE) ||
++            !test_bit(off, vga->blocks[idx]) ||
++            !test_bit(off, migration->blocks[idx])) {
++            return;
++        }
++    } else {
++        cpu_physical_memory_set_dirty_range(ram_addr, size, DIRTY_CLIENTS_NOCODE);
++        if (cpu_physical_memory_is_clean(ram_addr)) {
++            return;
++        }
+     }
++    trace_memory_notdirty_set_dirty(mem_vaddr);
++    tlb_set_dirty(cpu, mem_vaddr);
+ }
+
+ static int probe_access_internal(CPUState *cpu, vaddr addr,
