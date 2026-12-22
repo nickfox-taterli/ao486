@@ -1,0 +1,45 @@
+--- a/hw/net/ne2000.c
++++ b/hw/net/ne2000.c
+@@ -30,4 +30,5 @@
+ #include "migration/vmstate.h"
+ #include "ne2000.h"
++#include "z7io.h"
+ #include "trace.h"
+
+@@ -181,6 +182,10 @@
+ #endif
+
+-    if (s->cmd & E8390_STOP || ne2000_buffer_full(s))
++    if (s->cmd & E8390_STOP || ne2000_buffer_full(s)) {
++        if (z7_meters && !(s->cmd & E8390_STOP)) {
++            z7_meters->full++;
++        }
+         return -1;
++    }
+
+     /* XXX: check this */
+@@ -250,4 +255,7 @@
+     }
+     s->curpag = next >> 8;
++    if (z7_meters) {
++        z7_meters->rx++;
++    }
+
+     /* now we can signal we have received something */
+@@ -283,4 +291,7 @@
+                 /* fail safe: check range on the transmitted length  */
+                 if (index + s->tcnt <= NE2000_PMEM_END) {
++                    if (z7_meters) {
++                        z7_meters->tx++;
++                    }
+                     qemu_send_packet(qemu_get_queue(s->nic), s->mem + index,
+                                      s->tcnt);
+--- a/hw/net/meson.build
++++ b/hw/net/meson.build
+@@ -1,5 +1,5 @@
+ system_ss.add(when: 'CONFIG_DP8393X', if_true: files('dp8393x.c'))
+ system_ss.add(when: 'CONFIG_XEN_BUS', if_true: files('xen_nic.c'))
+-system_ss.add(when: 'CONFIG_NE2000_COMMON', if_true: files('ne2000.c'))
++system_ss.add(when: 'CONFIG_NE2000_COMMON', if_true: files('ne2000.c', 'z7io.c'))
+
+ # PCI network cards

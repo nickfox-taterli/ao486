@@ -51,6 +51,13 @@ cd qemu
 if ! grep -q vmstate_vga_isa hw/display/vga-isa.c; then
     patch -p1 --batch <"$root/tools/isa-vga.patch"
 fi
+# 只有显式加入 -device z7-io 时才去映射 GP0. 平常的快照和对照测试仍走原设备.
+if ! grep -q 'z7io.c' hw/net/meson.build; then
+    patch -p1 --batch <"$root/tools/z7io.patch"
+fi
+for name in z7io.h z7io.c; do
+    cmp -s "$root/tools/$name" "hw/net/$name" || cp "$root/tools/$name" "hw/net/"
+done
 cat >configs/devices/i386-softmmu/z7.mak <<'CONF'
 CONFIG_I440FX=y
 CONFIG_ISAPC=y
