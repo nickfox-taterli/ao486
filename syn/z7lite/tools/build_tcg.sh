@@ -5,6 +5,26 @@ cd "$(dirname "$0")/.."
 root=$PWD
 base=$root/build/tcg
 out=$root/build/qemu-a9
+profile=
+link=
+case ${TCG_PGO:-off} in
+    off) ;;
+    train)
+        # 带计数器的程序只放在单独的目录里, 不拿它跑正式对照.
+        out=$root/build/qemu-train
+        link=-fprofile-generate=/dev/shm/z7-train
+        profile="$link -fprofile-update=single -fprofile-prefix-path=$base/qemu/armhf"
+        ;;
+    use)
+        test -s "$base/counts/tcg#libtcg_system.a.p#tcg.c.gcda" || {
+            echo "没有 TCG 的计数, 请先在 A9 上跑 tools/train_tcg.py" >&2
+            exit 1
+        }
+        link="-fprofile-use=$base/counts -fprofile-correction"
+        profile="$link -fprofile-prefix-path=$base/qemu/armhf -Wno-missing-profile"
+        ;;
+    *) echo "TCG_PGO 可选 off, train 或 use" >&2; exit 1 ;;
+esac
 mkdir -p "$out" "$base"/{sys,debs,lists/partial,src}
 cd "$base"
 export TMPDIR="$base"
@@ -73,18 +93,20 @@ CONF
 mkdir -p armhf
 cd armhf
 ../configure --prefix=/usr --without-default-features --without-default-devices \
-    --disable-werror --disable-docs --disable-install-blobs --disable-download \
+    --enable-lto --disable-werror --disable-docs --disable-install-blobs --disable-download \
     --enable-system --enable-tcg --enable-pixman --enable-slirp --enable-vnc \
     --disable-tools --disable-guest-agent --disable-debug-info --enable-fdt=system \
     --cross-prefix=arm-linux-gnueabihf- --target-list=i386-softmmu --with-devices-i386=z7 \
-    --extra-cflags="-O3 -mcpu=cortex-a9 -mfpu=neon-vfpv3 -ffile-prefix-map=$base=. -I$sys/usr/include -I$sys/usr/include/arm-linux-gnueabihf" \
-    --extra-ldflags="-L$lib -Wl,-rpath-link,$lib"
+    --extra-cflags="-O3 -fno-semantic-interposition $profile -mcpu=cortex-a9 -mfpu=neon-vfpv3 -ffile-prefix-map=$base=. -I$sys/usr/include -I$sys/usr/include/arm-linux-gnueabihf" \
+    --extra-ldflags="$link -L$lib -Wl,-rpath-link,$lib"
 # Meson 把交叉编译库的绝对路径写入了运行时搜索路径. 板上用系统库, 保留链接时的 -rpath-link 即可.
 python3 - "$lib" <<'PY'
 from pathlib import Path
 import sys
 p=Path("build.ninja")
 s=p.read_text()
+# 让 tcg-target.c.inc 的路径跟着源码走. 两次构建换目录时, GCC 还能核对到同一行.
+s=s.replace(" -iquote "+str(Path.cwd().parent)+"/tcg/arm ", " -iquote ../tcg/arm ")
 p.write_text(s.replace(" -Wl,-rpath,"+sys.argv[1]+" ", " "))
 PY
 ninja -j "${JOBS:-2}" qemu-system-i386
