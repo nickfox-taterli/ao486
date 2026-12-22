@@ -63,7 +63,7 @@ static int render(HWND win) {
         DWORD ms=GetTickCount()-start;
         wsprintfA(line,"RACE ROW%d %u %lu\r\n",completed*STRIP,steps,ms);
         mark(line);
-        wsprintfA(status,"%3d / 384 rows     %8u iterations     %6lu ms     %s     ",
+        wsprintfA(status,"%3d / 384 rows     %8u iterations     %6lu ms     %-10s",
                   completed*STRIP,steps,ms,completed*STRIP==HEIGHT ?
                   (pass && steps==41523655 ? "PASS" : "FAIL") : "Drawing...");
         label(dc,HEIGHT+64,status);
