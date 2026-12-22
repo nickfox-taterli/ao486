@@ -115,7 +115,7 @@ if __name__=='__main__':
     parser.add_argument('cpu',choices=['pl','tcg'])
     parser.add_argument('--disk',default='race.img')
     parser.add_argument('--ram',type=int,default=128)
-    parser.add_argument('--tb',type=int,choices=(0,32,64,96,128),default=0,
+    parser.add_argument('--tb',type=int,choices=(0,8,16,32,64,96,128),default=0,
                         help='TCG 翻译缓存的 MiB 数, 0 采用默认值')
     args=parser.parse_args()
     if not 8<=args.ram<=128 or not re.fullmatch('[0-9A-Za-z._-]+',args.disk):
