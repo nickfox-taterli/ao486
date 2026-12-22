@@ -6,17 +6,20 @@ import io
 import lzma
 from pathlib import Path
 import re
+import struct
 
-from PIL import Image
 from race_board import MARKS
 
 STAGES = ('ALU','MEMORY','DISK','RGB')
 
 
 def colors(image):
+    return rgb_rows(image.convert('RGB').tobytes(),image.width)
+
+
+def rgb_rows(pixels,width):
     # 用第一行定位图案, 别依赖窗口标题栏厚度或配色方案.
-    pixels = image.convert('RGB').tobytes()
-    width = image.width*3
+    width *= 3
     first = bytes(c for x in range(512) for c in (x>>1,0,x&255))
     offset = pixels.find(first)
     if offset < 0 or offset%3 or offset%width+len(first)>width:
@@ -29,7 +32,23 @@ def colors(image):
     return [offset%width//3,offset//width,512,128]
 
 
+def raw_rgb(cpu,raw,w,h):
+    # 发布包里 PL 给的是 VBE1 原始帧, QEMU 给的是 P6. 独立核对时不用先还原 PNG.
+    if cpu=='pl':
+        if raw[:16]!=struct.pack('<4sIII',b'VBE1',w,h,32) or len(raw)!=16+w*h*4:
+            raise ValueError('原始显存头或 BGRX 字节数不对')
+        pixels=bytearray(w*h*3)
+        for i in range(3):
+            pixels[i::3]=raw[18-i::4]
+        return pixels
+    head=f'P6\n{w} {h}\n255\n'.encode('ascii')
+    if cpu!='tcg' or not raw.startswith(head) or len(raw)!=len(head)+w*h*3:
+        raise ValueError('原始 PPM 头或 RGB 字节数不对')
+    return raw[len(head):]
+
+
 def render(cpu,raw):
+    from PIL import Image
     if cpu=='pl':
         import frame
         return frame.render(raw).convert('RGB')
@@ -37,7 +56,7 @@ def render(cpu,raw):
         return ppm.convert('RGB')
 
 
-def check(folder):
+def check(folder,raw_only=False):
     run = json.loads((folder/'race.json').read_bytes())
     cpu, times = run['cpu'], run['times']
     expect = {'tcg':'GenuineIntel','pl':'GeniuneAO486'}[cpu]
@@ -65,15 +84,19 @@ def check(folder):
     wall = [round((times[b]-times[a])*1000,2) for a,b in zip(STAGES,STAGES[1:]+('END',))]
     if any(abs(x-y)>max(120,x*.1) for x,y in zip(wall,ticks)):
         raise ValueError(f'客机时钟 {ticks} 和 ARM 时钟 {wall} 差异太大')
-    with Image.open(folder/'frame.png') as image:
-        if image.size!=(width,height):
-            raise ValueError('截图分辨率错误')
-        box = colors(image)
-        original=folder/'original.xz'
-        if original.is_file():
-            v=render(cpu,lzma.decompress(original.read_bytes()))
-            if v.size!=image.size or v.tobytes()!=image.convert('RGB').tobytes():
+    original=folder/'original.xz'
+    pixels=None
+    if raw_only or original.is_file():
+        pixels=raw_rgb(cpu,lzma.decompress(original.read_bytes()),width,height)
+        box=rgb_rows(pixels,width)
+    if not raw_only:
+        from PIL import Image
+        with Image.open(folder/'frame.png') as image:
+            if image.size!=(width,height):
+                raise ValueError('截图分辨率错误')
+            if pixels is not None and pixels!=image.convert('RGB').tobytes():
                 raise ValueError('原始显存与截图不一致')
+            box=colors(image)
     return dict(cpu=cpu,vendor=expect,boot_s=times['START'],ready_s=times['PASS'],
                 ms=dict(zip(STAGES,wall)),guest_ms=dict(zip(STAGES,ticks)),rgb=box)
 

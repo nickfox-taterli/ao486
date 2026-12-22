@@ -76,7 +76,7 @@ def measure(a):
     (a.out/'run.json').write_text(json.dumps(run,indent=2)+'\n')
 
 
-def verify(out):
+def verify(out,raw_only=False):
     run=json.loads((out/'run.json').read_bytes())
     if run['before']!=run['after'] or run['before']['arch']!='armv7l':
         raise ValueError('程序或原始盘在对照过程中发生了变化, 或没有在 ARM 板上运行')
@@ -99,7 +99,7 @@ def verify(out):
         times=[(float(m[1]),m[2]) for line in raw if (m:=re.match(r'([0-9.]+) RACE (\w+)',line))]
         if times!=[(t,k) for k,t in data['times'].items()] or raw[-1]!='Win95 PASS':
             raise ValueError(f'{name} 缺少计时原文')
-        groups[cpu].append(check(folder))
+        groups[cpu].append(check(folder,raw_only))
     summary={}
     for cpu,rows in groups.items():
         summary[cpu]=dict(n=len(rows),
@@ -119,10 +119,13 @@ if __name__=='__main__':
     p.add_argument('--a9',action='store_true',help='采用 Cortex-A9 专用版 QEMU')
     p.add_argument('--vbe-hp',action='store_true',help='PL 直接访问线性显存')
     p.add_argument('--replay',action='store_true',help='只核对已有结果')
+    p.add_argument('--raw-only',action='store_true',help='离线只核对计时和原始显存, 无需 Pillow')
     opt=p.parse_args()
+    if opt.raw_only and not opt.replay:
+        p.error('--raw-only 只适用于离线复核')
     if not opt.replay:
         measure(opt)
-    summary=verify(opt.out)
+    summary=verify(opt.out,opt.raw_only)
     report=opt.out/'summary.json'
     if not opt.replay:
         report.write_text(json.dumps(summary,indent=2)+'\n')

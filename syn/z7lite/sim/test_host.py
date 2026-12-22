@@ -23,6 +23,23 @@ def block(seed):
 
 
 class Reports(unittest.TestCase):
+    def test_raw_frame(self):
+        from check_race import raw_rgb, rgb_rows
+        pixels=bytes(v for y in range(128) for x in range(512) for v in (x>>1,2*y,(x^(y*3))&255))
+        vbe=bytearray(4*512*128)
+        for i in range(3):
+            vbe[2-i::4]=pixels[i::3]
+        for cpu,raw in (('pl',struct.pack('<4sIII',b'VBE1',512,128,32)+vbe),
+                        ('tcg',b'P6\n512 128\n255\n'+pixels)):
+            data=raw_rgb(cpu,raw,512,128)
+            self.assertEqual(data,pixels)
+            self.assertEqual(rgb_rows(data,512),[0,0,512,128])
+            for bad in (raw[:-1],b'?'+raw[1:],raw+b'0'):
+                with self.assertRaises(ValueError):
+                    raw_rgb(cpu,bad,512,128)
+            with self.assertRaises(ValueError):
+                rgb_rows(data[:-1]+b'\0',512)
+
     def test_desktop_rects(self):
         from compare_desktop import update
         # 首帧必须覆盖整屏. 增量在旧图上改两块, 颜色按 BGRX 读.
