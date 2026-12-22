@@ -6,6 +6,9 @@ module split_memory(
     input clk,
     input rst_n,
     input read_do,
+`ifdef AO486_HP
+    input read_hint,
+`endif
     output reg read_done,
     output reg read_page_fault,
     output reg read_ac_fault,
@@ -164,7 +167,9 @@ module split_memory(
 
 `ifdef AO486_HP
     // 空闲这拍先看看哪个页号可能用得上. 遇到流水线取消或仲裁改变, 缓存会自行重查.
-    wire [8:0] early_index = write_do ? write_address[20:12] : read_do ? read_address[20:12] : pc[20:12];
+    // 读还在等前面的指令时优先猜取指. 就算猜错, 下一拍也会核对全部标记.
+    wire guess_load = read_hint && pipeline_after_read_empty;
+    wire [8:0] early_index = write_do ? write_address[20:12] : guess_load ? read_address[20:12] : pc[20:12];
     // PS 在中间换设备或提前终止时, 可以从寄存器 3 读回本扇区已经取走的字节数.
     ide_read ide(
         .clk(clk), .rst_n(rst_n), .host_wr_en(host_wr_en), .host_wr_reg(host_wr_reg),
@@ -173,8 +178,8 @@ module split_memory(
         .ready(ide_ready), .data(ide_data), .position(ide_pos)
     );
     hp_cache cache(
-        .early_index(early_index), .early_data(read_do),
-        .early_offset(read_do ? read_address[11:3] : pc[11:3]),
+        .early_index(early_index), .early_data(guess_load),
+        .early_offset(guess_load ? read_address[11:3] : pc[11:3]),
         .clk(clk), .rst_n(rst_n), .op(op), .size(size), .address(address), .payload(payload),
         .paging(paging), .user_access(user_access), .writable(writable), .wp(wp), .align_check(align_check),
         .purge(tlbflushall_do || tlbflushsingle_do || invdcode_do || invddata_do || wbinvddata_do),

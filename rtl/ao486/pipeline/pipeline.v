@@ -188,6 +188,9 @@ module pipeline(
     
     //read memory
     output              read_do,
+`ifdef AO486_HP
+    output              read_hint,
+`endif
     input               read_done,
     input               read_page_fault,
     input               read_ac_fault,
@@ -804,6 +807,9 @@ read read_inst(
     
     //read memory
     .read_do                       (read_do),                       //output
+`ifdef AO486_HP
+    .read_hint                     (read_hint),
+`endif
     .read_done                     (read_done),                     //input
     .read_page_fault               (read_page_fault),               //input
     .read_ac_fault                 (read_ac_fault),                 //input

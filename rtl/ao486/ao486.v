@@ -391,6 +391,9 @@ global_regs global_regs_inst(
 //------------------------------------------------------------------------------
 
 wire        read_do;
+`ifdef AO486_HP
+wire        read_hint;
+`endif
 wire        read_done;
 
 wire [1:0]  read_cpl;
@@ -472,6 +475,9 @@ memory memory_inst(
     
     //REQ:
     .read_do                       (read_do),                       //input
+`ifdef AO486_HP
+    .read_hint                     (read_hint),
+`endif
     .read_done                     (read_done),                     //output
     .read_page_fault               (read_page_fault),               //output
     .read_ac_fault                 (read_ac_fault),                 //output
@@ -762,6 +768,9 @@ pipeline pipeline_inst(
     
     //read memory
     .read_do                       (read_do),                       //output
+`ifdef AO486_HP
+    .read_hint                     (read_hint),
+`endif
     .read_done                     (read_done),                     //input
     .read_page_fault               (read_page_fault),               //input
     .read_ac_fault                 (read_ac_fault),                 //input

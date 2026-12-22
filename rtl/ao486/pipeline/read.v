@@ -155,6 +155,9 @@ module read(
     
     //read
     output              read_do,
+`ifdef AO486_HP
+    output              read_hint,
+`endif
     input               read_done,
     input               read_page_fault,
     input               read_ac_fault,
@@ -566,7 +569,13 @@ always @(posedge clk or negedge rst_n) begin
     else if(read_done && ~(read_page_fault) && ~(read_ac_fault))    rd_one_mem_read <= `TRUE;
 end
 
-assign read_do = 
+`ifdef AO486_HP
+// 先给缓存一个提示, 不用等段检查. 真正提交读请求时仍然要过下面所有检查.
+assign read_hint = ((rd_address_effective_ready && (read_rmw_virtual || read_virtual)) || memory_read_system)
+                   && !rd_one_mem_read && !read_done;
+`endif
+
+assign read_do =
     ~(rd_reset) &&
     ((rd_address_effective_ready && (read_rmw_virtual || read_virtual)) || memory_read_system) &&
     ~(rd_one_mem_read) && ~(read_done) && ~(read_page_fault) && ~(read_ac_fault) &&

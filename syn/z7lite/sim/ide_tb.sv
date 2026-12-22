@@ -16,7 +16,7 @@ module ide_tb;
         .invdcode_do(1'b0), .invddata_do(1'b0), .wbinvddata_do(1'b0),
         .tlbflushsingle_do(1'b0), .tlbflushall_do(1'b0),
         .host_rd_reg(rdno), .host_rd_data(status), .host_wr_reg(regno),
-        .host_wr_data(value), .host_wr_en(wr), .ddr_rsp(36'd0)
+        .host_wr_data(value), .host_wr_en(wr), .ddr_rsp(36'd0), .read_hint(1'b0)
     );
     task automatic step;
         @(negedge clk);
