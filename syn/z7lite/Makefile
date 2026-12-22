@@ -167,6 +167,8 @@ sim-physical:
 	mkdir -p build
 	iverilog -g2012 -s physical_tb -o build/physical.vvp rtl/hp_cache.v sim/physical_tb.sv
 	vvp build/physical.vvp
+	iverilog -g2012 -s hp_system_tb -o build/hp-system.vvp rtl/hp_cache.v rtl/hp_master.v sim/hp_system_tb.sv
+	vvp build/hp-system.vvp
 
 HP_DEFS = $(CXXFLAGS) -DMODEL -DMODEL_HP -Ibuild/hp-model -isystem $(VINC) -pthread
 build/hp-model/Vz7_pc__ALL.a: $(CPU_RTL) rtl/hp_cache.v rtl/ide_read.v rtl/vbe_watch.v rtl/z7_io.v $(wildcard $(CORE)/autogen/*.v)
