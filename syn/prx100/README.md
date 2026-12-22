@@ -40,6 +40,8 @@ python3 tools/view.py
 
 ## IDE 硬盘
 
+若要在装盘后退出供盘程序, 可用[压缩盘版](PACKED.md). 实板已经能在 256 MiB DDR 内放下 32 MiB 客机和一张压缩后的 1 GiB Windows 95 盘. 这张盘经千兆网线上传并比对用了 24.60 秒, 后续可直接复用 DDR 内的改动.
+
 小镜像可以直接装到 DDR, 例如 `python3 tools/pcctl.py boot --ram 32 --hdd disk.img --verify`. 需要无头部的原始扇区镜像, 自动按 16 磁头和 63 扇区计算柱面数, 也可加 `--chs 柱面 磁头 扇区`. 镜像加内存超过 246 MiB 时启用按需供盘. 下面两组命令分别在两个终端运行.
 
 ```sh

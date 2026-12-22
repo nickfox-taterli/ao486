@@ -130,6 +130,18 @@ python3 tools/pair_demo.py --serial "$SERIAL" --device /dev/video0 --trace \
 
 `--prx-hdd` 是主机上的文件名, PRX100 通过 JTAG 按需读写 IDE 扇区. `--hdd` 是 ARM 板上 `/opt/ao486` 下的文件名. 两个选项可以分别省略, 对应的板就用 Linux. 双机脚本默认不回写磁盘. 程序都通过 Winsock 1.1 提供服务, PRXPAIR 用 E9h 端口报告就绪, Z7WEB 用 4860h 端口报告就绪. Win95 桌面出现后还要等启动组运行完.
 
+### 装入 DDR 后撤掉主机供盘
+
+先按前面的步骤准备 `prx-ready.img`. 在 Z7 的 [Go 控制台](../z7lite/README.md) 选 PL 和 Windows 95 网页服务, 等待网页可用. 下面的 `--keep-z7` 会沿用已经启动的服务. 不传此选项时也能用 `--hdd z7-ready.img` 让脚本负责启动 Z7. 主机网口名以实际为准, 没有 AF_PACKET 权限就省略 `--upload-nic enp1s0`.
+
+```sh
+python3 tools/packed.py build prx-ready.img prx-ready.p4k --fat32 --ram 32
+python3 tools/pair_demo.py --serial "$SERIAL" --device /dev/video0 --trace \
+    --prx-packed prx-ready.p4k --upload-nic enp1s0 --keep-z7 --out build/packed-pair
+```
+
+这条路径直接选用 `build/packed/prx100.bit`, 详细布局和保存方法见 [PACKED.md](PACKED.md). 想复用尚在 DDR 的盘, 将 `--upload-nic enp1s0` 换成 `--reuse`. 联调结束后, 主机只撤掉临时的网络转发和网页. 客机所有 IDE 读写都留在 PRX100 上.
+
 ## 从源码构建
 
 按 [PRX100 构建要求](README.md#linux-和自动验收)和 [Z7-Lite 构建要求](../z7lite/README.md#从源码构建)准备工具. 下面仍在 `syn/prx100` 执行. 用发布包直接验收可以跳过这一节.
