@@ -1,0 +1,36 @@
+--- a/tcg/tcg.c
++++ b/tcg/tcg.c
+@@ -3746,4 +3746,21 @@
+     int nb_temps = s->nb_temps;
+     TCGOp *op, *ebb;
++    TCGOp *tail = QTAILQ_LAST(&s->ops);
++
++    /* 只有末尾跳出请求的标签时, 标签后面不会再用临时值.
++     * 整段代码里只有一个区间会用到它们, 不必把每个操作数都翻一遍. */
++    if (s->nb_labels == 0 ||
++        (s->nb_labels == 1 && tail && tail->opc == INDEX_op_exit_tb &&
++         QTAILQ_PREV(tail, link) &&
++         QTAILQ_PREV(tail, link)->opc == INDEX_op_set_label)) {
++        for (int i = s->nb_globals; i < nb_temps; ++i) {
++            TCGTemp *ts = &s->temps[i];
++
++            if (ts->kind == TEMP_TB) {
++                ts->kind = TEMP_EBB;
++            }
++        }
++        return;
++    }
+
+     for (int i = s->nb_globals; i < nb_temps; ++i) {
+@@ -3816,6 +3833,9 @@
+     int i;
+
+-    /* ??? Should be redundant with the exit_tb that ends the TB.  */
+-    la_func_end(s, nb_globals, nb_temps);
++    /* exit_tb 没有输入输出, 倒序处理它时就会重置全部状态. */
++    op = QTAILQ_LAST(&s->ops);
++    if (!op || op->opc != INDEX_op_exit_tb) {
++        la_func_end(s, nb_globals, nb_temps);
++    }
+
+     QTAILQ_FOREACH_REVERSE_SAFE(op, &s->ops, link, op_prev) {
