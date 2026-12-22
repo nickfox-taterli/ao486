@@ -95,6 +95,8 @@ z7_patch() {
 z7_patch a9
 # 只有普通 RAM 和 ISA IDE 能一起快传. 比较时用 Z7_PIO_SINGLE 恢复逐字访问.
 z7_patch pio
+# 普通内存里的 REP MOVS 和 STOS 按页搬运. 设 Z7_MOVE_SINGLE 可以对照原循环.
+z7_patch move
 for name in z7io.h z7io.c; do
     cmp -s "$root/tools/$name" "hw/net/$name" || cp "$root/tools/$name" "hw/net/"
 done

@@ -1,0 +1,118 @@
+--- a/target/i386/helper.h
++++ b/target/i386/helper.h
+@@ -86,4 +86,5 @@
+ DEF_HELPER_2(svm_check_intercept, void, env, i32)
+ DEF_HELPER_4(svm_check_io, void, env, i32, i32, i32)
++DEF_HELPER_4(z7_move, tl, env, tl, tl, i32)
+ DEF_HELPER_3(vmrun, void, env, int, int)
+ DEF_HELPER_1(vmmcall, void, env)
+--- a/target/i386/tcg/system/misc_helper.c
++++ b/target/i386/tcg/system/misc_helper.c
+@@ -90,4 +90,69 @@
+ }
+
++/* 跟在原来的一次传送后面. 只吃掉当前页内的整段, 还剩最后一次给原循环.
++ * 端口, 断点, 脏页和写代码都拿不到直连指针. 碰到其中任何一种就交还给 TCG. */
++target_ulong helper_z7_move(CPUX86State *env, target_ulong to,
++                            target_ulong from, uint32_t mode)
++{
++    unsigned mmu = mode & 255;
++    unsigned shift = mode >> 10;
++    unsigned step = 1u << shift;
++    unsigned n = env->regs[R_ECX] & 65535;
++    bool copy = mode & 256;
++    unsigned dst = to & ~TARGET_PAGE_MASK;
++    unsigned src = from & ~TARGET_PAGE_MASK;
++    uint8_t *p;
++    unsigned len;
++
++    if (n < 16 || env->df != 1 || dst < step || (dst & (step - 1)) ||
++        (copy && (src < step || (src & (step - 1)))) ||
++        qemu_tcg_mttcg_enabled()) {
++        return 0;
++    }
++    n = MIN(n - 1, (TARGET_PAGE_SIZE - dst) >> shift);
++    if (copy) {
++        n = MIN(n, (TARGET_PAGE_SIZE - src) >> shift);
++    }
++    /* 16 位的 SI 和 DI 在段内回绕, 这里不能按线性地址一路拷下去. */
++    if (mode & 512) {
++        n = MIN(n, (65536 - (env->regs[R_EDI] & 65535)) >> shift);
++        if (copy) {
++            n = MIN(n, (65536 - (env->regs[R_ESI] & 65535)) >> shift);
++        }
++    }
++    if (n < 8) {
++        return 0;
++    }
++    len = n << shift;
++    p = tlb_vaddr_to_host(env, to, MMU_DATA_STORE, mmu);
++    if (!p) {
++        return 0;
++    }
++    if (copy) {
++        uint8_t *q = tlb_vaddr_to_host(env, from, MMU_DATA_LOAD, mmu);
++        /* 比较实际 RAM 位置, 两个不同的页号有时会指着同一页. */
++        if (!q || (uintptr_t)p - (uintptr_t)q < len ||
++            (uintptr_t)q - (uintptr_t)p < len) {
++            return 0;
++        }
++        memcpy(p, q, len);
++    } else {
++        uint32_t fill = env->regs[R_EAX];
++
++        if (shift == 0 || fill == 0 || fill == UINT32_MAX) {
++            memset(p, fill & 255, len);
++        } else if (shift == 1) {
++            for (unsigned k = 0; k < len; k += 2) {
++                stw_le_p(p + k, fill);
++            }
++        } else {
++            for (unsigned k = 0; k < len; k += 4) {
++                stl_le_p(p + k, fill);
++            }
++        }
++    }
++    return n;
++}
++
+ void helper_outl(CPUX86State *env, uint32_t port, uint32_t data)
+ {
+--- a/target/i386/tcg/translate.c
++++ b/target/i386/tcg/translate.c
+@@ -1427,4 +1427,35 @@
+     }
++
++#if !defined(CONFIG_USER_ONLY) && !defined(TARGET_X86_64) && !defined(CONFIG_PLUGIN)
++    if (can_loop && (fn == gen_movs || fn == gen_stos) && ot <= MO_32 &&
++        !g_getenv("Z7_MOVE_SINGLE")) {
++        bool copy = fn == gen_movs;
++        int mode = s->mem_index | (copy ? 256 : 0) |
++                   (s->aflag == MO_16 ? 512 : 0) | (ot << 10);
++        TCGv from = tcg_constant_tl(0);
++        TCGv extra = tcg_temp_new();
++        TCGLabel *skip = gen_new_label();
++
++        /* 设备内存可能一整段都不能快传, 每隔 16 个元素试一次就够了.
++         * STOS 把填充的值留在 T0 里跨循环使用, 别拿它装个数. */
++        tcg_gen_brcondi_tl(TCG_COND_TSTNE, cx_next, 15, skip);
++        if (copy) {
++            from = tcg_temp_new();
++            gen_string_movl_A0_ESI(s);
++            tcg_gen_mov_tl(from, s->A0);
++        }
++        gen_string_movl_A0_EDI(s);
++        gen_helper_z7_move(extra, tcg_env, s->A0, from, tcg_constant_i32(mode));
++        tcg_gen_sub_tl(cx_next, cx_next, extra);
++        tcg_gen_mov_tl(cpu_regs[R_ECX], cx_next);
++        tcg_gen_shli_tl(extra, extra, ot);
++        if (copy) {
++            gen_op_add_reg(s, s->aflag, R_ESI, extra);
++        }
++        gen_op_add_reg(s, s->aflag, R_EDI, extra);
++        gen_set_label(skip);
++    }
++#endif
+
+     if (can_loop) {
+         tcg_gen_subi_tl(cx_next, cx_next, 1);
