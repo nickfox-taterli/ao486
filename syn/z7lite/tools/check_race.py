@@ -2,6 +2,8 @@
 """从 E9 标记重算 Win95 用时, 并独立核对客机窗口里的所有颜色."""
 import argparse
 import json
+import io
+import lzma
 from pathlib import Path
 import re
 
@@ -27,6 +29,14 @@ def colors(image):
     return [offset%width//3,offset//width,512,128]
 
 
+def render(cpu,raw):
+    if cpu=='pl':
+        import frame
+        return frame.render(raw).convert('RGB')
+    with Image.open(io.BytesIO(raw),formats=['PPM']) as ppm:
+        return ppm.convert('RGB')
+
+
 def check(folder):
     run = json.loads((folder/'race.json').read_bytes())
     cpu, times = run['cpu'], run['times']
@@ -50,6 +60,8 @@ def check(folder):
         if not (st['hp'] and st['vbe'] and st['ram']==128 and st['bpp']==32 and
                 st['width']==width and st['height']==height and st['ide_write']>1024):
             raise ValueError('PL 实机计数或显存模式不一致')
+        if ('--vbe-hp' in run['cmd'])!=bool(st.get('vbe_hp')) or (st.get('vbe_hp') and not st['video_maps']):
+            raise ValueError('显存直连选项与计数不符')
     wall = [round((times[b]-times[a])*1000,2) for a,b in zip(STAGES,STAGES[1:]+('END',))]
     if any(abs(x-y)>max(120,x*.1) for x,y in zip(wall,ticks)):
         raise ValueError(f'客机时钟 {ticks} 和 ARM 时钟 {wall} 差异太大')
@@ -57,6 +69,11 @@ def check(folder):
         if image.size!=(width,height):
             raise ValueError('截图分辨率错误')
         box = colors(image)
+        original=folder/'original.xz'
+        if original.is_file():
+            v=render(cpu,lzma.decompress(original.read_bytes()))
+            if v.size!=image.size or v.tobytes()!=image.convert('RGB').tobytes():
+                raise ValueError('原始显存与截图不一致')
     return dict(cpu=cpu,vendor=expect,boot_s=times['START'],ready_s=times['PASS'],
                 ms=dict(zip(STAGES,wall)),guest_ms=dict(zip(STAGES,ticks)),rgb=box)
 
