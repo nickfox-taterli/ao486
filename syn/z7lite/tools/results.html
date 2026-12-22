@@ -52,6 +52,16 @@ dialog button{color:#182e39;padding:3px 14px}
 #stage{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #stage h2{margin-right:auto}
 #stage button{font-size:14px;padding:6px 12px}
+#stage>div{display:flex;gap:5px;flex-wrap:wrap}
+#stage>div+div{margin-left:8px}
+#best{font-weight:600;color:var(--fg);margin:14px 0 4px}
+#drawTimes{margin-bottom:15px}
+@media(max-width:670px){
+  #stage>div+div{margin-left:0}
+  #drawTimes table{font-size:clamp(11px,3.25vw,14px);font-variant-numeric:tabular-nums}
+  #drawTimes td,#drawTimes th{padding:8px 2px}
+  #drawTimes td:nth-child(2),#drawTimes th:nth-child(2){display:none}
+}
 #stage button[aria-pressed=true]{background:#173d42;color:white}
 #position{display:block;width:calc(100% - 41px);margin:4px 7px 15px 34px;accent-color:#174b56;cursor:ew-resize}
 #guide{display:flex;justify-content:space-between;gap:8px 18px;align-items:baseline;flex-wrap:wrap}
@@ -82,7 +92,9 @@ dialog button{color:#182e39;padding:3px 14px}
 </section>
 <section>
 <div id="stage"><h2>Windows 95 连续渲染</h2>
-<button id="cold" aria-pressed="true">从开机算</button><button id="draw" aria-pressed="false">仅绘图</button></div>
+<div role="group" aria-label="渲染方式"><button id="solo" aria-pressed="true">纯 CPU</button><button id="coop" aria-pressed="false">协同渲染</button></div>
+<div role="group" aria-label="计时区间"><button id="cold" aria-pressed="true">从开机算</button><button id="draw" aria-pressed="false">仅绘图</button></div></div>
+<p id="best"></p><div class="scroll" id="drawTimes"></div>
 <p id="work"></p>
 <p id="overtake"></p>
 <div id="reads"><div id="guide"><label for="position" id="selection"></label>
@@ -169,9 +181,21 @@ function table(where,heads,rows){
   el(where).append(t);
 }
 const progress=data.progress,curve=el('curve'),slider=el('position');
-el('work').textContent='两种核心各冷启动 '+progress.n+' 次, 在同一张 Win95 盘上用定点运算绘制 640 × 384 的 Mandelbrot 集. 每个采样点取中位数. 已核对所有像素和 '+fmt(progress.steps.at(-1))+' 次迭代.';
-gallery('drawing',progress.pictures);
-let basis='cold';
+const combos=[['PL 独立',progress.pl],['PS 独立',progress.tcg],['PL 借助 A9',progress.coop.pl],['PS 借助 PL',progress.coop.tcg]];
+const winner=b=>combos.reduce((p,q)=>p[1][b][24]<=q[1][b][24]?p:q);
+el('best').textContent='从开机算最快的是 '+winner('cold')[0]+' ('+seconds(winner('cold')[1].cold[24])+'). 只看绘图, '+winner('draw')[0]+' 最快 ('+seconds(winner('draw')[1].draw[24])+').';
+table('drawTimes',['组合','开机到程序','仅绘图','开机到完成','绘图速度'],combos.map(([name,s],i)=>
+  [name,seconds(s.boot),seconds(s.draw[24]),seconds(s.cold[24]),i<2?'基准':(combos[i-2][1].draw[24]/s.draw[24]).toFixed(2)+' 倍']));
+let basis='cold',experiment=progress;
+function experimentMode(coop){
+  experiment=coop?progress.coop:progress;
+  el('solo').setAttribute('aria-pressed',String(!coop));
+  el('coop').setAttribute('aria-pressed',String(coop));
+  el('work').textContent=(coop?'PL 上的 486 把迭代交给 A9, PS 上的 TCG 通过 GP0 请 FPGA 迭代. 客机逐点取数, 着色并贴图. 计时包括两侧传输, 倍数相对同一核心的独立计算.':'两边都由 486 独立绘制 640 × 384 的 Mandelbrot 集, 只用整数计算.')+
+    ' 本组两种核心各冷启动 '+experiment.n+' 次, 使用同一张 Win95 盘. 每个采样点取中位数. 已核对所有像素和 '+fmt(progress.steps.at(-1))+' 次迭代.';
+  gallery('drawing',experiment.pictures);
+  plot();
+}
 function shape(type,attrs,label){
   const node=document.createElementNS('http://www.w3.org/2000/svg',type);
   for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
@@ -179,7 +203,7 @@ function shape(type,attrs,label){
   curve.append(node);
 }
 function plot(){
-  const a=progress.pl[basis],b=progress.tcg[basis],k=slider.valueAsNumber/16;
+  const a=experiment.pl[basis],b=experiment.tcg[basis],k=slider.valueAsNumber/16;
   const w=curve.clientWidth,h=curve.clientHeight;
   if(!w||!h)return;
   const cap=Math.max(...a,...b);
@@ -210,14 +234,18 @@ function plot(){
   el('stepResult').textContent=Math.abs(diff)<.0005?'两边用时相同.':(diff>0?'PS':'PL')+' 在这一进度快 '+seconds(Math.abs(diff))+'.';
   const cross=a.findIndex((v,i)=>i>0&&(v-b[i])*(a[i-1]-b[i-1])<0);
   const lead=i=>a[i]<b[i]?'PL':'PS';
+  const close=Math.abs(a[24]-b[24])<.0005;
   el('overtake').textContent=cross>0?'画完 '+(cross-1)*16+' 行时 '+lead(cross-1)+' 还在前面, 画完 '+cross*16+' 行时 '+lead(cross)+' 已经领先.':
-    '按当前计时方式, '+lead(24)+' 在全部绘图采样点都更快.';
+    close?'完成时两边用时相同.':'按当前计时方式, '+lead(24)+' 先画完整幅图.';
 }
 function change(key){
   basis=key;
   for(const b of ['draw','cold'])el(b).setAttribute('aria-pressed',String(key===b));
   plot();
 }
+el('solo').onclick=()=>experimentMode(false);
+el('coop').onclick=()=>experimentMode(true);
+experimentMode(false);
 el('cold').onclick=()=>change('cold');
 el('draw').onclick=()=>change('draw');
 slider.oninput=plot;

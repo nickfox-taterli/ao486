@@ -23,7 +23,6 @@ def collect(root):
     d=tests/'compare'
     bench=read(d/'bench/summary.json')
     win=read(d/'win95/summary.json')
-    drawing=read(d/'mandel/summary.json')
     desktop=read(d/'desktop/summary.json')
     resume=read(d/'resume/resume.json')
     net=read(d/'net/summary.json')
@@ -34,16 +33,21 @@ def collect(root):
     if not all(linux.values()) or not all(boot.values()):
         raise ValueError('缺少 Linux 或 Windows 两侧的记录')
     # 每个点都是同一进度下的实测中位数. 纯绘图先在各轮内减掉启动时间, 再取中位数.
-    progress={}
-    for cpu in CORES:
-        series=[]
-        for i in range(1,drawing[cpu]['n']+1):
-            t=read(d/f'mandel/{cpu}-{i}/race.json')['times']
-            series.append([0]+[t[f'ROW{row}']-t['DRAW'] for row in range(16,385,16)])
-        progress[cpu]=dict(cold=drawing[cpu]['rows_s'],draw=[statistics.median(col) for col in zip(*series,strict=True)])
-    progress['pictures']=[photo(d/f'mandel/{c}-1/frame.png',title)
-                          for c,title in zip(CORES,('PL 完成画面','PS 完成画面'))]
-    progress['n']=drawing['pl']['n']
+    def render(mode,labels):
+        root=d/mode
+        summary=read(root/'summary.json')
+        result=dict(n=summary['pl']['n'],pictures=[])
+        for cpu,label in zip(CORES,labels,strict=True):
+            series=[]
+            for i in range(1,summary[cpu]['n']+1):
+                t=read(root/f'{cpu}-{i}/race.json')['times']
+                series.append([0]+[t[f'ROW{row}']-t['DRAW'] for row in range(16,385,16)])
+            result[cpu]=dict(cold=summary[cpu]['rows_s'],boot=summary[cpu]['boot_s'],
+                             draw=[statistics.median(col) for col in zip(*series,strict=True)])
+            result['pictures'].append(photo(root/f'{cpu}-1/frame.png',label))
+        return result
+    progress=render('mandel',('PL 独立计算','PS 独立计算'))
+    progress['coop']=render('coop',('PL 的 486 着色, A9 迭代','PS 的 486 着色, FPGA 迭代'))
     progress['steps']=read(Path(__file__).resolve().parents[1]/'desk/mandel.json')['steps']
     pairs=[]
     for path in sorted((tests/'pairs').glob('*/pair.json')):
