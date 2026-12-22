@@ -87,6 +87,9 @@ public:
         }
         return true;
     }
+    bool can_refresh_rows(const Vbe &v) const {
+        return local && v.shared && v.active() && v.depth==32;
+    }
     void snapshot(PC &pc,Service &s,double sec,bool running,bool status) {
         if(sock<0) return;
         auto &ext=pc.video.vbe;

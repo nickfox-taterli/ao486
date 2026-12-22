@@ -85,7 +85,7 @@ int main(int argc,char **argv) try {
     signal(SIGTERM,interrupt);
     using clock=std::chrono::steady_clock;
     auto start=clock::now(), last=start;
-    auto frame=start, status=start, active_until=start;
+    auto frame=start, status=start, active_until=start, quick_until=start;
     service.reset(pc.mem,cache);
     if(vbe_hp) pc.video.vbe.attach(pc.mem.pixels);
     auto zero=clock::now();
@@ -106,8 +106,13 @@ int main(int argc,char **argv) try {
             if(!remote.commands(pc,input)) break;
             auto now=clock::now();
             // 敲键盘和移动鼠标时勤看几眼显存. 开机和后台跑程序时少搬几次整屏.
-            if(input) active_until=now+std::chrono::milliseconds(950);
+            if(input) {
+                active_until=now+std::chrono::milliseconds(950);
+                quick_until=now+std::chrono::milliseconds(160);
+            }
             int interval=now<active_until ? 30 : (pc.video.vbe.active() ? 125 : 66);
+            // 输入刚到时先等光标. HP0 可以只抄改过的行, 旧显存和整帧输出仍按原来的节奏.
+            if(now<quick_until && remote.can_refresh_rows(pc.video.vbe)) interval=8;
             if(!i || now-frame>std::chrono::milliseconds(interval)) {
                 bool update=!i || now-status>std::chrono::milliseconds(400);
                 remote.snapshot(pc,service,std::chrono::duration<double>(now-start).count(),true,update);
