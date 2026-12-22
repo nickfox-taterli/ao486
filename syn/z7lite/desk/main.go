@@ -217,7 +217,7 @@ func main() {
 	flag.StringVar(&cfg.state, "state", "/dev/shm/ao486", "客机运行目录")
 	flag.StringVar(&cfg.windows, "disk", "win95.img", "Windows 95 磁盘名")
 	flag.IntVar(&cfg.cpu, "cpu", 1, "客机绑定的 A9 核, -1 不绑定")
-	flag.IntVar(&cfg.cache, "cache", 96, "TCG 翻译缓存大小, 单位 MiB")
+	flag.IntVar(&cfg.cache, "cache", 32, "TCG 翻译缓存大小, 单位 MiB")
 	flag.StringVar(&entry, "start", "", "启动项编号")
 	flag.StringVar(&addr, "addr", "127.0.0.1:7010", "管理台监听地址")
 	flag.Parse()
