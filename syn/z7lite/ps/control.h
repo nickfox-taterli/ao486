@@ -59,7 +59,7 @@ public:
         if(sock>=0) { close(sock); unlink((dir+"/input").c_str()); }
         if(lock>=0) close(lock);
     }
-    bool commands(PC &pc,bool &input) {
+    bool commands(PC &pc,bool &input,bool &moving) {
         if(sock<0) return true;
         auto &kbd=pc.kbc;
         for(int i=0;i<32;++i) {
@@ -71,6 +71,7 @@ public:
             if(data[0]=='S') {
                 pc.serial.rx.insert(pc.serial.rx.end(),data+1,data+len);
             } else if(data[0]=='M' && len==4) {
+                if(data[1] || data[2]) moving=true;
                 kbd.mouse(int8_t(data[1]),-int8_t(data[2]),data[3]);
             } else if(data[0]=='K') {
                 // 每个事件带上两套扫描码. 控制器开了翻译就发第一套.

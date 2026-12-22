@@ -164,7 +164,11 @@ func TestInputBurst(t *testing.T) {
 	if s.interval(base) != base {
 		t.Fatal("没输入时提前取了帧")
 	}
-	s.afterInput()
+	s.afterInput([]event{{Kind: "down", Code: "MetaLeft"}, {Kind: "mouse", Buttons: 1}})
+	if s.interval(base) != base {
+		t.Fatal("普通按键不该抢着取帧")
+	}
+	s.afterInput([]event{{Kind: "up", Code: "MetaLeft"}, {Kind: "mouse", Y: -1}})
 	if s.interval(base) != 4*time.Millisecond || s.active() {
 		t.Fatal("短时加速只该改采样间隔")
 	}

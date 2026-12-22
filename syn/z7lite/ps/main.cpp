@@ -102,16 +102,14 @@ int main(int argc,char **argv) try {
                 pc.nic.link->poll();
                 pc.nic.sync(pc.pic);
             }
-            bool input=false;
-            if(!remote.commands(pc,input)) break;
+            bool input=false,moving=false;
+            if(!remote.commands(pc,input,moving)) break;
             auto now=clock::now();
             // 敲键盘和移动鼠标时勤看几眼显存. 开机和后台跑程序时少搬几次整屏.
-            if(input) {
-                active_until=now+std::chrono::milliseconds(950);
-                quick_until=now+std::chrono::milliseconds(160);
-            }
+            if(input) active_until=now+std::chrono::milliseconds(950);
+            if(moving) quick_until=now+std::chrono::milliseconds(160);
             int interval=now<active_until ? 30 : (pc.video.vbe.active() ? 125 : 66);
-            // 输入刚到时先等光标. HP0 可以只抄改过的行, 旧显存和整帧输出仍按原来的节奏.
+            // 等光标时只抄改动的行. 敲键盘和刷整屏就按原来的节奏.
             if(now<quick_until && remote.can_refresh_rows(pc.video.vbe)) interval=8;
             if(!i || now-frame>std::chrono::milliseconds(interval)) {
                 bool update=!i || now-status>std::chrono::milliseconds(400);

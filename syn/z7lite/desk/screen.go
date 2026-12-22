@@ -41,11 +41,16 @@ func (s *screen) active() bool {
 	return time.Since(s.watched) < 3*time.Second
 }
 
-// 刚送过键鼠时把下一次拉帧提前. 这不算有人看屏, 页面关了照常停取.
-func (s *screen) afterInput() {
-	s.mu.Lock()
-	s.quickUntil = time.Now().Add(160 * time.Millisecond)
-	s.mu.Unlock()
+// 光标移动时才临时加快取帧. 菜单弹出来时要传不少像素, 抢着取容易多传好几次.
+func (s *screen) afterInput(events []event) {
+	for _, e := range events {
+		if e.Kind == "mouse" && (e.X != 0 || e.Y != 0) {
+			s.mu.Lock()
+			s.quickUntil = time.Now().Add(160 * time.Millisecond)
+			s.mu.Unlock()
+			break
+		}
+	}
 }
 func (s *screen) interval(usual time.Duration) time.Duration {
 	s.mu.Lock()
