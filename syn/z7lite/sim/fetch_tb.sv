@@ -21,7 +21,7 @@ module fetch_tb;
         .pr_reset(jump), .rd_reset(1'b0), .exe_reset(1'b0), .wr_reset(1'b0),
         .host_rd_reg(4'd0), .host_wr_reg(regno), .host_wr_data(data), .host_wr_en(send)
 `ifdef AO486_HP
-        , .ddr_rsp(35'd0)
+        , .ddr_rsp(36'd0)
 `endif
     );
     task automatic step;

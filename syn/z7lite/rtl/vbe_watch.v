@@ -17,7 +17,7 @@ module vbe_watch(
             low <= 0;
             high <= 0;
         end else begin
-            // 一次只挂一笔. DDR 应答成功之后, ARM 才能看见这次写.
+            // 显存写一定是队尾. 等队尾应答成功之后, ARM 才能看见这次写.
             if(req[61]) begin
                 pending <= req[60:57] == 4'h8;
                 block <= req[56:51];

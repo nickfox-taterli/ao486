@@ -2,7 +2,7 @@
 module z7_pc #(parameter DIVIDER=27) (
     input clk, input rst_n,
 `ifdef AO486_HP
-    output [62:0] ddr_req, input [34:0] ddr_rsp,
+    output [62:0] ddr_req, input [35:0] ddr_rsp,
 `endif
     input [3:0] rd_reg, output reg [31:0] rd_data,
     input wr_en, input [3:0] wr_reg, input [31:0] wr_data
@@ -21,7 +21,7 @@ module z7_pc #(parameter DIVIDER=27) (
         .wr_en(wr_en), .wr_reg(wr_reg), .wr_data(wr_data),
         .answer(ps_answer), .count(ps_count), .ready(ps_ready));
     vbe_watch screen(.clk(clk), .run(run), .clear(wr_en && wr_reg==14),
-        .req(ddr_req), .rsp(ddr_rsp), .dirty(video_dirty),
+        .req(ddr_req), .rsp(ddr_rsp[34:0]), .dirty(video_dirty),
         .saved(video_saved), .first(video_first), .last(video_last));
 `endif
     always @(posedge clk) begin

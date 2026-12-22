@@ -15,7 +15,7 @@ module physical_tb;
     wire [63:0] answer;
     wire [31:0] ihits,dhits,ifills,dfills,stores;
     wire [62:0] ddr_req;
-    bit [34:0] ddr_rsp;
+    bit [35:0] ddr_rsp;
     hp_cache dut(.*);
     task automatic step;
         @(negedge clk);
@@ -101,6 +101,21 @@ module physical_tb;
         ddr_rsp={3'b010,32'd0}; step(); ddr_rsp=0;
         fill_line(); expect_read(32'h76543210,4);
         check(stores==3 && dfills==2);
+        // 主控给了名额, 一拍内收旧应答并交出新写. 再连写一笔, 命中读可用, 交给 PS 的访问仍得等.
+        payload=32'h80abcdef;
+        access_mem(3,32'h80000228,4,0); check(done && ddr_req[61]); step();
+        payload=32'h97654321;
+        access_mem(3,32'h8000022c,4,0); check(!done);
+        ddr_rsp={4'b1010,32'd0}; #1; check(done && ddr_req[61]); step(); ddr_rsp=0;
+        payload=32'h5432;
+        access_mem(3,32'h8000022a,2,0); check(!done);
+        ddr_rsp={4'b1000,32'd0}; #1; check(done && ddr_req[61]); step(); ddr_rsp=0;
+        access_mem(2,32'h80000228,8,0); expect_read(64'h976543215432cdef,8);
+        op=5; step();
+        repeat(4) begin check(!done && !visible && ddr_req[62:61]==0);step();end
+        ddr_rsp={4'b0010,32'd0};step();ddr_rsp=0;
+        check(visible && stores==6);
+        host_finish=1;step();op=0;host_finish=0;
         // 真正发出请求的第一拍就能读到命中行. 换低九位索引时, 高位相同也不能错用.
         early_index=0; op=0; step();
         op=2; size=4; address=32'h80000230; step();

@@ -40,7 +40,7 @@ module ao486 (
 
 `ifdef AO486_SPLIT
 `ifdef AO486_HP
-    output [62:0] ddr_req, input [34:0] ddr_rsp,
+    output [62:0] ddr_req, input [35:0] ddr_rsp,
 `endif
     // 小片子把访存和外设请求一起交给 PS.
     input   [3:0]       host_rd_reg,

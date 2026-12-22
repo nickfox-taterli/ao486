@@ -42,7 +42,7 @@ module z7_top #(
     wire [31:0] araddr, rdata, awaddr, wdata;
 `ifdef AO486_HP
     wire [62:0] ddr_req;
-    wire [34:0] ddr_rsp;
+    wire [35:0] ddr_rsp;
     wire [31:0] ra, wa, rd, wd;
     wire [3:0] ws;
     wire [1:0] rr, br;

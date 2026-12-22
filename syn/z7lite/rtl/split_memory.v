@@ -79,7 +79,7 @@ module split_memory(
     input [31:0] io_write_data,
     output reg io_write_done,
 `ifdef AO486_HP
-    output [62:0] ddr_req, input [34:0] ddr_rsp,
+    output [62:0] ddr_req, input [35:0] ddr_rsp,
 `endif
     input [3:0] host_rd_reg,
     output reg [31:0] host_rd_data,

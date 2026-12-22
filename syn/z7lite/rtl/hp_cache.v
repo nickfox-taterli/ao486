@@ -1,5 +1,5 @@
 // PS 填页表缓存, PL 命中后自己走 HP0. 指令和数据按物理地址共用缓存.
-// 写完缓存就能继续从缓存读. 再碰 DDR 或 PS 之前必须收完上笔写应答.
+// 写完缓存就能继续从缓存读. 再读 DDR 或访问 PS 之前必须收完写应答.
 module hp_cache(
     input clk, input rst_n,
     input [2:0] op, input [3:0] size, input [31:0] address, payload,
@@ -9,7 +9,7 @@ module hp_cache(
     input host_wr_en, input [3:0] host_wr_reg, input [31:0] host_wr_data,
     output visible, output mapping, output reg fault,
     output done, output [3:0] length, output [63:0] answer,
-    output [62:0] ddr_req, input [34:0] ddr_rsp,
+    output [62:0] ddr_req, input [35:0] ddr_rsp,
     output reg [31:0] ihits, dhits, ifills, dfills, stores
 );
     localparam FETCH=3'd1, LOAD=3'd2, STORE=3'd3;
@@ -114,12 +114,13 @@ module hp_cache(
     wire [31:0] data = payload << shift;
     wire [3:0] mask = (size==1 ? 4'h1 : size==2 ? 4'h3 : 4'hf) << address[1:0];
     wire issue_read = state==TAG && !draining && !store && !hit;
-    wire issue_write = state==TAG && !draining && store;
+    wire issue_write = state==TAG && (!draining || ddr_rsp[35]) && store;
     // 主控有一套地址和数据寄存器, 发出一笔后可以等 B 通道慢慢回.
-    // 这期间只放行命中读, 连向 PS 申请页号也得等, 因为可能刚写了页表.
+    // 这期间放行命中读和主控能接下的写. 向 PS 申请页号得等, 因为可能刚写了页表.
     always @(posedge clk) begin
-        if(!rst_n || last) draining <= 0;
+        if(!rst_n) draining <= 0;
         else if(issue_write) draining <= 1;
+        else if(last) draining <= 0;
     end
     assign ddr_req = {issue_read,issue_write,word_addr,data,mask};
     reg [1:0] beat;

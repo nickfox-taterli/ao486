@@ -4,7 +4,7 @@ module hp_tb;
     bit clk, rst_n;
     always #5 clk=~clk;
     reg [62:0] req=0;
-    wire [34:0] rsp;
+    wire [35:0] rsp;
     wire busy,arvalid,awvalid,wvalid,rready,bready;
     wire [31:0] araddr,awaddr,wdata;
     wire [3:0] wstrb;
@@ -15,8 +15,8 @@ module hp_tb;
     task automatic step;
         @(negedge clk);
     endtask
-    task automatic check(input bit good);
-        if(!good) $fatal(1,"HP0 时序不对, t=%0t",$time);
+    task automatic check(input logic good);
+        if(good!==1'b1) $fatal(1,"HP0 时序不对, t=%0t",$time);
     endtask
     initial begin
         step(); rst_n=1;
@@ -54,6 +54,32 @@ module hp_tb;
         arready=0; rvalid=1; rlast=1; #1;
         check(rsp[34] && rsp[33]);
         step(); check(!busy);
+        // 不回 B, 把七个名额依次用完. 交错送地址和数据, 先收哪边都得留着另一边.
+        rvalid=0; bresp=0;
+        for(integer j=0;j<7;j++) begin
+            check(j==0 ? !busy : rsp[35]);
+            req={2'b01,j[24:0],j,4'hf}; step(); req=0;
+            check(awvalid && wvalid && !rsp[35] && bready);
+            wready=j[0]; awready=!j[0]; step();
+            check(awvalid==j[0] && wvalid!=j[0] && !rsp[35]);
+            check(awaddr==32'h10000000+4*j && wdata==j);
+            wready=!j[0]; awready=j[0]; step();
+            wready=0; awready=0;
+        end
+        check(!rsp[35] && busy && !awvalid && !wvalid);
+        bvalid=1; bresp=2; #1; check(rsp[34] && !rsp[33]);
+        step(); bresp=0;
+        repeat(5) begin
+            #1; check(rsp[35] && !rsp[33] && busy); step();
+        end
+        // 旧队尾回来时送入新写, 再把显存写接在尾巴上. 显存应答前不再发新写.
+        check(rsp[33] && rsp[35]);
+        req={2'b01,25'd7,36'habcd};step();req=0;bvalid=0;
+        wready=1; awready=1; step(); check(rsp[35] && busy);
+        req={2'b01,25'h1000000,36'h12343};step();req=0;step();
+        check(!rsp[35] && busy && awaddr==32'h14000000);
+        bvalid=1;#1;check(!rsp[33]);step();
+        check(!rsp[35] && rsp[33] && busy);step();check(!busy);
         $display("HP0 PASS");
         $finish;
     end
