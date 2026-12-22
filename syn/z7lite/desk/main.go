@@ -150,10 +150,21 @@ func (m *manager) routes() http.Handler {
 			w.WriteHeader(204)
 			return
 		}
-		g.video.watch()
-		n, _ := strconv.ParseUint(r.URL.Query().Get("after"), 10, 32)
-		if r.URL.Query().Get("id") != strconv.FormatInt(g.id, 10) {
+		query := r.URL.Query()
+		n, _ := strconv.ParseUint(query.Get("after"), 10, 32)
+		if query.Get("id") != strconv.FormatInt(g.id, 10) {
 			n = 0
+		}
+		if ready := g.video.watch(uint32(n), query.Get("wait") == "1"); ready != nil {
+			timer := time.NewTimer(500 * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-ready:
+			case <-timer.C:
+			case <-g.done:
+			}
 		}
 		data := g.video.packet(uint32(n))
 		if len(data) == 0 {

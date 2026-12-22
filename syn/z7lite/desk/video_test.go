@@ -116,3 +116,44 @@ func TestLatest(t *testing.T) {
 		t.Fatal("拿到了休眠前的画面")
 	}
 }
+
+func TestFrameNotify(t *testing.T) {
+	var s screen
+	check := func(ch <-chan struct{}, ready bool) {
+		t.Helper()
+		select {
+		case <-ch:
+			if !ready {
+				t.Fatal("没有改动就发了通知")
+			}
+		default:
+			if ready {
+				t.Fatal("更新了画面却没通知")
+			}
+		}
+	}
+	first := s.watch(0, true)
+	if first == nil || s.watch(0, false) != nil {
+		t.Fatal("首帧订阅状态不对")
+	}
+	f := frame{1, 1, []byte{1, 2, 3, 0}}
+	s.publish(f)
+	check(first, true)
+	_, seq := s.snapshot()
+	a, b := s.watch(seq, true), s.watch(seq, true)
+	if a == nil || b == nil || s.watch(0, true) != nil {
+		t.Fatal("只让已经收到最新帧的浏览器等")
+	}
+	s.publish(f)
+	check(a, false)
+	s.publish(frame{1, 1, []byte{0, 2, 3, 0}})
+	check(a, true)
+	check(b, true)
+	if s.watch(seq, true) != nil {
+		t.Fatal("已经有更新却还在等")
+	}
+	_, seq = s.snapshot()
+	last := s.watch(seq, true)
+	s.clear()
+	check(last, true)
+}

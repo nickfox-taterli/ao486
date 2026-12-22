@@ -17,12 +17,21 @@ type screen struct {
 	seq, base        uint32
 	stamps           []uint32
 	watched, sampled time.Time
+	changed          chan struct{}
 }
 
-func (s *screen) watch() {
+// 同一帧上等着的浏览器共用一次通知. 锁内核对帧号, 刚好赶上更新也不会漏掉.
+func (s *screen) watch(after uint32, block bool) <-chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.watched = time.Now()
+	if !block || (s.data != nil && after != s.seq) {
+		return nil
+	}
+	if s.changed == nil {
+		s.changed = make(chan struct{})
+	}
+	return s.changed
 }
 func (s *screen) active() bool {
 	s.mu.Lock()
@@ -31,6 +40,10 @@ func (s *screen) active() bool {
 }
 
 func (s *screen) next() uint32 {
+	if s.changed != nil {
+		close(s.changed)
+		s.changed = nil
+	}
 	s.seq++
 	if s.seq == 0 {
 		s.seq = 1

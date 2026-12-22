@@ -195,9 +195,9 @@ async function pictures(){
   for(;;){
     if(!state.run||document.hidden){await delay(250);continue;}
     try{
-      const r=await fetch('/api/frame?id='+frameID+'&after='+after);
+      const r=await fetch('/api/frame?wait=1&id='+frameID+'&after='+after);
       if(r.status===200)draw(await r.arrayBuffer(),Number(r.headers.get('X-Session')));
-      await delay(r.status===204?78:24);
+      await delay(r.ok?4:200);
     }catch{after=0;await delay(400);}
   }
 }

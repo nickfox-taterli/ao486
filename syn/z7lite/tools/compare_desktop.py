@@ -61,14 +61,14 @@ class Screen:
         # 和页面一样, 传最后接收的帧号, 不为量几百个像素的改变反复拉整屏.
         start=time.monotonic()
         while time.monotonic()-start<limit:
-            raw=self.desk.ask(f'frame?id={self.desk.id}&after={self.seq}')
+            raw=self.desk.ask(f'frame?wait=1&id={self.desk.id}&after={self.seq}')
             if raw:
                 self.size+=len(raw)
                 self.packets+=1
                 self.image,self.seq=update(self.image,self.seq,raw)
             if self.image and time.monotonic()-start>=minimum and accept(self.image):
                 return time.monotonic()
-            time.sleep(.024 if raw else .078)
+            time.sleep(.004)
         raise TimeoutError('没有看到预期的 Win95 画面')
 
 
