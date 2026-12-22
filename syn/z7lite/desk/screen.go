@@ -18,6 +18,7 @@ type screen struct {
 	mutable          bool
 	stamps           []uint32
 	watched, sampled time.Time
+	quickUntil       time.Time
 	changed          chan struct{}
 }
 
@@ -38,6 +39,21 @@ func (s *screen) active() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return time.Since(s.watched) < 3*time.Second
+}
+
+// 刚送过键鼠时把下一次拉帧提前. 这不算有人看屏, 页面关了照常停取.
+func (s *screen) afterInput() {
+	s.mu.Lock()
+	s.quickUntil = time.Now().Add(160 * time.Millisecond)
+	s.mu.Unlock()
+}
+func (s *screen) interval(usual time.Duration) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if time.Now().Before(s.quickUntil) {
+		return 4 * time.Millisecond
+	}
+	return usual
 }
 
 func (s *screen) next() uint32 {

@@ -157,3 +157,19 @@ func TestFrameNotify(t *testing.T) {
 	s.clear()
 	check(last, true)
 }
+
+func TestInputBurst(t *testing.T) {
+	var s screen
+	const base = 16 * time.Millisecond
+	if s.interval(base) != base {
+		t.Fatal("没输入时提前取了帧")
+	}
+	s.afterInput()
+	if s.interval(base) != 4*time.Millisecond || s.active() {
+		t.Fatal("短时加速只该改采样间隔")
+	}
+	s.quickUntil = time.Now().Add(-time.Second)
+	if s.interval(base) != base {
+		t.Fatal("输入结束后没恢复原来的间隔")
+	}
+}

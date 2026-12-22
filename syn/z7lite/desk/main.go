@@ -263,6 +263,9 @@ func (m *manager) routes() http.Handler {
 		}
 		err := g.input.events(data.Events)
 		g.mu.Unlock()
+		if err == nil && len(data.Events) > 0 {
+			g.video.afterInput()
+		}
 		if err != nil {
 			http.Error(w, err.Error(), 400)
 			return

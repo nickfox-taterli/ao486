@@ -223,7 +223,7 @@ func (g *guest) capture(ctx context.Context, dir string) {
 		}
 		g.mu.Unlock()
 		// 没有更新只看时间戳. 真彩色窗口有改动时由读取器补齐相应的行.
-		if !wait(ctx, 16*time.Millisecond) {
+		if !wait(ctx, g.video.interval(16*time.Millisecond)) {
 			return
 		}
 	}

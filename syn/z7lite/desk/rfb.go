@@ -213,7 +213,7 @@ func (s *screen) rfb(ctx context.Context, path string) error {
 			return err
 		}
 		delta = 1
-		if !wait(ctx, 12*time.Millisecond) {
+		if !wait(ctx, s.interval(12*time.Millisecond)) {
 			return nil
 		}
 	}
