@@ -10,6 +10,32 @@ import packed
 from packed import PAGE, ZERO, Volume
 
 
+class DDR:
+    def __init__(self, vol):
+        self.vol = vol
+        self.ram = bytearray(vol.path.read_bytes()+bytes(4*PAGE))
+        self.reg = {0: vol.ram<<8|35, 3: 0, 14: packed.IDENT<<88 | vol.config(), 15: 0}
+        self.on_read = None
+
+    def register(self, addr):
+        return self.reg[addr]
+
+    def read(self, addr, size):
+        if self.on_read:
+            self.on_read()
+        pos = addr-self.vol.base
+        assert pos >= 0 and pos+size <= len(self.ram) and not (addr|size)&15
+        return self.ram[pos:pos+size]
+
+    def change(self, index, i, data):
+        slot = self.vol.first+i
+        pos = slot*PAGE-self.vol.base
+        struct.pack_into("<I", self.ram, PAGE+4*index, slot<<8)
+        self.ram[pos:pos+PAGE] = data
+        self.reg[14] = packed.IDENT<<88 | self.vol.config(slot+1)
+        self.reg[15] += 256<<96
+
+
 class Disk(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -86,6 +112,60 @@ class Disk(unittest.TestCase):
         vol.table = bytes(len(vol.table))
         with self.assertRaisesRegex(ValueError, "不同"):
             vol.unpack(self.out)
+        self.assertFalse(self.out.exists())
+
+    def test_changes(self):
+        vol = self.build()
+        board = DDR(vol)
+        self.assertEqual(vol.current_cursor(board, True), vol.first)
+        board.change(5, 0, b"Z"*1024+bytes(3072))
+        board.change(3, 1, ZERO)
+        board.change(1, 2, b"C"*PAGE)
+        self.assertEqual(packed.counters(board)["writes"], 768)
+        self.assertEqual(vol.current_cursor(board), vol.first+3)
+        self.assertEqual(vol.save(board, self.out), 3)
+        self.assertEqual(self.out.read_bytes(), ZERO+b"C"*PAGE+self.block+ZERO+b"P"*PAGE+b"Z"*1024)
+        # 客机在原文件结尾之后的虚拟扇区写入, 重启后也要能找回来.
+        board.change(6, 3, b"\x01"+bytes(PAGE-1))
+        board.reg[0] = board.reg[15] = 0
+        board.reg[14] = packed.IDENT<<88
+        self.assertEqual(vol.current_cursor(board), vol.first+4)
+        self.out.unlink()
+        self.assertEqual(vol.save(board, self.out), 4)
+        self.assertEqual(self.out.read_bytes()[PAGE*6:], b"\x01"+bytes(511))
+        self.assertEqual(self.src.read_bytes(), self.data)
+
+    def test_bad_changes(self):
+        vol = self.build()
+        for i, word in ((13, (vol.first+1)<<8), (vol.pages, vol.first<<8),
+                        (0, 0x01000000 | vol.first<<8), (1, vol.lower<<8), (3, vol.first<<8|1)):
+            board = DDR(vol)
+            struct.pack_into("<I", board.ram, PAGE+4*i, word)
+            with self.subTest(i=i, word=word), self.assertRaises(ValueError):
+                vol.current_cursor(board)
+        board = DDR(vol)
+        board.change(1, 0, ZERO)
+        board.change(2, 0, ZERO)
+        with self.assertRaisesRegex(ValueError, "重复"):
+            vol.current_cursor(board)
+        board = DDR(vol)
+        board.reg[14] += 1<<32
+        with self.assertRaisesRegex(IOError, "配置"):
+            vol.current_cursor(board)
+        board.reg[14] |= 4<<72
+        with self.assertRaisesRegex(IOError, "已用完"):
+            vol.current_cursor(board)
+        board = DDR(vol)
+        board.ram[vol.offset+4] ^= 1
+        with self.assertRaisesRegex(IOError, "回读"):
+            vol.current_cursor(board, True)
+        board.ram[0] ^= 1
+        with self.assertRaisesRegex(ValueError, "不同"):
+            vol.current_cursor(board)
+        board = DDR(vol)
+        board.on_read = lambda: board.reg.update({15: 1<<96})
+        with self.assertRaisesRegex(IOError, "写过盘"):
+            vol.save(board, self.out)
         self.assertFalse(self.out.exists())
 
     def test_fat32(self):

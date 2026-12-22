@@ -14,6 +14,30 @@ from firmware import FD_BASE, geometry
 PAGE = 4096
 ZERO = bytes(PAGE)
 MAGIC = b"AO486-DDR-LZ4-1\n"
+IDENT = 0x5041434b01
+MASK = (1 << 68)-1
+FAULTS = ("正常", "配置无效", "LBA 越界", "页表越界", "可写区已用完",
+          "解压失败", "压缩数据太短", "压缩页末尾不符")
+
+
+def info(board, *, healthy=True):
+    word = board.register(14)
+    if word >> 88 != IDENT:
+        raise RuntimeError("请先下载带压缩盘的整机位流, 见 make program-packed")
+    fault = (word >> 72) & 255
+    if healthy and fault:
+        reason = FAULTS[fault] if fault < len(FAULTS) else f"未知错误 {fault}"
+        raise IOError(f"压缩盘停机, {reason}")
+    return word
+
+
+def counters(board):
+    word = info(board, healthy=False)
+    stats = board.register(15)
+    first, cursor = word >> 16 & 65535, word >> 32 & 65535
+    return dict(state=word >> 68 & 15, fault=word >> 72 & 255, pages=(word >> 48 & 0xfffff)+1,
+                used=cursor-first, free=FD_BASE//PAGE-cursor, maps=stats & 0xffffffff,
+                inflates=stats >> 32 & 0xffffffff, reads=stats >> 64 & 0xffffffff, writes=stats >> 96)
 
 
 class Codec:
@@ -205,6 +229,76 @@ class Volume:
             finally:
                 if out:
                     out.close()
+
+    def check_config(self, board, cursor):
+        if info(board) & MASK != self.config(cursor):
+            raise IOError("压缩盘配置和实际页表不一致")
+
+    def changes(self, board, *, fetch=False, verify=False):
+        # 先在客机里正常关机. 停掉 CPU 后寄存器会归零, 可以用页表重新找出已用的最后一页.
+        def snapshot():
+            control = board.register(0) & 65535
+            status = info(board)
+            if control and (not control & 32 or control >> 8 != self.ram):
+                raise ValueError("当前客机没有启用这个内存大小的压缩盘")
+            if (status >> 68) & 15 or board.register(3) & 30:
+                raise IOError("硬盘还在读写, 请先在客机内关机")
+            return control, status & MASK, board.register(15) >> 96
+
+        before = snapshot()
+        if board.read(self.base, PAGE) != self.header:
+            raise ValueError("DDR 里的盘和指定的压缩盘不同")
+        if verify:
+            with self.path.open("rb") as f:
+                f.seek(self.offset)
+                while block := f.read(65536):
+                    pos = self.base+f.tell()-len(block)
+                    if board.read(pos, len(block)) != block:
+                        raise IOError(f"DDR 原始数据在 {pos:08x} 处回读不一致")
+
+        # 一张盘每个逻辑页最多有一个副本. 旧页表里的只读指针不得改指别的原始块.
+        table = board.read(self.base+PAGE, len(self.table))
+        mapping = {}
+        for i, ((old,), (new,)) in enumerate(zip(struct.iter_unpack("<I", self.table),
+                                                struct.iter_unpack("<I", table), strict=True)):
+            if new == old:
+                continue
+            slot = new >> 8
+            if i >= self.pages or new & 255 or not self.first <= slot < FD_BASE//PAGE or slot in mapping:
+                raise ValueError(f"第 {i} 页的可写副本地址无效或重复")
+            mapping[slot] = i
+        cursor = self.first+len(mapping)
+        if mapping and max(mapping) >= cursor:
+            raise ValueError("写盘页号不连续")
+        if before[0]:
+            self.check_config(board, cursor)
+        data = board.read(self.first*PAGE, len(mapping)*PAGE) if fetch else None
+        if snapshot() != before:
+            raise IOError("读取期间客机写过盘, 请关机后重试")
+        return mapping, data
+
+    def current_cursor(self, board, verify=False):
+        mapping, _ = self.changes(board, verify=verify)
+        return self.first+len(mapping)
+
+    def save(self, board, dest):
+        mapping, data = self.changes(board, fetch=True)
+        self.unpack(dest)
+        try:
+            with dest.open("r+b") as out:
+                for slot, i in mapping.items():
+                    offset = (slot-self.first)*PAGE
+                    page = data[offset:offset+PAGE]
+                    # 末柱面原来可能是补零的. 客机真写到那里就保留下来, 文件仍按扇区对齐.
+                    end = (len(page.rstrip(b"\0"))+511)//512*512
+                    n = max(end, self.meta["size"]-i*PAGE)
+                    if n:
+                        out.seek(i*PAGE)
+                        out.write(page[:n])
+        except BaseException:
+            dest.unlink()
+            raise
+        return len(mapping)
 
     def describe(self):
         m = self.meta
