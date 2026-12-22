@@ -157,7 +157,8 @@ def verify(out):
         meta['boot_s']=score['boot_ms']/1000
         meta['total_s']=score['total_ms']/1000
     with Image.open(out/'boot.png') as a,Image.open(out/'result.png') as b:
-        if a.size!=b.size or a.width<600 or a.height<320 or len(b.getcolors(65536) or [])<2:
+        # 真彩色会用掉超过 65536 种颜色, 这里看各通道有没有变化就够了.
+        if a.size!=b.size or a.width<600 or a.height<320 or not any(lo!=hi for lo,hi in b.convert('RGB').getextrema()):
             raise ValueError('实屏异常')
         if mode=='test':
             from check_race import colors
