@@ -13,7 +13,7 @@ from compare_net import check_files, identify
 from run import Board
 
 ENGINES=('pl','tcg')
-MODES=('linux','dos','bench','test','mandel')
+MODES=('linux','dos','bench','test','mandel','coop')
 CHECK='2532515601 8388608 /tmp/ram'
 TOKEN='Z7-Input-486'
 LOG_CHECK='1746574646 17600 /tmp/web'
@@ -78,7 +78,7 @@ def exercise(d,engine,mode,out,with_logs=False):
     d.id=s['id']
     if mode=='linux':
         await_serial(d,'load average:',420)
-    elif mode in ('bench','test','mandel'):
+    elif mode in ('bench','test','mandel','coop'):
         deadline=time.monotonic()+(490 if mode!='bench' else 60)
         while time.monotonic()<deadline:
             r=d.ask('status')
@@ -136,7 +136,7 @@ def verify(out,with_logs=False,raw_only=False):
     vendor='GeniuneAO486' if engine=='pl' else 'GenuineIntel'
     if engine=='pl' and (s['pl']['pid']!=s['pid'] or not s['pl']['hp'] or not s['pl']['run']):
         raise ValueError('PL 进程或 HP0 状态不符')
-    if mode not in ('dos','test','mandel') and (vendor not in serial or not 0<meta['report_s']<420):
+    if mode not in ('dos','test','mandel','coop') and (vendor not in serial or not 0<meta['report_s']<420):
         raise ValueError('处理器或启动时间不符')
     if mode=='linux':
         if 'Linux z7lite ' not in serial or 'i486' not in serial:
@@ -164,17 +164,24 @@ def verify(out,with_logs=False,raw_only=False):
             raise ValueError('DOS 磁盘上的文件没从 COM1 读回来')
     elif mode=='bench' and ('BENCH PASS' not in serial or 'BENCH FAIL' in serial):
         raise ValueError('基准测试失败')
-    if mode in ('test','mandel') or (mode=='bench' and 'scores' in s):
+    if mode in ('test','mandel','coop') or (mode=='bench' and 'scores' in s):
         score=s['scores'][engine]
         measured=json.loads((out/'measured.json').read_bytes())
         if (score['cpu']!=engine or score['vendor']!=vendor or score['id']!=s['id'] or
                 measured['id']!=s['id'] or measured['scores']!=s['scores'] or s['benchError'] or
                 not 0<score['boot_ms']<score['total_ms']<=meta['report_s']*1000+100):
             raise ValueError('成绩与本轮会话或计时不符')
-        if mode=='mandel':
-            from check_mandel import progress
+        if mode in ('mandel','coop'):
+            from check_mandel import progress,verify_unit
             raw=measured['e9' if engine=='tcg' else 'debug']
-            lines=[line for line in raw.splitlines() if line.startswith('RACE ')]
+            tail=[line for line in raw.splitlines() if line.startswith(('RACE ','COOP '))]
+            # 日志只返回末尾. 完整记录随这一轮的分数保存, 能看到的部分两边得对上.
+            marks=score.get('marks',tail)
+            if (not tail or marks[-len(tail):]!=tail or
+                    any(not line.startswith(('RACE ','COOP ')) for line in marks)):
+                raise ValueError('分形成绩和本轮原始日志不符')
+            verify_unit('\n'.join(marks),engine,mode=='coop')
+            lines=[line for line in marks if line.startswith('RACE ')]
             if len(lines)<2:
                 raise ValueError('没有看到渲染进度')
             x,y,ticks=progress(lines,vendor,lines[-2])
@@ -206,10 +213,10 @@ def verify(out,with_logs=False,raw_only=False):
         if mode=='test':
             from check_race import colors
             colors(b)
-        if mode=='mandel':
+        if mode in ('mandel','coop'):
             from check_mandel import check_pixels
             check_pixels(b.convert('RGB').tobytes(),x,y)
-        if mode not in ('bench','test','mandel') and not ImageChops.difference(a,b).getbbox():
+        if mode not in ('bench','test','mandel','coop') and not ImageChops.difference(a,b).getbbox():
             raise ValueError('输入后画面没变')
     return {k:v for k,v in meta.items() if k!='status'}
 

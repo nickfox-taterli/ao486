@@ -67,9 +67,9 @@ class Reports(unittest.TestCase):
         self.assertNotIn('z7-io',' '.join(command(options('tcg',run))))
 
     def test_console_files(self):
-        names=compare_net.files(['dos','test','bench','linux','mandel'])
+        names=compare_net.files(['dos','test','bench','linux','mandel','coop'])
         self.assertEqual(len(set(names)),len(names))
-        self.assertTrue({'scratch.img','dos.img','race.img','compare.img','mandel.img',
+        self.assertTrue({'scratch.img','dos.img','race.img','compare.img','mandel.img','coop.img',
                          'vgabios-vbe.bin','bzImage','initramfs.cpio.gz','linux-128.az7'}<=set(names))
 
     def test_desktop_files(self):
