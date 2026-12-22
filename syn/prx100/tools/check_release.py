@@ -239,6 +239,8 @@ def performance(hz,images):
         args=["--replay",root/group,"--mode",*modes,"--repeat",str(repeat),"--identify"]
         if group=="linux":
             args.append("--logs")
+        if group=="render":
+            args.append("--views")
         tool(Z7/"tools/check_desk.py",*args,"--raw-only")
         if images:
             subprocess.run([sys.executable,"-B",Z7/"tools/check_desk.py",*args],check=True)

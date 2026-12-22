@@ -23,6 +23,19 @@ def block(seed):
 
 
 class Reports(unittest.TestCase):
+    def test_view_receipt(self):
+        from check_views import receipt,views
+        r=views()[0]
+        s=dict(run=True,id=9,profile={'id':'tcg-coop'},scores={'tcg':{'id':9}},benchError='')
+        line='VIEW PL -3366 348 1 134089321 1003 OK'
+        self.assertEqual(receipt(dict(s,e9='RACE PASS\r\n'+line+'\r\n'),s,'tcg',r),line)
+        for field in ('PL','-3366','348','134089321','1003'):
+            self.assertIsNone(receipt(dict(s,e9=line.replace(field,'0')),s,'tcg',r))
+        with self.assertRaises(ValueError):
+            receipt(dict(s,id=10,e9=line),s,'tcg',r)
+        with self.assertRaises(ValueError):
+            receipt(dict(s,e9=line.replace(' OK',' FAIL')),s,'tcg',r)
+
     def test_jit(self):
         from compare_win95 import jit_stats
         sample='gen code size    4194304/33554432\nTB count   834\nTB flush count  1\nTB invalidate count  45\n'

@@ -69,7 +69,7 @@ def logs(d):
     return shell(d,cmd+"cat /proc/uptime >&3; echo PARSED >&3",'PARSED')
 
 
-def exercise(d,engine,mode,out,with_logs=False):
+def exercise(d,engine,mode,out,with_logs=False,views=False):
     name=engine+'-'+mode
     start=time.monotonic()
     s=d.ask('boot',id=d.id,profile=name)
@@ -121,10 +121,14 @@ def exercise(d,engine,mode,out,with_logs=False):
     meta['status']=s
     (out/'session.json').write_text(json.dumps(meta,indent=2,ensure_ascii=False)+'\n')
     image(d).save(out/'result.png')
-    return verify(out,with_logs)
+    if views:
+        import check_views
+        x,y=map(int,s['scores'][engine]['marks'][-2].split()[-2:])
+        check_views.exercise(d,engine,out,s,x,y,image)
+    return verify(out,with_logs,views=views)
 
 
-def verify(out,with_logs=False,raw_only=False):
+def verify(out,with_logs=False,raw_only=False,views=False):
     meta=json.loads((out/'session.json').read_bytes())
     engine,mode=meta['name'].split('-')
     s=meta['status']
@@ -203,6 +207,11 @@ def verify(out,with_logs=False,raw_only=False):
                 raise ValueError('PIT 分项时间与管理台不符')
         meta['boot_s']=score['boot_ms']/1000
         meta['total_s']=score['total_ms']/1000
+    if views:
+        import check_views
+        if mode!='coop':
+            raise ValueError('只有协同模式才能换景')
+        check_views.check(engine,out,s,x,y,raw_only)
     if raw_only:
         return {k:v for k,v in meta.items() if k!='status'}
     from PIL import Image,ImageChops
@@ -231,6 +240,7 @@ def main():
     p.add_argument('--board',default=os.environ.get('Z7_BOARD','root@z7lite'))
     p.add_argument('--identify',action='store_true',help='用 SSH 记录测试前后的程序和镜像摘要')
     p.add_argument('--logs',action='store_true',help='Linux 多测一轮 BusyBox awk 日志统计')
+    p.add_argument('--views',action='store_true',help='协同模式交卷后切换七个视口并逐像素核对')
     p.add_argument('--cpu',nargs='+',choices=ENGINES,default=ENGINES)
     p.add_argument('--repeat',type=int,choices=range(1,11),default=1)
     p.add_argument('--raw-only',action='store_true',help='离线核对会话, 计时, 串口和 E9, 不打开 PNG')
@@ -239,12 +249,16 @@ def main():
         p.error('--raw-only 需要 --replay')
     if len(set(a.mode))!=len(a.mode) or len(set(a.cpu))!=len(a.cpu) or (a.logs and 'linux' not in a.mode):
         p.error('处理器和模式不能重复, --logs 需要 linux')
+    if a.views and 'coop' not in a.mode:
+        p.error('--views 需要 coop')
     d=None
     if a.out:
         from check_resume import Desk
         d=Desk(a.desk)
     path=(a.out or a.replay)/'plan.json'
     plan=dict(modes=a.mode,repeat=a.repeat,cores=a.cpu,logs=a.logs,sessions=[])
+    if a.views:
+        plan['views']=True
     if d and a.identify:
         board=Board(a.board)
         plan['before']=identify(board,a.mode)
@@ -256,13 +270,13 @@ def main():
                 if d:
                     folder.mkdir(exist_ok=True,parents=True)
                     try:
-                        row=exercise(d,cpu,mode,folder,a.logs)
+                        row=exercise(d,cpu,mode,folder,a.logs,a.views and mode=='coop')
                     except Exception:
                         (folder/'error.json').write_text(json.dumps(d.ask('status'),indent=2))
                         image(d).save(folder/'error.png')
                         raise
                 else:
-                    row=verify(folder,a.logs,a.raw_only)
+                    row=verify(folder,a.logs,a.raw_only,a.views and mode=='coop')
                 state=json.loads((folder/'session.json').read_bytes())['status']
                 if row['name']!=f'{cpu}-{mode}' or state['id'] in plan['sessions']:
                     raise ValueError(f'{folder} 的客机身份不对或重复了')
