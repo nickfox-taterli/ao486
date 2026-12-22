@@ -206,7 +206,8 @@ func (g *guest) capture(ctx context.Context, dir string) {
 			g.videoErr = err.Error()
 		}
 		g.mu.Unlock()
-		if !wait(ctx, 70*time.Millisecond) {
+		// PL 每次写完会整体替换文件. 只查时间戳, 没有更新就不读像素.
+		if !wait(ctx, 16*time.Millisecond) {
 			return
 		}
 	}

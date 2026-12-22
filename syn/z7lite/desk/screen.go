@@ -70,6 +70,10 @@ func (s *screen) publish(f frame) {
 		s.stamps = make([]uint32, ((s.w+tile-1)/tile)*((s.h+tile-1)/tile))
 		return
 	}
+	// RFB 有时回零块, 这时底下还是原来那块内存.
+	if len(f.data) != 0 && &s.data[0] == &f.data[0] {
+		return
+	}
 	var mark uint32
 	k := 0
 	for y := 0; y < s.h; y += tile {

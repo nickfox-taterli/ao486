@@ -190,7 +190,7 @@ func (s *screen) rfb(ctx context.Context, path string) error {
 		}
 		s.publish(f)
 		delta = 1
-		if !wait(ctx, 48*time.Millisecond) {
+		if !wait(ctx, 12*time.Millisecond) {
 			return nil
 		}
 	}

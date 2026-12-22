@@ -55,7 +55,7 @@ public:
         if(sock>=0) { close(sock); unlink((dir+"/input").c_str()); }
         if(lock>=0) close(lock);
     }
-    bool commands(PC &pc) {
+    bool commands(PC &pc,bool &input) {
         if(sock<0) return true;
         auto &kbd=pc.kbc;
         for(int i=0;i<32;++i) {
@@ -63,6 +63,7 @@ public:
             ssize_t len=recv(sock,data,sizeof(data),0);
             if(len<=0) break;
             if(data[0]=='Q') return false;
+            input=true;
             if(data[0]=='S') {
                 pc.serial.rx.insert(pc.serial.rx.end(),data+1,data+len);
             } else if(data[0]=='M' && len==4) {
