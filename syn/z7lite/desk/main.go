@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-//go:embed index.html desk.css desk.js
+//go:embed index.html desk.css desk.js examples/queens.c
 var assets embed.FS
 
 func reply(w http.ResponseWriter, v any) {
@@ -31,7 +31,12 @@ func reply(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 func parse(w http.ResponseWriter, r *http.Request, v any) bool {
-	data := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	limit := int64(16384)
+	if r.URL.Path == "/api/source" {
+		// JSON 可以把一个字节展开成六个字符. 真正的源码长度在写入前再检查.
+		limit = 8192*6 + 256
+	}
+	data := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	data.DisallowUnknownFields()
 	if data.Decode(v) != nil || data.Decode(new(any)) != io.EOF {
 		http.Error(w, "请求内容不对", 400)
@@ -236,6 +241,7 @@ func (m *manager) routes() http.Handler {
 		}
 		reply(w, m.status())
 	})
+	mux.HandleFunc("POST /api/source", m.submit)
 	mux.HandleFunc("POST /api/input", func(w http.ResponseWriter, r *http.Request) {
 		var data struct {
 			Events []event

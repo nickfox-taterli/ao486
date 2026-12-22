@@ -54,6 +54,11 @@ func (cfg config) catalog() []profile {
 		add := func(mode, label, disk string, mb int, web bool) {
 			p := profile{ID: cpu + "-" + mode, CPU: cpu, Label: label, Memory: mb, Mode: mode, Disk: disk, Web: web}
 			files := []string{disk}
+			if mode == "lab" {
+				// 每次启动新建一张空盘. PS 只写源码, 计时和输出走客机串口.
+				files = nil
+				disk = filepath.Join(cfg.state, "lab.img")
+			}
 			ram := strconv.Itoa(mb)
 			windows := mode == "windows" || mode == "test" || p.drawing() || mode == "www" || mode == "resume"
 			if cpu == "pl" {
@@ -72,7 +77,7 @@ func (cfg config) catalog() []profile {
 					files = append(files, "dos.img")
 					p.args = append(p.args, "--fd", "dos.img")
 				}
-				if mode == "linux" || mode == "net" {
+				if mode == "linux" || mode == "lab" || mode == "net" {
 					file := mode + "-" + ram + ".az7"
 					files = append(files, file)
 					p.args = append(p.args, "--linux", file)
@@ -123,9 +128,12 @@ func (cfg config) catalog() []profile {
 				case "dos":
 					files = append(files, "dos.img")
 					p.args = append(p.args, "-boot", "a", "-drive", "file=dos.img,if=floppy,format=raw,snapshot=on")
-				case "linux", "net":
+				case "linux", "lab", "net":
 					kernel, initrd := "bzImage", "initramfs.cpio.gz"
 					boot := "console=ttyS0,115200 console=tty0 earlyprintk=serial,ttyS0,115200 noapic nolapic"
+					if mode == "lab" {
+						initrd = "lab.cpio.gz"
+					}
 					if mode == "net" {
 						kernel, initrd = "net/bzImage", "net/initramfs.cpio.gz"
 						boot += " ether=10,0x300,eth0"
@@ -158,6 +166,7 @@ func (cfg config) catalog() []profile {
 			add("net", "Linux 网页服务", "scratch.img", 128, true)
 		}
 		add("linux", "Linux", "scratch.img", 128, false)
+		add("lab", "Linux C 工作台", "lab.img", 128, false)
 		add("dos", "FreeDOS", "scratch.img", 32, false)
 		add("bench", "486 基准测试", "compare.img", 32, false)
 	}
@@ -177,6 +186,7 @@ type guest struct {
 	lastErr      string
 	work, target string
 	keep         bool
+	lab          labState
 }
 
 func (g *guest) capture(ctx context.Context, dir string) {
@@ -315,8 +325,13 @@ func (m *manager) change(id string, expected int64) error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return errors.New("板上另有客机在运行")
 	}
-	for _, name := range []string{"display", "monitor", "status", "vga", "text", "e9", "com1", "input", "meters"} {
+	for _, name := range []string{"display", "monitor", "status", "vga", "text", "e9", "com1", "input", "meters", "lab.img"} {
 		if err = os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if p.Mode == "lab" {
+		if err = newLabDisk(dir); err != nil {
 			return err
 		}
 	}
@@ -495,6 +510,10 @@ func (m *manager) status() message {
 		}
 	}
 	g.mu.Lock()
+	if g.Mode == "lab" {
+		g.lab.refresh(dir)
+		res["lab"] = g.lab
+	}
 	res["videoError"], res["error"] = g.videoErr, g.lastErr
 	g.mu.Unlock()
 	return res
