@@ -117,3 +117,22 @@ dialog form{justify-content:flex-end;gap:10px}
 #explore span{display:inline-flex;gap:4px}
 #explore button{padding:0 10px}
 #explore span button{min-width:34px;font-family:system-ui;padding:0 6px}
+
+#lab{grid-column:1/-1;min-width:0;scroll-margin:12px}
+#lab p{margin:11px 0 18px}
+#lab .logtop{gap:10px;flex-wrap:wrap}
+#lab .logtop span{color:var(--dim);font-size:13px}
+#lab label{font:600 14px var(--mono)}
+#lab .editors{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:22px}
+#labCode,#labOut{display:block;box-sizing:border-box;width:100%;height:304px;font:14px/1.5 var(--mono);margin:10px 0 0;border-radius:8px;tab-size:4;padding:12px}
+#labCode{color:var(--ink);border:1px solid #aac4bd;resize:vertical;background:#f6f9f8}
+#labCode:focus{outline:2px solid var(--main)}
+#lab .bar{margin-top:10px}
+#labTimes,#labCompare{overflow-wrap:anywhere}
+#labTimes{margin-top:10px;font-weight:600;color:var(--main)}
+@media(max-width:780px){
+  #lab .editors{grid-template-columns:minmax(0,1fr)}
+  #labCode{font-size:16px;height:260px}
+  #labOut{font-size:13px;height:284px}
+  #lab button{font-size:13px;padding:0 7px}
+}

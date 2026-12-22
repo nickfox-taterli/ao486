@@ -33,7 +33,7 @@ function picked(){return profiles.find(p=>p.id===$('profile').value);}
 function setButtons(){
   const p=picked();
   $('stop').disabled=menuBusy||!state.run;
-  scores(state);
+  scores(state);lab(state);
   $('boot').disabled=menuBusy||!p||!!p.missing;
   $('save').hidden=!(state.run&&state.profile?.canSave);
   $('save').disabled=menuBusy;
@@ -157,10 +157,71 @@ function scores(s){
   text('method',(coop?'PL 上的 486 请 A9 做迭代, TCG 通过 GP0 请 FPGA 做迭代. 两边都由客机着色并贴图, 包含数据往返. 管理台核对 245760 个像素.':drawing?'中间四项从开始绘图累计. 两边都用 486 定点运算, 完成后管理台核对 245760 个像素.':win?'分项取自 Win95 程序, 128 MiB, 1024 × 768 × 32 位.':'分项取五轮 PIT 计时的中位数, 32 MiB, 运行时重复读写指定范围.')+
     ' 首行和末行用 A9 时钟估算, 从客机启动算起. 每列保留该核心最近一次通过的成绩, 重启管理台后清空.');
 }
+const editor=$('labCode');
+const byCore={};
+let demo='',labSending=false,labLoaded=false;
+const byteCount=()=>new TextEncoder().encode(editor.value).length;
+function lab(s){
+  const on=!!(s.run&&s.lab&&s.profile.mode==='lab');
+  $('lab').hidden=$('toLab').hidden=!on;
+  if(!on)return;
+  if(!labLoaded){
+    labLoaded=true;
+    fetch('/examples/queens.c').then(r=>{
+      if(!r.ok)throw Error('没有找到示例');
+      return r.text();
+    }).then(code=>{
+      demo=code;
+      if(!editor.value)editor.value=code;
+      lab(state);
+    }).catch(warn);
+  }
+  const l=s.lab,other=s.profile.cpu==='pl'?'tcg':'pl',n=byteCount();
+  text('labBytes',fmt(n)+' / 8,192 B');
+  $('labDemo').disabled=!demo||editor.value===demo;
+  $('labRun').disabled=menuBusy||labSending||!l.ready||l.busy||!!l.error||!editor.value.trim()||n>8192;
+  $('labSave').disabled=!n;
+  $('labSwap').disabled=menuBusy||labSending||l.busy||!profiles.some(p=>p.id===other+'-lab'&&!p.missing);
+  text('labSwap','切换到 '+modeName(other));
+  const busy=labSending||l.busy;
+  const result=l.build?'编译失败':l.exit?'程序退出码 '+l.exit:'运行完成';
+  text('labStep',l.error||(!l.ready?'等待客机':busy?'编译运行中…':l.seq?'第 '+l.seq+' 次 · '+result:'已就绪'));
+  text('labOut',busy?'请稍候…':l.output||(l.seq?'程序没有输出':'按 Ctrl + Enter 或点编译运行.'));
+  text('labTimes',l.seq&&!busy?'编译链接 '+fmt(l.build_ms)+' ms'+(l.size?' · 运行 '+fmt(l.run_ms)+' ms · ELF '+fmt(l.size)+' B':''):'');
+  if(l.seq&&!busy&&!l.build&&!l.exit&&l.size)byCore[s.profile.cpu]=l;
+  const a=byCore.pl,b=byCore.tcg;
+  text('labCompare',a&&b&&a.hash===b.hash&&a.bytes===b.bytes&&a.output===b.output?
+    '相同源码和输出, 最近一次编译加运行. PL '+fmt(a.build_ms+a.run_ms)+' ms · PS '+fmt(b.build_ms+b.run_ms)+' ms.':'两种核心运行同一份代码后可比较最近一次用时.');
+}
+editor.oninput=()=>lab(state);
+editor.onkeydown=e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();$('labRun').click();}
+};
+$('labDemo').onclick=()=>{
+  if(editor.value.trim()&&!confirm('用示例替换编辑框中的源码?'))return;
+  editor.value=demo;
+  lab(state);
+};
+$('labSave').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([editor.value],{type:'text/plain;charset=utf-8'}));
+  a.download='main.c';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+};
+$('labSwap').onclick=()=>change(state.profile.cpu==='pl'?'tcg-lab':'pl-lab');
+$('labRun').onclick=async()=>{
+  const id=state.id;
+  labSending=true;lab(state);warn('');
+  try{
+    const result=await api('source',{id,code:editor.value});
+    if(state.id===id)state.lab=result;
+  }catch(e){warn(e);}
+  finally{labSending=false;lab(state);}
+};
 function update(s){
   if(state.id!==s.id){
     buttons=0;queue=[];after=0;frameID=0;last=null;
-    tab=['bench','dos','linux','net'].includes(s.profile?.mode)?'serial':'debug';
+    tab=['bench','dos','linux','net','lab'].includes(s.profile?.mode)?'serial':'debug';
     $('log').textContent='';
     ctx.clearRect(0,0,screenEl.width,screenEl.height);
     $('cover').hidden=false;

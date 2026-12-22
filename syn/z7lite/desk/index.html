@@ -43,7 +43,7 @@
       <button id="fs" title="进入全屏">全屏 <svg viewBox="0 0 16 16"><path d="M6 2H2v4m8-4h4v4M2 10v4h4m8-4v4h-4"/></svg></button>
     </div>
     <div class="hint" id="hint">点击画面使用键盘, 鼠标在画面内相对移动. 按 Esc 退出鼠标捕获.</div>
-    <div class="quick"><a href="/frame.png" id="snap" target="_blank" rel="noopener">原尺寸截图 ↗</a><a href="/guest/" id="guest" hidden target="_blank" rel="noopener">打开客机网站 ↗</a><a href="/pair/" id="pair" hidden target="_blank" rel="noopener">双机联调 ↗</a><a href="/results.html" id="report" hidden target="_blank" rel="noopener">实板报告 ↗</a></div>
+    <div class="quick"><a href="#lab" id="toLab" hidden>编辑 C 源码 ↓</a><a href="/frame.png" id="snap" target="_blank" rel="noopener">原尺寸截图 ↗</a><a href="/guest/" id="guest" hidden target="_blank" rel="noopener">打开客机网站 ↗</a><a href="/pair/" id="pair" hidden target="_blank" rel="noopener">双机联调 ↗</a><a href="/results.html" id="report" hidden target="_blank" rel="noopener">实板报告 ↗</a></div>
   </article>
   <aside>
     <section id="setup">
@@ -67,6 +67,27 @@
       <dl id="stats"></dl>
     </section>
   </aside>
+  <section id="lab" hidden>
+    <div class="logtop"><h2>TinyCC · 486 工作台</h2><button id="labSwap">切换核心</button></div>
+    <p class="hint">源码写入客机 IDE 盘. 486 用 tcc -static 编译, 链接和运行. 示例会数出 11 皇后的所有摆法, 可改 N 重试. 切换核心后保留编辑框.</p>
+    <div class="editors">
+      <div>
+        <div class="logtop"><label for="labCode">main.c</label><span id="labBytes"></span></div>
+        <textarea id="labCode" rows="14" autocapitalize="none" spellcheck="false" autocomplete="off" autocorrect="off" wrap="off" placeholder="输入 C 代码"></textarea>
+        <div class="bar">
+          <button id="labRun" class="primary" disabled>编译运行</button>
+          <button id="labDemo">载入示例</button>
+          <button id="labSave">下载源码</button>
+        </div>
+      </div>
+      <div>
+        <div class="logtop"><b>客机输出</b><span id="labStep" role="status"></span></div>
+        <pre id="labOut" tabindex="0"></pre>
+        <div id="labTimes" class="hint"></div>
+        <div id="labCompare" class="hint"></div>
+      </div>
+    </div>
+  </section>
   <section id="scores" hidden>
     <div class="logtop"><h2>实板对测</h2><button id="other" type="button">切换核心</button></div>
     <p id="progress" role="status"></p>
