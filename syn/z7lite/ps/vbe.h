@@ -6,9 +6,16 @@ struct Vbe {
     static constexpr u32 base=Memory::video_base, size=Memory::video_size;
     static constexpr u16 max_x=1600, max_y=1200;
     std::vector<u8> ram;
+    u8 *shared=nullptr;
+    u8 *data() { return shared ? shared : ram.data(); }
+    const u8 *data() const { return shared ? shared : ram.data(); }
+    void attach(u8 *p) {
+        shared=p;
+        if(p) std::vector<u8>().swap(ram);
+    }
     u16 index=0, id=0xb0c5, width=0, height=0, depth=0, enable=0;
     u16 virt=0, x=0, y=0, bank=0, rd=0, wr=0;
-    bool present() const { return !ram.empty(); }
+    bool present() const { return shared || !ram.empty(); }
     bool active() const { return enable&1; }
     u32 bytes() const { return (depth+7)/8; }
     u32 stride() const { return virt*bytes(); }
@@ -58,7 +65,7 @@ struct Vbe {
                 if((value&1) && !active()) {
                     if(!width || !height || !depth) return;
                     x=y=0; virt=width;
-                    if(!(value&128)) memset(ram.data(),0,height*stride());
+                    if(!(value&128)) memset(data(),0,height*stride());
                 }
                 enable=value&0xf3;
                 if(!active()) rd=wr=bank=0;
@@ -90,16 +97,16 @@ struct Vbe {
             u8 v=dac[(i/3&mask)*3+i%3];
             pixels[i]=(enable&32) ? v : ((v&63)*255+31)/63;
         }
-        auto row=ram.data()+y*stride()+x*bytes();
+        auto row=data()+y*stride()+x*bytes();
         for(u32 i=0;i<height;i++)
             memcpy(pixels+colors+i*line,row+i*stride(),line);
     }
     u8 load(u32 a) const {
         u32 off=a>=base ? a-base : rd*granularity()+(a-0xa0000);
-        return off<ram.size() ? ram[off] : 0xff;
+        return present() && off<size ? data()[off] : 0xff;
     }
     void store(u32 a,u8 value) {
         u32 off=a>=base ? a-base : wr*granularity()+(a-0xa0000);
-        if(off<ram.size()) ram[off]=value;
+        if(present() && off<size) data()[off]=value;
     }
 };

@@ -140,7 +140,14 @@ struct PC {
     void out(u16 port,u32 n,u32 v) {
         if(io_log && port!=0x1f0) fprintf(stderr,"out%u %04x %08x\n",n,port,v);
         if(dispi(port,n)) {
-            video.vbe.write(port,v);
+            auto &fb=video.vbe;
+            bool was_active=fb.active();
+            fb.write(port,v);
+            if(mem.pixels && port!=0x1ce) {
+                mem.bank_offset=fb.active() ? fb.wr*fb.granularity() : Vbe::size;
+                // 切模式时 ROM 可能要求清空整屏, 不能留下上个画面的缓存副本.
+                if(!was_active && fb.active() && !(fb.enable&128)) mem.flush=true;
+            }
             if(port!=0x1ce && video.vbe.index!=5) ++video.changes;
         } else if(port==0x4860 && n==4) {
             // 两个系统都在 listen 成功后写 HTTP, 读端仍然返回板卡标识.

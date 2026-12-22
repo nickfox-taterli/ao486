@@ -37,7 +37,16 @@ public:
 
 struct Memory {
     static constexpr u32 video_base=0xe0000000, video_size=8u<<20;
+    // 这 8 MiB 在 HP0 模式下可以借给显卡. 同地址的普通内存仍保留在 PS.
+    static constexpr u32 video_slot=64u<<20;
+    bool fast_video=false;
+    u8 *pixels=nullptr;
+    u32 bank_offset=video_size;
     GuestRam ram;
+    bool in_slot(u32 a) const { return pixels && a-video_slot<video_size; }
+    bool lfb(u32 a) const { return pixels && a-video_base<video_size; }
+    u32 linear(u32 a) const { return video_slot+(a-video_base); }
+    u64 video_maps=0, soft_ram=0;
     bool video_address(u32 a) const {
         return !flat && ((a>=0xa0000 && a<0xc0000) || (a-video_base<video_size));
     }
@@ -57,6 +66,14 @@ struct Memory {
         if(!direct || edits>=7) { flush=true; return; }
         dirty[edits++]=a;
         if(((a+n-1)^a)&~15u) dirty[edits++]=a+n-1;
+    }
+    void stored(u32 a,u32 n) {
+        // 跨页写和 A0000h 窗口都由 ARM 代写, 让 PL 丢掉它刚才读过的那条缓存行.
+        if(lfb(a)) changed(linear(a),n);
+        else if(!flat && a>=0xa0000 && a<0xc0000) {
+            if(pixels && a<0xb0000 && bank_offset+a-0xa0000<video_size)
+                changed(video_slot+bank_offset+a-0xa0000,n);
+        } else if(a<ram.size() && !in_slot(a) && !readonly(a)) changed(a,n);
     }
     explicit Memory(unsigned mb) : ram(mb << 20), executable(mb << 13) {}
     void code(u32 a,u32 n) {
@@ -163,15 +180,20 @@ struct Memory {
             // 含写意图的读也不能把只读 ROM 变成可写页.
             bool vga=!flat && a>=0xa0000 && a<0xc0000;
             bool rom=readonly(a);
-            if ((status&Mapping) && a<ram.size() && first==n && !vga &&
-                !(rom && (status&Write))) {
+            bool regular=a<ram.size() && !in_slot(a) && !vga && !(rom && (status&Write));
+            if ((status&Mapping) && first==n && (regular || lfb(a))) {
                 ++maps;
-                value=a>>12;
+                if(regular) value=a>>12;
+                else {
+                    ++video_maps;
+                    value=linear(a)>>12;
+                }
                 return Mapped;
             }
+            if (a<ram.size() && in_slot(a)) ++soft_ram;
             if (op==Store) {
-                if(a<ram.size() && !vga && !rom) changed(a,first);
-                if(first!=n && b<ram.size()) changed(b,n-first);
+                stored(a,first);
+                if(first!=n) stored(b,n-first);
             }
         } else if (cache) {
             bypass = a>=ram.size() || (a>=0xa0000 && a<0xc0000) || first!=n;

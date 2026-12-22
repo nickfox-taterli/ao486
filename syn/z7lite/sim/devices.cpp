@@ -86,6 +86,53 @@ static void test_vbe() {
     assert(m.get(v,Vbe::base+4094,4)==value);
 }
 
+static void test_linear() {
+    // 同一个槽位借给显卡以后, 原来的 8 MiB 还得能像普通内存那样读写.
+    PC pc(80);
+    auto &m=pc.mem;
+    auto &v=pc.video;
+    auto &fb=v.vbe;
+    std::vector<u8> screen(Memory::video_size,0x55);
+    fb.attach(screen.data());
+    m.direct=true;
+    m.pixels=screen.data();
+    constexpr u32 slot=Memory::video_slot;
+    constexpr u32 base=Memory::video_base;
+    constexpr u32 size=Memory::video_size;
+    u64 value=0;
+    auto read=[&](u32 a) {return m.cycle(v,Load|(4<<3)|Mapping,0,a,value);};
+    auto write=[&](u32 a,u32 val) {
+        value=val;
+        return m.cycle(v,Store|(4<<3)|Mapping|Write,0,a,value);
+    };
+    assert(read(slot-4)==Mapped && value==(slot-4)/4096);
+    assert(read(slot+size)==Mapped && value==(slot+size)/4096);
+    assert(write(slot,0x11223344)==4 && write(slot+size-4,0xaabbccdd)==4);
+    assert(read(slot)==4 && value==0x11223344);
+    assert(read(slot+size-4)==4 && value==0xaabbccdd && m.soft_ram==4);
+    assert(m.edits==0 && m.get(v,base,4)==0x55555555);
+    assert(read(base)==Mapped && value==slot/4096);
+    assert(write(base+size-4,1)==Mapped && value==(slot+size-4)/4096 && m.video_maps==2);
+    assert(read(base+size)==4 && value==0xffffffff);
+    assert(write(base+4094,0x55667788)==4);
+    assert(m.edits==2 && m.dirty[0]==slot+4094 && m.dirty[1]==slot+4096);
+    assert(m.get(v,base+4094,4)==0x55667788);
+    auto set=[&](u16 i,u16 d){pc.out(0x1ce,2,i);pc.out(0x1cf,2,d);};
+    set(1,640);set(2,480);set(3,32);set(4,0x51);
+    assert(m.flush && m.get(v,base,4)==0 && m.get(v,slot,4)==0x11223344);
+    m.flush=false;
+    set(5,0x4002);
+    assert(write(0xa0000,0x88887777)==4 && m.edits==3 && m.dirty[2]==slot+65536);
+    assert(m.get(v,base+65536,4)==0x88887777 && !m.get(v,0xa0000,4));
+    set(5,0x8002);
+    assert(m.get(v,0xa0000,4)==0x88887777);
+    set(4,0);set(4,0xc1);
+    assert(!m.flush && m.get(v,base+65536,4)==0x88887777);
+    std::vector<u8> view;
+    fb.frame(view,v.dac,v.mask);
+    assert(view[16+65536]==0x77 && view[16+65539]==0x88);
+}
+
 static void test_vga() {
     Vga v;
     v.write(0xb8000,'A'); v.write(0xb8001,7);
@@ -181,6 +228,7 @@ int main() {
     test_input();
     test_vga();
     test_vbe();
+    test_linear();
     test_timer();
     puts("PS devices PASS");
 }
