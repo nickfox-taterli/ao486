@@ -1,5 +1,6 @@
 #include "Vescape_row.h"
 #include "rows.h"
+#include "../ps/orbit.h"
 
 struct Driver {
     Vescape_row dut;
@@ -49,6 +50,27 @@ static void staggered(Driver &d) {
     }
 }
 
+static void compare_work(Driver &d) {
+    unsigned work=0,busy=0;
+    for(int i=0;i<384;i++) {
+        unsigned lane[4]={};
+        for(int j=0;j<640;j++) orbit(-9589+j*22,i*22-4213,&lane[j%4]);
+        unsigned longest=0;
+        for(auto n:lane) {
+            work+=n;
+            if(n>longest) longest=n;
+        }
+        // 每路要交 160 列. 慢的一路算完再放行, 两次启动写和每列的一写一读另算.
+        auto begin=d.ticks;
+        verify_line(d,-9589,i*22-4213,22);
+        if(d.ticks-begin!=longest+160+2+640*2)
+            throw std::runtime_error("PL 每行忙的时间和两套软件的迭代数不符");
+        busy+=longest+160;
+    }
+    if(work!=6458079 || busy!=1868374) throw std::runtime_error("首屏迭代次数不符");
+    printf("首屏实际迭代 %u, 四路忙 %u 拍, 384 行逐行对上\n",work,busy);
+}
+
 int main() try {
     Driver d;
     d.write(10,0);
@@ -61,6 +83,7 @@ int main() try {
     // 预算包括额外四行和所有 GP0 读写. 少算几路也能出对图, 但用时会超标.
     if(d.ticks>=2500000) throw std::runtime_error("四路并行和重复检测的行计算超时");
     printf("周期 %llu\n",(unsigned long long)d.ticks);
+    compare_work(d);
     staggered(d);
     unsigned state=173;
     auto next=[&]() { state=1664525*state+1013904223; return int16_t(state>>16); };
