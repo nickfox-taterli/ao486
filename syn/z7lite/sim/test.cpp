@@ -54,8 +54,12 @@ int main(int argc,char **argv) try {
     if(std::string(argv[1])=="--info") {
         Service service;
         u32 id=service.identify();
-        printf("{\"id\":\"%08x\",\"hz\":%u,\"hp\":%d,\"run\":%d}\n", id,service.hz,
-            service.hp,!!(service.bus.read(0)&Running));
+        auto &b=service.bus;
+        bool run=b.read(0)&Running;
+        bool ports=service.hp && !run && b.read(10)==0x3031375a;
+        printf("{\"id\":\"%08x\",\"hz\":%u,\"hp\":%d,\"run\":%d,\"ports\":%d,"
+               "\"http\":%u,\"exchanges\":%u}\n",id,service.hz,service.hp,run,ports,
+               ports ? b.read(13) : 0,ports ? b.read(12) : 0);
         return 0;
     }
     if(std::string(argv[1])=="--ports") {
