@@ -1,5 +1,7 @@
 #pragma once
 #include "bus.h"
+#include "bands.h"
+#include <cstdlib>
 #include "pc.h"
 #include <array>
 #include <cerrno>
@@ -16,6 +18,8 @@ class Control {
     std::string dir;
     int sock=-1, lock=-1;
     u32 changes=~0u;
+    Bands bands;
+    bool local=getenv("Z7_VBE_ROWS")!=nullptr;
     std::vector<u8> visible;
     u64 pixel_bytes=0, frames=0, partial=0;
     // 小片子只放得下 32 位计数. ARM 定期取差值, 挂一晚上也不会把命中率算反.
@@ -109,15 +113,23 @@ public:
         }
         if(changes!=pc.video.changes && ext.active()) {
             changes=pc.video.changes;
-            u32 copied=ext.frame(visible,pc.video.dac,pc.video.mask,first,end);
+            u32 top=0;
+            u32 copied=ext.frame(visible,pc.video.dac,pc.video.mask,first,end,&top);
             if(copied) {
                 pixel_bytes+=copied;
                 ++frames;
                 if(copied<ext.width*ext.height*ext.bytes()) ++partial;
-                publish("vga",visible.data(),visible.size());
+                // 只有 Go 管理台会请求行更新. 命令行和其他色深仍拿原来的整帧快照.
+                if(local && ext.depth==32) {
+                    bands.update(dir+"/vga",visible.data()+16,ext.width,ext.height,top,copied/(ext.width*4));
+                } else {
+                    bands.reset();
+                    publish("vga",visible.data(),visible.size());
+                }
                 publish("text","",0);
             }
         } else if(changes!=pc.video.changes) {
+            bands.reset();
             changes=pc.video.changes;
             // 帧格式固定, 不把 C++ 结构填充或指针扔进文件里.
             struct Frame {

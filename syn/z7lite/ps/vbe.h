@@ -87,7 +87,7 @@ struct Vbe {
         }
     }
     // 快照只传可见矩形. 先在 PS 消掉滚屏偏移和行尾留白, 浏览器不用猜显卡设置.
-    u32 frame(std::vector<u8> &buf,const u8 *dac,u8 mask,u32 first=0,u32 end=size) const {
+    u32 frame(std::vector<u8> &buf,const u8 *dac,u8 mask,u32 first=0,u32 end=size,u32 *top=nullptr) const {
         const u32 colors=depth==8 ? 768 : 0, line=width*bytes();
         const u32 header[]={0x31454256,width,height,depth};
         if(buf.size()!=sizeof(header)+colors+line*height) {
@@ -106,6 +106,7 @@ struct Vbe {
         for(u32 i=0;i<height;i++,offset+=stride()) {
             if(offset+line<=first) continue;
             if(offset>=end) break;
+            if(!copied && top) *top=i;
             memcpy(pixels+colors+i*line,data()+offset,line);
             copied+=line;
         }

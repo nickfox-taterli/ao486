@@ -5,6 +5,7 @@
 #include "pc.h"
 #include "rows.h"
 #include "shared.h"
+#include "bands.h"
 #include <cassert>
 #include <cstdio>
 
@@ -185,7 +186,15 @@ static void test_linear() {
     assert(fb.frame(view,v.dac,v.mask,1,2)==640*480*4);
     for(u32 i=0;i<size;i+=1u<<17) {
         for(u32 j=0;j<(1u<<17);++j) screen[i+j]^=u8(i/4096+j);
-        u32 copied=fb.frame(view,v.dac,v.mask,i,i+(1u<<17));
+        auto before=view;
+        u32 top=UINT32_MAX;
+        u32 copied=fb.frame(view,v.dac,v.mask,i,i+(1u<<17),&top);
+        if(copied) {
+            assert(top<480 && top*640*4+copied<=640*480*4);
+            u32 off=16+top*640*4;
+            memcpy(before.data()+off,view.data()+off,copied);
+        }
+        assert(before==view);
         fb.frame(full,v.dac,v.mask);
         assert(view==full);
         if(!i) assert(copied && copied<32768);
@@ -341,7 +350,43 @@ static void test_rows() {
     }
 }
 
+static void test_bands() {
+    char path[]="/tmp/z7-bands-XXXXXX";
+    int tmp=mkstemp(path);
+    assert(tmp>=0);
+    close(tmp);
+    Bands bands;
+    std::vector<u8> pixels(256,23);
+    // 刚连上时要拿整屏, 之后只发布用户指定的两行.
+    bands.update(path,pixels.data(),8,8,3,1);
+    int fd=open(path,O_RDONLY);
+    assert(fd>=0);
+    u32 header[8];
+    auto check=[&](int f,unsigned seq,unsigned top,unsigned n) {
+        assert(pread(f,header,32,0)==32);
+        assert(header[0]==0x31524256 && header[3]==32 && header[4]==seq && !header[5]);
+        assert(header[6]==top && header[7]==n);
+    };
+    check(fd,1,0,8);
+    std::fill(pixels.begin(),pixels.end(),198);
+    bands.update(path,pixels.data(),8,8,5,2);
+    check(fd,2,5,2);
+    u8 data[256];
+    assert(pread(fd,data,256,32)==256);
+    for(int i=0;i<256;i++) assert(data[i]==(i>=160 && i<224 ? 198 : 23));
+    // 新尺寸走新文件. 旧读者只看到之前那次已经完成的内容.
+    bands.update(path,pixels.data(),4,16,5,2);
+    check(fd,2,5,2);
+    close(fd);
+    fd=open(path,O_RDONLY);
+    check(fd,3,0,16);
+    assert(header[1]==4 && header[2]==16);
+    close(fd);
+    unlink(path);
+}
+
 int main() {
+    test_bands();
     test_rows();
     test_ide();
     test_floppy();
