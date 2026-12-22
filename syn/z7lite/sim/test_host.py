@@ -23,6 +23,26 @@ def block(seed):
 
 
 class Reports(unittest.TestCase):
+    def test_guide(self):
+        import json
+        from results import document
+        def timing(n):
+            return dict(cold=[10+n,40+n],draw=[0,30+n])
+        rows=[['编译</script>','ms',240,220]]
+        data=dict(hz=58000000,cache=128,groups=[dict(mode='lab',rows=rows)],
+                  progress=dict(pl=timing(1),tcg=timing(2),coop=dict(pl=timing(3),tcg=timing(4))))
+        start=document(data).encode()[:8192].split(b'<script id="guide" type="application/json">')[1]
+        part,tag,_=start.partition(b'</script>')
+        self.assertTrue(tag)
+        g=json.loads(part)
+        self.assertEqual(g['hz'],data['hz'])
+        self.assertEqual(g['modes']['lab'],rows)
+        self.assertEqual(g['modes']['mandel'][0][2:],[41,42])
+        self.assertEqual(g['modes']['coop'][1][2:],[33,34])
+        rows[0][0]='例'*3000
+        with self.assertRaises(ValueError):
+            document(data)
+
     def test_lab(self):
         from check_lab import check_board,fnv,samples
         text=''.join('.'*x+'Q'+'.'*(7-x)+'\n' for x in (0,4,7,5,2,6,1,3))
