@@ -101,6 +101,33 @@ make run-linux RAM=64
 - `pc/ch9350.v` 接收板载 CH9350L 的 115200 8N1 信号. 兼容状态 0 和状态 2 的常用键鼠报文. 验收包括串行波形仿真和板上从字节层注入 B 键, 尚未验证人手操作实体 USB 键鼠. 两版都没有接声卡, SD 控制器和 HDMI 音频. 普通版不带网卡.
 - 调试寄存器以 `pc/pc.v` 和 `tools/pcctl.py` 为准. `status` 里的周期, 访存和磁盘计数为 32 位, HDMI 帧数和视频错误计数为 16 位, 都会回绕. 读 `console` 会弹出队列内容, 用 `status` 不影响串口输出.
 
+## 双机包的 50 MHz 版
+
+普通版和联网版都在 PRX100-D 实板通过 FreeDOS 自动启动, 重新装载软盘, Linux 5.15.180 和 Windows 95. 下面的时钟是按输入晶振和分频设置计算的, 时序来自 Vivado 2024.2 布线报告. 两版都用了 4 个 DSP, 未约束的内部端点和 CDC Critical 均为 0. DRC 仍有 Warning. 详细的 I/O 延时和时钟边界见[下文](#时钟边界复查).
+
+| 项目 | 普通版 | 联网版 |
+| --- | ---: | ---: |
+| LUT / 寄存器 | 39002 / 19619 | 40036 / 20457 |
+| BRAM / 135 | 133.5 | 134 |
+| 已布通网络 | 56586 | 58509 |
+| WNS / WHS (ns) | +0.723 / +0.049 | +0.343 / +0.029 |
+| DRC Warning | 118 | 117 |
+| 整片 256 MiB 写入和回读 | 414.6 s | 416.7 s |
+| 224 MiB Linux 到用户态 | 20.47 s | 20.45 s |
+| Linux 写入并校验 8 MiB | 15.62 s | 15.59 s |
+| Win95 可用物理内存 | 228872 KiB | 228872 KiB |
+| Win32 自检 1 MiB 写查 | 2183 ms | 1536 ms |
+| Win95 关机时 VGA 溢出 / HDMI 缺行 | 0 / 0 | 0 / 0 |
+
+这些是现场记录的一次运行, 8 MiB 测试包含键盘输入, Win32 计时还受后台任务影响. 换模式时两版分别丢弃 4 和 5 个不完整帧. Windows 95 用 JTAG 按需供盘, 测试程序既读回了文件, 也通过 E9h 发出报告. 正常关机后从 FAT32 独立读出两个文件, 比较文本并重算了全部 16384 个数据字. 在 `tests/plain` 和 `tests/wire` 可找到采集卡画面, 控制台输出和导出的数据. [双机互测](LAN.md#实板记录)另有四组 224 MiB / 128 MiB 的系统组合.
+
+```sh
+python3 -B -S tools/check_release.py
+python3 -B -S tools/check_reports.py ../../reports/plain ../../reports/wire --divider 20
+python3 -B -S tools/check_win95.py ../../tests/plain/diag95
+python3 -B -S tools/check_win95.py ../../tests/wire/diag95
+```
+
 ## 第二版独立包的实测条件
 
 以下数据对应保留的 `ao486-PRX100-v2.zip`. 双机包里的普通版和联网版另见[跨时钟复查](#时钟边界复查)和[联网验收](LAN.md).
