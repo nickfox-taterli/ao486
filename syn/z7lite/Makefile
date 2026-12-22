@@ -157,6 +157,8 @@ sim-hp:
 	mkdir -p build
 	iverilog -g2012 -s hp_tb -o build/hp.vvp rtl/hp_master.v sim/hp_tb.sv
 	vvp build/hp.vvp
+	iverilog -g2012 -s hp_writes_tb -o build/hp-writes.vvp rtl/hp_master.v rtl/vbe_watch.v sim/hp_writes_tb.sv
+	vvp build/hp-writes.vvp
 	iverilog -g2012 -s vbe_watch_tb -o build/vbe.vvp rtl/vbe_watch.v sim/vbe_watch_tb.sv
 	vvp build/vbe.vvp
 
