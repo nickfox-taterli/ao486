@@ -21,7 +21,13 @@ async def relay(client, reply):
     try:
         if reply.get_extra_info("peername")[0] != PEER:
             return
+        # 首包可能等到 Win95 换页或做完后台写盘才发. 拿到请求再连 486,
+        # 避免客机 3 秒等待读取的时间提前耗尽. 转发的每个字节都来自原连接.
+        first = await asyncio.wait_for(client.read(16384), 30)
+        if not first:
+            return
         response, server = await asyncio.open_connection("127.0.0.1", PORT)
+        server.write(first)
         await asyncio.wait_for(asyncio.gather(copy(client, server), copy(response, reply)), 45)
     except (OSError, asyncio.TimeoutError) as e:
         print("转发中断,", e, file=sys.stderr, flush=True)

@@ -2,11 +2,55 @@
 from copy import deepcopy
 from contextlib import redirect_stdout
 from io import BytesIO, StringIO
+import asyncio
 import struct
 import unittest
+from unittest.mock import patch
 
 import check_pair
+import relay
 from pair_trace import Direction, batches, connections
+
+
+class RelayTest(unittest.IsolatedAsyncioTestCase):
+    async def test_delayed_first_packet(self):
+        # 让 486 的替身数接入次数. 转发端收到实际数据之前, 后面的客机应当完全空闲.
+        calls = []
+        arrived = asyncio.Event()
+
+        async def echo(reader, writer):
+            calls.append(True)
+            arrived.set()
+            try:
+                while chunk := await reader.read(1024):
+                    writer.write(chunk)
+                    await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        async with await asyncio.start_server(echo, "127.0.0.1", 0) as back, \
+                await asyncio.start_server(relay.relay, "127.0.0.1", 0) as front:
+            with patch.object(relay, "PEER", "127.0.0.1"), \
+                    patch.object(relay, "PORT", back.sockets[0].getsockname()[1]):
+                addr = front.sockets[0].getsockname()
+                before, empty = await asyncio.open_connection(*addr)
+                empty.write_eof()
+                self.assertEqual(await asyncio.wait_for(before.read(), 1), b"")
+                empty.close()
+                await empty.wait_closed()
+                reader, req = await asyncio.open_connection(*addr)
+                with self.assertRaises(asyncio.TimeoutError):
+                    await asyncio.wait_for(arrived.wait(), .05)
+                req.write(b"G")
+                self.assertEqual(await asyncio.wait_for(reader.readexactly(1), 1), b"G")
+                data = bytes(range(256))*256
+                req.write(data)
+                req.write_eof()
+                self.assertEqual(await asyncio.wait_for(reader.read(), 2), data)
+                req.close()
+                await req.wait_closed()
+                self.assertEqual(len(calls), 1)
 
 
 class PairTest(unittest.TestCase):
