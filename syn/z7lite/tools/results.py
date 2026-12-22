@@ -146,6 +146,7 @@ def collect(root):
             result['pictures'].append(photo(root/f'{cpu}-1/frame.png',label))
         return result
     progress=render('mandel',('PL 独立计算','PS 独立计算'))
+    progress['dense']=render('dense',('PL 逐步计算','PS 逐步计算'))
     progress['coop']=render('coop',('PL 的 486 着色, A9 迭代','PS 的 486 着色, FPGA 迭代'))
     progress['views']=explore(d/'render')
     progress['steps']=read(Path(__file__).resolve().parents[1]/'desk/mandel.json')['steps']

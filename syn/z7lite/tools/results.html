@@ -110,9 +110,10 @@ dialog button{color:#182e39;padding:3px 14px}
 </section>
 <section>
 <div id="stage"><h2>Windows 95 连续渲染</h2>
-<div role="group" aria-label="渲染方式"><button id="solo" aria-pressed="true">纯 CPU</button><button id="coop" aria-pressed="false">协同渲染</button></div>
+<div role="group" aria-label="渲染方式"><button id="dense" aria-pressed="false">逐步计算</button><button id="solo" aria-pressed="true">纯 CPU 判环</button><button id="coop" aria-pressed="false">协同判环</button></div>
 <div role="group" aria-label="计时区间"><button id="cold" aria-pressed="true">从开机算</button><button id="draw" aria-pressed="false">仅绘图</button></div></div>
 <p id="best"></p><div class="scroll" id="drawTimes"></div>
+<small>相对速度用同一核心独立判环的绘图时间除以本行绘图时间. 大于 1 表示更快. 点上方按钮可切换曲线和截图.</small>
 <p id="work"></p>
 <p id="overtake"></p>
 <div id="reads"><div id="readout"><label for="position" id="selection"></label>
@@ -223,18 +224,22 @@ function table(where,heads,rows){
   el(where).append(t);
 }
 const progress=data.progress,curve=el('curve'),slider=el('position');
-const combos=[['PL 独立',progress.pl],['PS 独立',progress.tcg],['PL 借助 A9',progress.coop.pl],['PS 借助 PL',progress.coop.tcg]];
+const combos=[['PL 逐步',progress.dense.pl],['PS 逐步',progress.dense.tcg],
+  ['PL 独立',progress.pl],['PS 独立',progress.tcg],['PL + A9',progress.coop.pl],['PS + PL',progress.coop.tcg]];
 const winner=b=>combos.reduce((p,q)=>p[1][b][24]<=q[1][b][24]?p:q);
 el('best').textContent='从开机算最快的是 '+winner('cold')[0]+' ('+seconds(winner('cold')[1].cold[24])+'). 只看绘图, '+winner('draw')[0]+' 最快 ('+seconds(winner('draw')[1].draw[24])+').';
-table('drawTimes',['组合','开机到程序','仅绘图','开机到完成','绘图速度'],combos.map(([name,s],i)=>
-  [name,seconds(s.boot),seconds(s.draw[24]),seconds(s.cold[24]),i<2?'基准':(combos[i-2][1].draw[24]/s.draw[24]).toFixed(2)+' 倍']));
+table('drawTimes',['组合','开机到程序','仅绘图','开机到完成','相对速度'],combos.map(([name,s],i)=>
+  [name,seconds(s.boot),seconds(s.draw[24]),seconds(s.cold[24]),i===2||i===3?'基准':(combos[2+i%2][1].draw[24]/s.draw[24]).toFixed(2)+' 倍']));
 let basis='cold',experiment=progress;
-function experimentMode(coop){
-  experiment=coop?progress.coop:progress;
-  el('solo').setAttribute('aria-pressed',String(!coop));
-  el('coop').setAttribute('aria-pressed',String(coop));
-  el('work').textContent=(coop?'PL 上的 486 把迭代交给 A9, PS 上的 TCG 通过 GP0 请 FPGA 迭代. 客机逐点取数, 着色并贴图. 计时包括两侧传输, 倍数相对同一核心的独立计算.':'两边都由 486 独立绘制 640 × 384 的 Mandelbrot 集, 只用整数计算.')+
-    ' 本组两种核心各冷启动 '+experiment.n+' 次, 使用同一张 Win95 盘. 每个采样点取中位数. 已核对所有像素和 '+fmt(progress.steps.at(-1))+' 次迭代.';
+const approaches=['dense','solo','coop'];
+function experimentMode(key){
+  experiment=key==='solo'?progress:progress[key];
+  for(const k of approaches)el(k).setAttribute('aria-pressed',String(key===k));
+  const method=key==='dense'?'两边的 486 都逐步计算, 最多算 768 步.':
+    key==='solo'?'两边都由 486 独立计算和绘图.':
+    'PL 上的 486 请 A9 算点, PS 上的 TCG 通过 GP0 请 FPGA 算行. 486 逐点取数, 着色并贴图. 时间包括两侧传输.';
+  const loop=key==='dense'?'':' 每 32 步记下定点坐标, 完全重复就结束这个点. 首屏实际做 6,458,079 次迭代.';
+  el('work').textContent=method+loop+' 本组每个核心各冷启动 '+experiment.n+' 次, 读取同一张 Win95 盘. 每个采样点取中位数. 两边全部像素都和逐步版一致. 横向进度下的步数按逐步版显示.';
   gallery('drawing',experiment.pictures);
   plot();
 }
@@ -268,7 +273,7 @@ function plot(){
     values.forEach((v,i)=>shape('circle',{cx:x(i),cy:y(v),r:i===k?5:2.6,fill:color,
       stroke:i===k?'white':'none','stroke-width':1.5}));
   }
-  el('selection').textContent=k*16+' / 384 行 · '+fmt(k?progress.steps[k-1]:0)+' 次迭代';
+  el('selection').textContent=k*16+' / 384 行 · 逐步版 '+fmt(k?progress.steps[k-1]:0)+' 步';
   slider.setAttribute('aria-valuetext',k*16+' 行');
   el('plotPL').textContent='PL '+seconds(a[k]);
   el('plotPS').textContent='PS '+seconds(b[k]);
@@ -285,9 +290,8 @@ function change(key){
   for(const b of ['draw','cold'])el(b).setAttribute('aria-pressed',String(key===b));
   plot();
 }
-el('solo').onclick=()=>experimentMode(false);
-el('coop').onclick=()=>experimentMode(true);
-experimentMode(false);
+for(const k of approaches)el(k).onclick=()=>experimentMode(k);
+experimentMode('solo');
 el('cold').onclick=()=>change('cold');
 el('draw').onclick=()=>change('draw');
 slider.oninput=plot;
@@ -298,7 +302,7 @@ curve.onclick=e=>{
 };
 new ResizeObserver(plot).observe(curve);
 plot();
-table('scenes',['视口','迭代次数','PL + A9','TCG + PL'],progress.views.map(v=>['',fmt(v.steps),...v.times.map(seconds)]));
+table('scenes',['视口','逐步版步数','PL + A9','TCG + PL'],progress.views.map(v=>['',fmt(v.steps),...v.times.map(seconds)]));
 const scenes=el('scenes').querySelectorAll('tbody tr');
 scenes.forEach((row,i)=>{
   const view=progress.views[i],button=make('button',view.title);
@@ -306,7 +310,7 @@ scenes.forEach((row,i)=>{
   head.scope='row';head.append(button);row.cells[0].replaceWith(head);
   button.onclick=()=>{
     for(const other of scenes)other.setAttribute('aria-current',String(other===row));
-    el('focus').textContent=view.title+' · 放大 '+(22/view.step).toFixed(1)+' 倍 · '+fmt(view.steps)+' 次迭代';
+    el('focus').textContent=view.title+' · 放大 '+(22/view.step).toFixed(1)+' 倍 · 逐步版 '+fmt(view.steps)+' 步';
     gallery('detail',[view.picture]);
   };
 });
