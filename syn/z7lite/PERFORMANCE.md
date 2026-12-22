@@ -7,13 +7,14 @@
 - PL 模式由 ao486 执行指令, 用物理地址统一缓存, 通过 HP0 读写板上 DDR. 页表未命中, 端口和虚拟外设交给 A9. PS 模式用 A9 单线程 TCG 和 `486,-fpu`, ISA 机型和 ISA VGA. 两者的 BIOS, 翻译方式和设备实现有差别, 结果代表这两套可用系统的表现.
 - 客机工作线程都限制在 CPU 1, 板上控制程序或 Go 管理台用 CPU 0. 计时不含 SSH 部署镜像的时间. 同一类测试交替先跑 PL 和先跑 PS. 每次冷启动都重新启动进程和客机, 上一轮写入丢弃, 允许板上 Linux 保留文件缓存.
 - 没有把分项相加当整机用时. Windows 中的驱动和启动项还会抢时间. 包里的屏幕和管理台分项读客机时钟, 离线 Windows 对照取 ARM 在 E9 标记之间的时间. 每项都核对两边的计时, 最大允许差值为 120 ms 或 ARM 耗时的 10%, 取较大者. 查 JIT 计数在 E9 完成和取图之后.
+- Windows 分形程序用 32 位整数做 41523655 步迭代, 每 16 行调用一次 GDI 贴图并向 E9 报进度, 共 24 次. 启动用时截止到程序报告 `START`, 绘图用时从 `DRAW` 到 `ROW384`, 总用时是启动进程到 `ROW384`, 包括创建窗口的时间. 离线页可以拖动滑块对照两边画到同一行时的累计用时. `make sim-mandel` 用 Python 独立计算参考 RGB 和步数, `tools/check_mandel.py` 复查原始显存, 进度和客机时钟.
 - `compare_desktop.py` 从收到的 BGRX 更新重建画面, 用任务栏, 开始菜单区域和鼠标附近的像素判断操作完成. 计时包含百兆网往返, 桌面合成和主机解析. 浏览器自己的显示器刷新没有计入. 先让桌面运行 18 秒, 首次开菜单单列. `check_resume.py` 会在同一个已打开和关闭过菜单的快照上重复恢复, 每次都要求整帧并再次操作菜单.
-- Linux 文件测试由管理台发键盘命令, 用串口等到 `cksum` 和结束标记. 联网测试从 Go 接收启动命令开始, 到客机报告 HTTP 已经监听. 每轮同时核对输入值, 端口的运算结果和计数器. PL 的端口服务由 A9 算, TCG 的 `z7-io` 把同样的运算交给 PL. 两边再分别生成一块 64 KiB 数据, 主机按字核对.
-- `tools/compare.py` 的五轮时间只计从串口 `GO` 到 `BENCH PASS`, 固件到 `GO` 单列. 每次写入后逆序核验, 连续读后核对累加和. 32 MiB 的裸机程序不启动操作系统.
+- Linux 文件测试由管理台发键盘命令, 用串口等到 `cksum` 和结束标记. `dd` 向内存文件系统写 8 MiB 零再读回校验. `--logs` 另外生成 576 行固定的访问日志, 先核验长度和校验和, 再计时运行 BusyBox 的 `awk`. 结果应有 512 条成功记录, 共 262144 字节, 另有 64 条 404. 两次都从送回车开始, 包括命令启动和串口回传. 联网测试从 Go 接收启动命令开始, 到客机报告 HTTP 已经监听. 每轮同时核对输入值, 端口的运算结果和计数器. PL 的端口服务由 A9 算, TCG 的 `z7-io` 把同样的运算交给 PL. 两边再分别生成一块 64 KiB 数据, 主机按字核对.
+- `tools/compare.py` 的七轮时间只计从串口 `GO` 到 `BENCH PASS`, 固件到 `GO` 单列. 每次写入后逆序核验, 连续读后核对累加和. 32 MiB 的裸机程序不启动操作系统.
 
 ## 重新跑
 
-主机当前目录为 `syn/z7lite`. 先按 [管理台说明](DESK.md) 准备文件. Win95 桌面盘, 性能测试盘和联网盘都需自备. 以下操作会停止或替换当前客机. 主机要有 Python 3, Pillow 和 NumPy.
+主机当前目录为 `syn/z7lite`. 先按 [管理台说明](DESK.md) 准备文件. Win95 桌面盘, 性能测试盘, 分形盘和联网盘都需自备. 以下操作会停止或替换当前客机. 主机要有 Python 3, Pillow 和 NumPy.
 
 ```sh
 export Z7_BOARD=root@192.168.31.79
@@ -26,16 +27,18 @@ python3 tools/run.py pio --sectors 4096 --repeat 5
 python3 tools/check_smc.py --a9 --out "$d/smc.json"
 python3 tools/compare.py --a9 --repeat 7 --out "$d/bench"
 python3 tools/compare_win95.py --a9 --vbe-hp --repeat 5 --out "$d/win95"
+python3 tools/compare_win95.py --a9 --vbe-hp --mandel --repeat 3 --out "$d/mandel"
 python3 tools/desk.py start --a9 --vbe-hp --cache 128 --start pl-dos
-python3 tools/check_desk.py --desk "$web" --mode dos bench test --out "$d/console"
-python3 tools/check_desk.py --desk "$web" --mode linux --repeat 3 --out "$d/linux"
+python3 tools/check_desk.py --desk "$web" --mode dos bench test --identify --out "$d/console"
+python3 tools/check_desk.py --desk "$web" --mode mandel --identify --out "$d/render"
+python3 tools/check_desk.py --desk "$web" --mode linux --repeat 3 --logs --identify --out "$d/linux"
 python3 tools/compare_desktop.py --desk "$web" --repeat 3 --samples 6 --identify --out "$d/desktop"
 python3 tools/compare_net.py --desk "$web" --repeat 3 --count 256 --identify --out "$d/net"
 python3 tools/desk.py start --a9 --vbe-hp --cache 128 --start tcg-windows
 python3 tools/check_resume.py --desk "$web" --save --repeat 7 --out "$d/resume"
 ```
 
-`--save` 会替换原有桌面快照. 已经有对应版本的快照时, 也能去掉它直接测恢复. 没有 Windows 盘可以跳过 Windows 各项, 把 `--mode dos bench test` 改成 `--mode dos bench`, 给 `compare_net.py` 加 `--modes net`.
+`--save` 会替换原有桌面快照. 已经有对应版本的快照时, 也能去掉它直接测恢复. 没有 Windows 盘可以跳过 Windows 各项和 `--mode mandel`, 把 `--mode dos bench test` 改成 `--mode dos bench`, 给 `compare_net.py` 加 `--modes net`.
 
 ## 从记录复查
 

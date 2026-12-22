@@ -22,7 +22,7 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 1. 在运行设置里选 PL 或 PS, 再选启动项, 点启动. 缺少的文件会显示在列表里. 在新会话里按键, 旧浏览器标签页不能把上次的请求发到新客机.
 2. 点击画面后直接敲键盘. 捕获鼠标后按 Esc 释放. 手机上可以用触摸和输入文本, 文本按美式键盘逐键发送, 每次最多 512 个字符. 需要组合键时用屏幕下方的按钮.
 3. 切换前先保存需要带走的资料. 停止和切换会丢弃本次盘上的改动. 用原尺寸截图保留画面. 要写回原始盘, 在关掉控制台后另用 `tools/run.py disk --writeback`, 具体见 [Win95 自检](README.md#验证正常关机后的数据).
-4. 选择 486 基准测试或 Windows 95 性能测试, 等实板对测显示完整成绩后, 点切换核心. 两边分别从头跑, 管理台保留每项最近一次通过校验的结果. 重启管理台清空成绩. 这些是当前操作的单次结果.
+4. 选择 486 基准测试, Windows 95 性能测试或分形渲染, 等实板对测显示完整成绩后, 点切换核心. 两边分别从头跑, 管理台保留每项最近一次通过校验的结果. 重启管理台清空成绩. 这些是当前操作的单次结果. 分形每画完 16 行就更新进度, 最终要核对窗口里 245760 个像素的 RGB 才能计分. 在结束前别把窗口移出屏幕或盖住.
 
 | 启动项后缀 | 内存 | 客机文件和条件 |
 | --- | ---: | --- |
@@ -32,6 +32,7 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 | `net` | 128 MiB | PL 读 `net-128.az7`, PS 从 `net/` 读内核和初始文件系统. 两边都用 ISA NE2000 |
 | `windows` | 128 MiB | `win95.img`, 可用 `--disk` 换成板上其他盘名 |
 | `test` | 128 MiB | `race.img`, 启动组自动运行真彩色和 CPU 测试 |
+| `mandel` | 128 MiB | `mandel.img`, 启动组自动运行 640 x 384 定点渲染, 桌面设为 1024 x 768 x 32 |
 | `www` | 128 MiB | `net-vbe.img`, Win95 配好 NE2000 和 DHCP 后启动 Z7WEB |
 | `resume` | 128 MiB | 仅 PS 档, 要先保存桌面 |
 
@@ -39,12 +40,13 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 
 ## 准备系统和运行程序
 
-运行包提供了 DOS, Linux 和对测程序, Windows 盘需自备. Windows 上启用真彩色用的是适配 VBE 的驱动, 此次测试桌面为 1024 x 768 x 32. 建议先配置好网卡, 关闭自动屏保并正常关机. 把同一份关机状态的原始硬盘放到主机当前目录, 然后制作两张副本. 已有副本时请换一个空目录.
+运行包提供了 DOS, Linux 和对测程序, Windows 盘需自备. Windows 上启用真彩色用的是适配 VBE 的驱动, 此次测试桌面为 1024 x 768 x 32. 建议先配置好网卡, 关闭自动屏保并正常关机. 把同一份关机状态的原始硬盘放到主机当前目录, 然后按需制作不同的副本. 已有副本时请换一个空目录.
 
 ```sh
 python3 tools/prepare_win95.py win95.img race.img --compare
+python3 tools/prepare_win95.py win95.img mandel.img --mandel
 python3 tools/prepare_win95.py win95.img net-vbe.img --web
-rsync -azS win95.img race.img net-vbe.img "$Z7_BOARD:/opt/ao486/"
+rsync -azS win95.img race.img mandel.img net-vbe.img "$Z7_BOARD:/opt/ao486/"
 ```
 
 PS 档在 armhf Debian 13 上使用 `seabios`, `qemu-system-data`, `qemu-utils` 和运行库. 本次板上已经装了 `qemu-system-x86`. `--a9` 只把专用程序放进 `/opt/ao486/qemu-a9/bin`, 目录下的固件链接指向系统文件. 省略该选项则用系统 QEMU. 只有实际支持 z7-io 并检测到 GP0 端口才列出 PS 网页项, 只有 ISA VGA 支持保存状态并装有 `qemu-img` 才提供保存桌面.
