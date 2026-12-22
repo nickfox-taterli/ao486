@@ -182,6 +182,15 @@ Result   PASS'''
             self.assertEqual(result['tcg-net']['p99_ms'],35)
             self.assertEqual(result['pl-net']['http_ms'],20)
             self.assertEqual(result['tcg-net']['n'],6)
+            run['before']={k:'2'*64 for k in compare_net.files(run['modes'])}
+            run['after']=dict(run['before'])
+            (root/'run.json').write_text(json.dumps(run))
+            self.assertEqual(compare_net.verify(root),result)
+            run['after']['pc.bin.swap']='3'*64
+            (root/'run.json').write_text(json.dumps(run))
+            with self.assertRaisesRegex(ValueError,'启动介质'):
+                compare_net.verify(root)
+            run['after']=dict(run['before'])
             run['sessions']=[11,12,12,14]
             (root/'run.json').write_text(json.dumps(run))
             with self.assertRaises(ValueError):

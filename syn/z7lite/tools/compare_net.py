@@ -6,6 +6,7 @@ import io
 import json
 import math
 import os
+import re
 from pathlib import Path
 import secrets
 import statistics
@@ -54,6 +55,26 @@ def trial(a, c, b, mode, cpu, folder, seeds):
     return state['id']
 
 
+def files(modes):
+    names=['ao486','desk-arm','probe','qemu-a9/bin/qemu-system-i386','pc.bin.swap']
+    if 'net' in modes:
+        names+=['net/bzImage','net/initramfs.cpio.gz','net-128.az7']
+    if 'www' in modes:
+        names+=['net-vbe.img','vgabios-vbe.bin']
+    return names
+
+
+def identify(b,modes):
+    # 大盘摘要会顺序读一次 SD 卡, 在所有对照开始之前和结束之后各做一次.
+    names=files(modes)
+    raw=b.run(f'cd {HOME} && sha256sum '+ ' '.join(names))
+    hashes={}
+    for line in raw.splitlines():
+        digest,path=line.split()
+        hashes[path]=digest
+    return hashes
+
+
 def measure(a):
     from check_resume import Desk
     c=Desk(a.desk)
@@ -63,12 +84,16 @@ def measure(a):
         raise ValueError('请检查 QEMU 实验端口, HP0 位流和联网启动盘')
     a.out.mkdir(parents=True,exist_ok=True)
     run=dict(count=a.count,modes=a.modes,repeat=a.repeat,sessions=[])
+    if a.identify:
+        run['before']=identify(b,a.modes)
     current=None
     for mode,i,cpu,name in schedule(run):
         if current!=(mode,i):
             seeds=[0,0xffffffff]+[secrets.randbits(32) for _ in range(a.count-2)]
             current=mode,i
         run['sessions'].append(trial(a,c,b,mode,cpu,a.out/name,seeds))
+    if a.identify:
+        run['after']=identify(b,a.modes)
     (a.out/'run.json').write_text(json.dumps(run,indent=2)+'\n')
 
 
@@ -77,6 +102,11 @@ def verify(out):
     if (not 3<=run['count']<=4096 or not 1<=run['repeat']<=10 or not run['modes'] or
             not set(run['modes'])<=NAMES.keys() or len(set(run['modes']))!=len(run['modes'])):
         raise ValueError('测试轮数或系统不对')
+    if 'before' in run or 'after' in run:
+        before=run.get('before',{})
+        if (before!=run.get('after') or set(before)!=set(files(run['modes'])) or
+                not all(re.fullmatch('[0-9a-f]{64}',v) for v in before.values())):
+            raise ValueError('位流, 板上程序或启动介质在测试期间发生了变化')
     samples,ids,clocks,caches={},[],set(),set()
     prev=None
     for mode,i,cpu,name in schedule(run):
@@ -133,6 +163,7 @@ if __name__=='__main__':
     p.add_argument('--repeat',type=int,choices=range(1,11),default=3)
     p.add_argument('--count',type=int,default=256)
     p.add_argument('--out',required=True,type=Path)
+    p.add_argument('--identify',action='store_true',help='对照前后在板上计算位流, 程序和介质摘要')
     p.add_argument('--replay',action='store_true')
     args=p.parse_args()
     if not args.replay:
