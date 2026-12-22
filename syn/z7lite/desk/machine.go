@@ -182,6 +182,7 @@ type guest struct {
 func (g *guest) capture(ctx context.Context, dir string) {
 	file := filepath.Join(dir, "vga")
 	var stamp time.Time
+	var reader bandReader
 	for ctx.Err() == nil {
 		var err error
 		if !g.video.active() {
@@ -200,13 +201,8 @@ func (g *guest) capture(ctx context.Context, dir string) {
 				g.video.sampled = time.Now()
 				g.video.mu.Unlock()
 			} else if stat == nil {
-				var b []byte
-				if b, err = os.ReadFile(file); err == nil {
-					var f frame
-					if f, err = display(b); err == nil {
-						g.video.publish(f)
-						stamp = info.ModTime()
-					}
+				if err = reader.read(file, &g.video); err == nil {
+					stamp = info.ModTime()
 				}
 			}
 		}
@@ -216,7 +212,7 @@ func (g *guest) capture(ctx context.Context, dir string) {
 			g.videoErr = err.Error()
 		}
 		g.mu.Unlock()
-		// PL 每次写完会整体替换文件. 只查时间戳, 没有更新就不读像素.
+		// 没有更新只看时间戳. 真彩色窗口有改动时由读取器补齐相应的行.
 		if !wait(ctx, 16*time.Millisecond) {
 			return
 		}
@@ -352,6 +348,7 @@ func (m *manager) change(id string, expected int64) error {
 	cmd.Stderr = stderr
 	controller := controls{path: dir + "/input"}
 	if p.CPU == "pl" {
+		cmd.Env = append(os.Environ(), "Z7_VBE_ROWS=1")
 		serial, err := os.Create(dir + "/com1")
 		if err != nil {
 			return err
@@ -483,8 +480,7 @@ func (m *manager) status() message {
 	}
 	res["profile"], res["id"], res["pid"] = g.profile, g.id, g.cmd.Process.Pid
 	res["run"], res["uptime"] = g.running(), int(time.Since(g.started).Seconds())
-	f, seq := g.video.snapshot()
-	res["width"], res["height"], res["frame"] = f.w, f.h, seq
+	res["width"], res["height"], res["frame"] = g.video.dimensions()
 	res["serial"] = tail(dir+"/com1", 2048)
 	res["debug"] = tail(dir+"/log", 1536)
 	if g.CPU == "pl" {

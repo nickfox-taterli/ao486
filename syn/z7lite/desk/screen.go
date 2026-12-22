@@ -15,6 +15,7 @@ type screen struct {
 	mu sync.Mutex
 	frame
 	seq, base        uint32
+	mutable          bool
 	stamps           []uint32
 	watched, sampled time.Time
 	changed          chan struct{}
@@ -55,6 +56,7 @@ func (s *screen) clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.frame = frame{}
+	s.mutable = false
 	s.stamps = nil
 	s.base = s.next()
 }
@@ -67,6 +69,7 @@ func (s *screen) publish(f frame) {
 	if s.w != f.w || s.h != f.h || s.seq == ^uint32(0) {
 		s.base = s.next()
 		s.frame = f
+		s.mutable = false
 		s.stamps = make([]uint32, ((s.w+tile-1)/tile)*((s.h+tile-1)/tile))
 		return
 	}
@@ -74,14 +77,23 @@ func (s *screen) publish(f frame) {
 	if len(f.data) != 0 && &s.data[0] == &f.data[0] {
 		return
 	}
+	if s.mark(0, s.h, f.data) {
+		s.frame = f
+		s.mutable = false
+	}
+}
+
+// 顶部和底部都可能落在块的中间. 只比较传来的那些行, 帧号仍按整块记.
+func (s *screen) mark(top, bottom int, data []byte) bool {
 	var mark uint32
-	k := 0
-	for y := 0; y < s.h; y += tile {
+	k := top / tile * ((s.w + tile - 1) / tile)
+	for y := top / tile * tile; y < bottom; y += tile {
 		for x := 0; x < s.w; x += tile {
 			n := min(tile, s.w-x) * 4
-			for j := y; j < min(s.h, y+tile); j++ {
+			for j := max(top, y); j < min(bottom, y+tile); j++ {
 				p := (j*s.w + x) * 4
-				if !bytes.Equal(s.data[p:p+n], f.data[p:p+n]) {
+				q := p - top*s.w*4
+				if !bytes.Equal(s.data[p:p+n], data[q:q+n]) {
 					if mark == 0 {
 						mark = s.next()
 					}
@@ -92,9 +104,39 @@ func (s *screen) publish(f frame) {
 			k++
 		}
 	}
-	if mark != 0 {
-		s.frame = f
+	return mark != 0
+}
+
+// 上一张普通快照可能还在编码 PNG. 首次按行改之前单独拷一份, 后续读者在锁内取副本.
+func (s *screen) patchRows(w, h, top, bottom int, data []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.w != w || s.h != h || top < 0 || top >= bottom || bottom > h || len(data) != (bottom-top)*w*4 {
+		return badFrame
 	}
+	s.sampled = time.Now()
+	if s.mark(top, bottom, data) {
+		if !s.mutable {
+			s.data = bytes.Clone(s.data)
+			s.mutable = true
+		}
+		copy(s.data[top*w*4:], data)
+	}
+	return nil
+}
+
+func (s *screen) picture() frame {
+	f := s.frame
+	if s.mutable {
+		f.data = bytes.Clone(f.data)
+	}
+	return f
+}
+
+func (s *screen) dimensions() (int, int, uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w, s.h, s.seq
 }
 
 // 直接打开截图链接也能唤醒采集. 不把上次看过的旧画面立即交出去.
@@ -106,13 +148,15 @@ func (s *screen) latest(ctx context.Context) frame {
 	s.mu.Unlock()
 	for {
 		s.mu.Lock()
-		f, sample := s.frame, s.sampled
 		s.watched = time.Now()
-		s.mu.Unlock()
-		if f.w != 0 && (!idle || !sample.Before(start) || time.Since(start) > time.Second) {
+		if s.w != 0 && (!idle || !s.sampled.Before(start) || time.Since(start) > time.Second) {
+			f := s.picture()
+			s.mu.Unlock()
 			return f
 		}
+		s.mu.Unlock()
 		if time.Since(start) > 4*time.Second || !wait(ctx, 25*time.Millisecond) {
+			f, _ := s.snapshot()
 			return f
 		}
 	}
@@ -121,7 +165,7 @@ func (s *screen) latest(ctx context.Context) frame {
 func (s *screen) snapshot() (frame, uint32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.frame, s.seq
+	return s.picture(), s.seq
 }
 
 func rect(out []byte, f frame, x, y, w, h int) []byte {
