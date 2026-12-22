@@ -1,0 +1,242 @@
+'use strict';
+const $ = id=>document.getElementById(id);
+const screenEl=$('screen'), ctx=screenEl.getContext('2d',{alpha:false});
+const text=(id,v)=>{if($(id).textContent!==String(v)) $(id).textContent=v;};
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const modeName=cpu=>cpu==='pl'?'PL · ao486':'PS · TCG';
+const warn=error=>text('warn',error.message||error);
+const fmt=n=>Number(n||0).toLocaleString('en-US');
+const clock=t=>[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(v=>String(v).padStart(2,'0')).join(':');
+let profiles=[],cpu='pl',state={},after=0,frameID=0,menuBusy=false,tab='serial',first=true;
+let queue=[],sending=false,buttons=0,last=null,touch=null;
+text('host',location.host);
+async function api(path,data) {
+  const options=data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{};
+  const response=await fetch('/api/'+path,options);
+  if(!response.ok)throw Error((await response.text()).trim()||'连接失败');
+  if(response.status!==204)return response.json();
+}
+function select(cpuID,mode) {
+  cpu=cpuID;
+  for(const b of document.querySelectorAll('[data-cpu]'))b.setAttribute('aria-pressed',b.dataset.cpu===cpu);
+  const options=profiles.filter(p=>p.cpu===cpu);
+  $('profile').replaceChildren(...options.map(p=>{
+    const item=new Option(p.label+(p.missing?' · 缺文件':''),p.id);
+    item.disabled=!!p.missing;
+    return item;
+  }));
+  const item=options.find(p=>!p.missing&&p.mode===mode)||options.find(p=>!p.missing);
+  if(item)$('profile').value=item.id;
+  setButtons();
+}
+function picked(){return profiles.find(p=>p.id===$('profile').value);}
+function setButtons(){
+  const p=picked();
+  $('stop').disabled=menuBusy||!state.run;
+  $('boot').disabled=menuBusy||!p||!!p.missing;
+  text('boot',menuBusy?'请稍候':!state.run?'启动':state.profile?.id===p?.id?'重新启动':'切换并启动');
+  text('source',p?(p.missing?'缺少 '+p.missing:p.memory+' MiB  /  '+p.disk):'未找到启动文件');
+  for(const b of document.querySelectorAll('[data-key],#mouse'))b.disabled=!state.run;
+}
+function showLog(){
+  const serial=state.serial||'', debug=[state.debug,state.e9,state.error,state.videoError].filter(Boolean).join('\n');
+  const log=$('log'),end=log.scrollTop+log.clientHeight>=log.scrollHeight-10;
+  text('log',(tab==='serial'?serial:debug).trimEnd()||(tab==='serial'?'等待 COM1 输出':'暂无调试输出'));
+  if(end)log.scrollTop=log.scrollHeight;
+  for(const id of ['serial','debug'])$(id).setAttribute('aria-pressed',id===tab);
+}
+function stats(s){
+  if(!s.board)return;
+  for(let i=0;i<2;i++){
+    const val=Math.min(100,Math.max(0,s.board.load[i]));
+    $('load'+i).style.setProperty('--fill',val+'%');
+    text('cpu'+i,val+'%');
+  }
+  let lines=[['处理器','Cortex-A9 × 2'],['管理台','Go / '+s.board.arch]];
+  const p=s.pl;
+  if(s.profile){
+    lines.push(['客机内存',s.profile.memory+' MiB']);
+    if(p){
+      lines.push(['PL 时钟',(p.hz/1e6).toFixed(2)+' MHz'],['内存通道',p.hp?'HP0':'GP0'],['取指命中',(p.ihit*100/Math.max(1,p.ihit+p.ifill)).toFixed(1)+'%'],
+        ['IDE 读 / 写',fmt(p.ide_read)+' / '+fmt(p.ide_write)]);
+      if(p.nic)lines.push(['网卡收 / 发',fmt(p.rx)+' / '+fmt(p.tx)]);
+      if(p.exchanges)lines.push(['PL ↔ PS',fmt(p.exchanges)]);
+    }else if(s.cache)lines.push(['翻译缓存',s.cache+' MiB'],['指令集','i486']);
+  }
+  $('stats').replaceChildren(...lines.flatMap(([a,b])=>{
+    const dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=a;dd.textContent=b;return [dt,dd];
+  }));
+}
+function update(s){
+  if(state.id!==s.id){
+    buttons=0;queue=[];after=0;frameID=0;last=null;
+    tab=['bench','dos','linux','net'].includes(s.profile?.mode)?'serial':'debug';
+    $('log').textContent='';
+    ctx.clearRect(0,0,screenEl.width,screenEl.height);
+    $('cover').hidden=false;
+    $('cover').querySelector('strong').textContent='等待第一帧';
+    $('cover').querySelector('span').textContent='客机正在启动';
+  }
+  state=s;
+  if(first&&profiles.length){
+    select(s.profile?.cpu||'pl',s.profile?.mode||'dos');
+    first=false;
+  }
+  text('title',s.profile?.label||'客机画面');
+  text('active',s.profile?modeName(s.profile.cpu):'尚未启动');
+  text('tag',s.pl?'PL + PS':'PS');
+  text('size',s.width?s.width+' × '+s.height+(s.pl?.vbe?' · '+s.pl.bpp+' bpp':''):'');
+  text('state',s.run?'运行中':s.id?'已停止':'就绪');
+  text('clock',clock(s.uptime||0));
+  $('led').className=s.run?'on':'idle';
+  $('guest').hidden=!(s.run&&s.profile?.web&&s.pl?.http);
+  if(!s.run){
+    $('cover').hidden=false;
+    $('cover').querySelector('strong').textContent=s.error?'启动失败':s.id?'本次会话已结束':'控制台已连接';
+    $('cover').querySelector('span').textContent=s.error?'请查看调试输出':'在运行设置里选择系统';
+    if(document.pointerLockElement)document.exitPointerLock();
+  }
+  stats(s);setButtons();showLog();
+}
+async function refresh(){
+  for(;;){
+    try{
+      if(!profiles.length)profiles=await api('profiles');
+      if(!menuBusy)update(await api('status'));
+    }catch{ $('led').className='';text('state','重新连接'); }
+    await delay(document.hidden?4000:850);
+  }
+}
+
+// 帧号跟随会话. 分辨率切换或页面挂起后, 服务端会把漏掉的块一并发来.
+function draw(buf,id){
+  if(id!==state.id||!state.run)return;
+  const view=new DataView(buf),u16=i=>view.getUint16(i,true);
+  const w=u16(4),h=u16(6);
+  if(!w||!h||w>2048||h>1536)throw Error('画面尺寸异常');
+  if(screenEl.width!==w||screenEl.height!==h){screenEl.width=w;screenEl.height=h;}
+  for(let p=8;p<buf.byteLength;){
+    const x=u16(p),y=u16(p+2),a=u16(p+4),b=u16(p+6);p+=8;
+    if(!a||!b||x+a>w||y+b>h)throw Error('增量画面越界');
+    const pixels=new Uint8ClampedArray(buf,p,a*b*4);p+=pixels.length;
+    for(let i=0;i<pixels.length;i+=4){
+      const blue=pixels[i];pixels[i]=pixels[i+2];pixels[i+2]=blue;pixels[i+3]=255;
+    }
+    ctx.putImageData(new ImageData(pixels,a,b),x,y);
+  }
+  after=view.getUint32(0,true);frameID=id;
+  $('cover').hidden=true;
+}
+async function pictures(){
+  for(;;){
+    if(!state.run||document.hidden){await delay(250);continue;}
+    try{
+      const r=await fetch('/api/frame?id='+frameID+'&after='+after);
+      if(r.status===200)draw(await r.arrayBuffer(),Number(r.headers.get('X-Session')));
+      await delay(r.status===204?78:24);
+    }catch{after=0;await delay(400);}
+  }
+}
+async function change(profile){
+  if(menuBusy)return;
+  const id=state.id;
+  if(state.run){
+    const box=$('confirm');
+    box.returnValue='no';box.showModal();
+    await new Promise(ok=>box.addEventListener('close',ok,{once:true}));
+    if(box.returnValue!=='yes')return;
+  }
+  menuBusy=true;warn('');setButtons();
+  try{update(await api('boot',{id,profile}));}
+  catch(e){warn(e);}
+  finally{menuBusy=false;setButtons();}
+}
+for(const el of document.querySelectorAll('[data-cpu]'))el.onclick=()=>select(el.dataset.cpu,picked()?.mode);
+$('profile').onchange=setButtons;
+$('boot').onclick=()=>change($('profile').value);
+$('stop').onclick=()=>change('stop');
+for(const id of ['serial','debug'])$(id).onclick=()=>{tab=id;showLog();$('log').scrollTop=$('log').scrollHeight;};
+
+// 保持按下, 移动和释放的先后次序. 大幅度移动拆成 8042 能表示的相对距离.
+async function send(...events){
+  if(!state.run)return;
+  queue.push(...events);
+  if(sending)return;
+  sending=true;
+  try{
+    while(queue.length){
+      const batch=queue.splice(0,48);
+      await api('input',{id:state.id,events:batch});
+    }
+  }catch(e){queue=[];warn(e);}
+  finally{sending=false;}
+}
+function reset(){buttons=0;last=null;touch=null;send({kind:'reset'});}
+for(const el of document.querySelectorAll('[data-key]')){
+  el.onclick=()=>{
+    screenEl.focus({preventScroll:true});
+    const keys=el.dataset.key.split(' ');
+    send(...keys.map(code=>({kind:'down',code})),...keys.reverse().map(code=>({kind:'up',code})));
+  };
+}
+for(const [name,kind] of [['keydown','down'],['keyup','up']]){
+  screenEl.addEventListener(name,e=>{
+    if(!e.code||e.isComposing||e.code==='Unidentified')return;
+    e.preventDefault();
+    send({kind,code:e.code});
+  });
+}
+screenEl.onblur=reset;
+window.addEventListener('blur',reset);
+screenEl.oncontextmenu=e=>e.preventDefault();
+function move(dx,dy,b){
+  dx=Math.round(dx);dy=Math.round(dy);
+  if(!(dx||dy||b!==buttons))return;
+  buttons=b;
+  do{
+    const x=Math.max(-127,Math.min(127,dx)),y=Math.max(-127,Math.min(127,dy));
+    const prev=queue.at(-1);
+    if(prev?.kind==='mouse'&&prev.buttons===b&&Math.abs(prev.x+x)<=127&&Math.abs(prev.y+y)<=127){
+      prev.x+=x;prev.y+=y;
+    }else send({kind:'mouse',x,y,buttons:b});
+    dx-=x;dy-=y;
+  }while(dx||dy);
+}
+screenEl.onpointerdown=e=>{
+  screenEl.focus({preventScroll:true});
+  if(!document.pointerLockElement)screenEl.setPointerCapture(e.pointerId);
+  last=e;
+  if(e.pointerType==='touch')touch=e;
+  else move(0,0,e.buttons&7);
+};
+screenEl.onpointermove=e=>{
+  if(e.pointerType==='touch'&&!touch)return;
+  if(document.pointerLockElement===screenEl)move(e.movementX,e.movementY,e.buttons&7);
+  else if(last){
+    const scale=screenEl.width/screenEl.getBoundingClientRect().width;
+    move((e.clientX-last.clientX)*scale,(e.clientY-last.clientY)*scale,touch?0:e.buttons&7);
+  }
+  last=e;
+};
+screenEl.onpointerup=e=>{
+  if(touch&&Math.hypot(e.clientX-touch.clientX,e.clientY-touch.clientY)<8){
+    move(0,0,e.timeStamp-touch.timeStamp>480?2:1);move(0,0,0);
+  }else move(0,0,e.buttons&7);
+  touch=null;last=e;
+};
+screenEl.onpointerleave=()=>{last=null;};
+screenEl.onpointercancel=reset;
+$('mouse').onclick=async()=>{
+  try{screenEl.focus({preventScroll:true});await screenEl.requestPointerLock();}
+  catch{warn('浏览器无法锁住指针, 仍可直接移动鼠标.');}
+};
+document.addEventListener('pointerlockchange',()=>{
+  screenEl.classList.toggle('locked',!!document.pointerLockElement);reset();
+});
+$('fs').onclick=async()=>{
+  try{await $('monitor').requestFullscreen();screenEl.focus({preventScroll:true});}
+  catch{warn('这个浏览器不支持全屏.');}
+};
+if(navigator.maxTouchPoints)text('hint','在画面上滑动来移动鼠标, 轻点左键, 长按右键.');
+refresh();pictures();

@@ -261,3 +261,12 @@ build/race.exe: guest/race.c
 		-Wl,--major-os-version,4,--minor-os-version,0,--disable-dynamicbase,--disable-nxcompat \
 		-Wl,--no-insert-timestamp -s -o $@ $< -lkernel32 -luser32 -lgdi32
 	! objdump -d $@ | grep -E '\b(endbr32|cmov[a-z]+|cmpxchg8b|sysenter|xmm[0-9]+)\b'
+
+.PHONY: desk test-desk
+desk: build/desk-arm
+build/desk-arm: $(wildcard desk/*.go desk/*.js desk/*.css desk/*.html) desk/go.mod
+	mkdir -p build
+	cd desk && CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w" -o ../$@ .
+
+test-desk:
+	cd desk && go test ./... && go vet ./...

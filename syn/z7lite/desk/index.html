@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#131e21">
+<title>ao486 · Z7-Lite 控制台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/desk.css">
+<script src="/desk.js" defer></script>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect x="6" y="6" width="24" height="24" rx="5"/><path d="M12 1v5m6-5v5m6-5v5M12 30v5m6-5v5m6-5v5M1 12h5m-5 6h5m-5 6h5m24-12h5m-5 6h5m-5 6h5M13 14h10L13 22h10"/></svg>ao486</div>
+  <span class="board">Z7-Lite</span><span class="sub">XC7Z010 / Cortex-A9</span>
+  <div class="host"><i id="led"></i><span id="state">连接中</span><time id="clock">00:00:00</time></div>
+</div></header>
+<main class="wrap">
+  <article>
+    <div class="top"><h1 id="title">客机画面</h1><span id="active">尚未启动</span><span id="size"></span></div>
+    <div id="monitor">
+      <canvas id="screen" width="640" height="480" tabindex="0" aria-label="客机屏幕, 点击后操作键盘"></canvas>
+      <div id="cover" role="status"><div class="chip">486</div><strong>等待画面</strong><span>在运行设置里选择系统</span></div>
+    </div>
+    <div class="bar">
+      <button data-key="Escape">Esc</button><button data-key="Enter">Enter</button>
+      <button data-key="ControlLeft Escape">Ctrl + Esc</button>
+      <button data-key="AltLeft F4">Alt + F4</button>
+      <button id="mouse" title="锁定鼠标指针, 按 Esc 释放">捕获鼠标</button>
+      <button id="fs" title="进入全屏">全屏 <svg viewBox="0 0 16 16"><path d="M6 2H2v4m8-4h4v4M2 10v4h4m8-4v4h-4"/></svg></button>
+    </div>
+    <div class="hint" id="hint">点击画面使用键盘, 鼠标在画面内相对移动. 按 Esc 退出鼠标捕获.</div>
+    <div class="quick"><a href="/frame.png" id="snap" target="_blank" rel="noopener">原尺寸截图 ↗</a><a href="/guest/" id="guest" hidden target="_blank" rel="noopener">打开客机网站 ↗</a></div>
+  </article>
+  <aside>
+    <section id="setup">
+      <h2>运行设置</h2>
+      <div id="modes" class="seg" role="group" aria-label="选择处理器">
+        <button data-cpu="pl" aria-pressed="true"><b>PL</b>ao486</button>
+        <button data-cpu="tcg" aria-pressed="false"><b>PS</b>TCG</button>
+      </div>
+      <label for="profile">启动项</label>
+      <select id="profile"></select>
+      <div class="source" id="source"></div>
+      <div class="actions"><button class="primary" id="boot">启动</button><button id="stop" disabled>停止</button></div>
+      <p class="note">使用临时写入层. 停止或切换时, 本次磁盘改动会丢弃.</p>
+      <div id="warn" role="alert"></div>
+    </section>
+    <section class="metrics">
+      <h2>板上状态 <span id="tag">PS</span></h2>
+      <div class="meter"><label>A9 · CPU 0</label><span id="load0"></span><output id="cpu0">—</output></div>
+      <div class="meter"><label>A9 · CPU 1</label><span id="load1"></span><output id="cpu1">—</output></div>
+      <dl id="stats"></dl>
+    </section>
+  </aside>
+  <section class="logs">
+    <div class="logtop"><h2>运行记录</h2><div class="tabs"><button id="serial" aria-pressed="true">COM1</button><button id="debug" aria-pressed="false">调试输出</button></div></div>
+    <pre id="log" tabindex="0">等待串口数据</pre>
+  </section>
+</main>
+<footer class="wrap"><span>ao486 / Z7-Lite</span><span id="host"></span></footer>
+<dialog id="confirm"><h2>结束当前会话?</h2><p>客机磁盘上的临时改动会丢弃. 请先保存需要保留的结果.</p><form method="dialog"><button value="no" autofocus>取消</button><button value="yes" class="primary">继续</button></form></dialog>
+</body></html>
