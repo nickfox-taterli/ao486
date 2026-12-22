@@ -179,6 +179,10 @@ func (c *controls) mouse(e event) error {
 	return c.inputs(moves)
 }
 func (c *controls) inputs(events []message) error {
+	return c.command("input-send-event", message{"events": events})
+}
+
+func (c *controls) command(name string, args message) error {
 	if c.qmp == nil {
 		m, err := connect(c.path)
 		if err != nil {
@@ -186,7 +190,7 @@ func (c *controls) inputs(events []message) error {
 		}
 		c.qmp = m
 	}
-	if err := c.qmp.send("input-send-event", message{"events": events}); err != nil {
+	if err := c.qmp.send(name, args); err != nil {
 		c.close()
 		return err
 	}
@@ -203,6 +207,25 @@ func (c *controls) pl(data []byte) error {
 	return err
 }
 
+// 工具栏的组合键一次交给 QEMU, 由虚拟机时钟决定何时抬起.
+func (c *controls) combo(codes []string) error {
+	if c.tcg {
+		var v []message
+		for _, code := range codes {
+			v = append(v, message{"type": "qcode", "data": keys[code].name})
+		}
+		return c.command("send-key", message{"keys": v, "hold-time": 150})
+	}
+	var batch []event
+	for _, k := range codes {
+		batch = append(batch, event{Kind: "down", Code: k})
+	}
+	for i := len(codes) - 1; i >= 0; i-- {
+		batch = append(batch, event{Kind: "up", Code: codes[i]})
+	}
+	return c.events(batch)
+}
+
 func (c *controls) events(batch []event) error {
 	if len(batch) > 64 {
 		return errors.New("一次最多送 64 个事件")
@@ -210,6 +233,16 @@ func (c *controls) events(batch []event) error {
 	for _, e := range batch {
 		switch e.Kind {
 		case "reset":
+		case "combo":
+			codes := strings.Fields(e.Code)
+			if len(codes) < 1 || len(codes) > 4 || len(batch) != 1 {
+				return errors.New("请单独发送一组 1 到 4 键的组合键")
+			}
+			for _, k := range codes {
+				if _, ok := keys[k]; !ok {
+					return errors.New("按键不在键盘表里")
+				}
+			}
 		case "down", "up":
 			if _, ok := keys[e.Code]; !ok {
 				return errors.New("按键不在键盘表里")
@@ -227,6 +260,8 @@ func (c *controls) events(batch []event) error {
 	}
 	for _, e := range batch {
 		switch e.Kind {
+		case "combo":
+			return c.combo(strings.Fields(e.Code))
 		case "down", "up":
 			if err := c.key(e); err != nil {
 				return err
