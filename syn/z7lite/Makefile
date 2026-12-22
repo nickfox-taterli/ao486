@@ -273,8 +273,8 @@ build/z7web.exe: guest/winweb.c guest/request.h guest/exchange.h build/index.obj
 		-Wl,--major-os-version,4,--minor-os-version,0,--disable-dynamicbase,--disable-nxcompat \
 		-Wl,--no-insert-timestamp -s -o $@ $< build/index.obj -lwsock32 -lgdi32 -lkernel32 -luser32
 
-# 两张回归盘都用调试端口报告结果. 扇区读写测试还要用 BIOS 搬第二阶段.
-build/smc.img build/burst.img: build/%.img: sim/%.S
+# 这几张盘都用调试端口报告结果. 扇区读写和内存传送还要用 BIOS 搬第二阶段.
+build/smc.img build/burst.img build/move.img: build/%.img: sim/%.S
 	mkdir -p build
 	as --32 -o build/$*.o $<
 	ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ build/$*.o
