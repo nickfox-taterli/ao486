@@ -275,6 +275,45 @@ static void test_ide() {
     ide.out(0x1f2,1,2,pic);
     ide.out(0x1f7,1,0x20,pic);
     for(u32 i=0;i<256;++i) assert(ide.in(0x1f0,4,pic)==i+1);
+    // 再读同样的两扇区. 第一扇区按字读, 第二扇区中间换设备, 其余部分从 PS 继续.
+    struct Gp {
+        u32 pos=0;
+        std::vector<u32> words;
+        void write(u32 reg,u32 value) {
+            if(reg==10 && !value) words.clear();
+            else { assert(reg==11); words.push_back(value); }
+        }
+        u32 read(u32 reg) { assert(reg==3); return 0xc0000000|pos; }
+    } gp;
+    IdeBuffer cached;
+    cached.disk=&ide;
+    ide.out(0x1f3,1,0,pic);
+    ide.out(0x1f2,1,2,pic);
+    ide.out(0x1f7,1,0x20,pic);
+    cached.prepare(gp,In,0x1f0,2);
+    assert(cached.active && gp.words.size()==128 && ide.in(0x1f0,2,pic)==1);
+    for(u32 k=0;k<128;++k) assert(gp.words[k]==k+1);
+    cached.prepare(gp,Out,0x20,1);
+    assert(cached.active);
+    gp.pos=508;
+    cached.prepare(gp,In,0x1f0,2);
+    assert(!cached.active && gp.words.empty() && ide.in(0x1f0,2,pic)==128);
+    cached.prepare(gp,In,0x1f0,2);
+    assert(!ide.in(0x1f0,2,pic) && ide.pos==0);
+    cached.prepare(gp,In,0x1f0,4);
+    assert(cached.active && gp.words.size()==128 && ide.in(0x1f0,4,pic)==129);
+    for(u32 k=0;k<128;++k) assert(gp.words[k]==k+129);
+    gp.pos=256;
+    cached.prepare(gp,Out,0x1f6,1);
+    ide.out(0x1f6,1,0xf0,pic);
+    cached.prepare(gp,In,0x1f0,4);
+    assert(!cached.active && !ide.in(0x1f0,4,pic));
+    ide.out(0x1f6,1,0xe0,pic);
+    for(u32 k=0;k<64;++k) {
+        cached.prepare(gp,In,0x1f0,4);
+        assert(ide.in(0x1f0,4,pic)==193+k);
+    }
+    assert(ide.reads==4 && cached.bytes==506+252 && cached.fills==2);
     u32 data=1;
     assert(pread(file,&data,4,0)==4 && data==0);
     close(file);

@@ -1,6 +1,7 @@
 #pragma once
 #include "memory.h"
 #include "history.h"
+#include "ide.h"
 #include <memory>
 #include <cstdio>
 #include <cstdlib>
@@ -113,6 +114,7 @@ struct Bus : Shared {
 // 只有一个在途请求. 看到状态非空之后才读参数, 最后一下写就是回执.
 struct Service {
     Bus bus;
+    IdeBuffer ide;
     u64 counts[7] = {};
     u64 polls = 0, irqs = 0;
     bool verbose = false;
@@ -191,6 +193,7 @@ struct Service {
         u32 result = n;
         pc.mem.bypass=false;
         u32 cr3=((op<In) && (status & Paging)) ? bus.read(3) : 0;
+        if(op>=In && (status&IdeRead) && pc.mem.direct) ide.prepare(bus,op,addr,n);
         if(op == In) value = pc.in(addr,n);
         else if(op == Out) {
             pc.out(addr,n,u32(value));

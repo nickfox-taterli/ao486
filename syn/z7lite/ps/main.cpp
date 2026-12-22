@@ -24,7 +24,7 @@ int main(int argc,char **argv) try {
     bool shadow=false, vbe=false, vbe_hp=false;
     int ram=32, http=0;
     u64 limit=0;
-    bool cache=true, writeback=false, trace=false, log=false;
+    bool cache=true, ide_buffer=true, writeback=false, trace=false, log=false;
     for(int i=1;i<argc;++i) {
         std::string arg=argv[i];
         auto next=[&] {
@@ -46,6 +46,7 @@ int main(int argc,char **argv) try {
         else if(arg=="--state") state=next();
         else if(arg=="--text") text=next();
         else if(arg=="--no-cache") cache=false;
+        else if(arg=="--no-ide-buffer") ide_buffer=false;
         else if(arg=="--history") history=next();
         else if(arg=="--shadow") shadow=true;
         else if(arg=="--trace") trace=true;
@@ -77,6 +78,8 @@ int main(int argc,char **argv) try {
 #endif
     Service service;
     service.verbose=trace;
+    // 追踪时保留完整的读端口记录.
+    if(ide_buffer && !log && !trace && history.empty()) service.ide.disk=&pc.hd;
     if(!history.empty()) service.history=std::make_unique<History>(history);
     signal(SIGINT,interrupt);
     signal(SIGTERM,interrupt);

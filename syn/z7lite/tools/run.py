@@ -167,7 +167,7 @@ exit 1"""
         option=' --vbe-hp' if vbe_hp else ''
         subprocess.run(self.ssh+[f'cd {HOME} && flock -n /dev/shm/ao486/lock taskset -c 1 ./ddr ddr.rom {ram}{option}'], check=True)
 
-    def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=0, history=None, port=None, vbe=False, vbe_hp=False):
+    def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=0, history=None, port=None, vbe=False, vbe_hp=False, ide_buffer=True):
         if not 4 <= ram <= 224 or not 0 <= ticks <= 128:
             raise SystemExit("内存范围是 4 到 224 MiB, 定时器步长为 0 到 128")
         hw = self.check()
@@ -202,6 +202,8 @@ exit 1"""
             command.append('--writeback')
         if not cache:
             command.append('--no-cache')
+        if not ide_buffer:
+            command.append('--no-ide-buffer')
         if history:
             command += ['--history',history]
         if self.run(f'cd {HOME} && test -s {shlex.quote(hdd or "scratch.img")}',False) is None:
@@ -244,6 +246,7 @@ def main():
         m.add_argument('--history',help='板上保留分页访存日志的路径前缀')
         m.add_argument('--writeback',action='store_true')
         m.add_argument('--no-cache',action='store_true')
+        m.add_argument('--no-ide-buffer',action='store_true',help='连续读 IDE 也逐次交给 PS')
         m.add_argument('--vbe-hp',action='store_true',help='启用 VBE 并通过 HP0 直连 8 MiB 显存')
         m.add_argument('--vbe',action='store_true',help='使用扩展显卡 BIOS 和 8 MiB 显存')
     a = p.parse_args()
@@ -260,7 +263,7 @@ def main():
         board.ddr(a.ram,a.vbe_hp)
     else:
         print(board.start(a.cmd,a.ram,a.hdd,a.writeback,not a.no_cache,a.ticks,a.history,
-                          getattr(a,'port',None),a.vbe,a.vbe_hp),end='')
+                          getattr(a,'port',None),a.vbe,a.vbe_hp,not a.no_ide_buffer),end='')
 
 
 if __name__ == '__main__':

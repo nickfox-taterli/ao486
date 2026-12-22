@@ -55,10 +55,11 @@ int main(int argc,char **argv) try {
         Service service;
         u32 id=service.identify();
         auto &b=service.bus;
-        bool run=b.read(0)&Running;
+        u32 status=b.read(0);
+        bool run=status&Running;
         bool ports=service.hp && !run && b.read(10)==0x3031375a;
         printf("{\"id\":\"%08x\",\"hz\":%u,\"hp\":%d,\"run\":%d,\"ports\":%d,"
-               "\"http\":%u,\"exchanges\":%u}\n",id,service.hz,service.hp,run,ports,
+               "\"ide_buffer\":%d,\"http\":%u,\"exchanges\":%u}\n",id,service.hz,service.hp,run,ports,!!(status&IdeRead),
                ports ? b.read(13) : 0,ports ? b.read(12) : 0);
         return 0;
     }

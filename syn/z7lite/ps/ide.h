@@ -175,3 +175,32 @@ struct Ide {
         }
     }
 };
+
+// 第一次读由 PS 回答, 顺带写入整扇区. 中间的 IN 在 PL 完成, 下次 IDE 请求才需要同步游标.
+struct IdeBuffer {
+    Ide *disk=nullptr;
+    bool active=false;
+    u64 fills=0, bytes=0;
+    template<class Bus> void prepare(Bus &bus,u32 op,u32 port,u32 n) {
+        if(!disk || ((port&0xfff8)!=0x1f0 && port!=0x3f6)) return;
+        auto &d=*disk;
+        if(active) {
+            // 既可能到了扇区末尾, 也可能读到一半换设备或改了读取宽度.
+            u32 pos=bus.read(3)&511;
+            if(pos<d.pos || (pos&1)) throw std::runtime_error("IDE 扇区内的位置不对");
+            bytes+=pos-d.pos;
+            d.pos=pos;
+            bus.write(10,0);
+            active=false;
+        }
+        if(op!=In || port!=0x1f0 || (n!=2 && n!=4) || d.pos || (d.dev&16) || d.transfer!=Ide::Read)
+            return;
+        for(u32 i=0;i<512;i+=4) {
+            u32 value;
+            memcpy(&value,d.buffer.data()+i,4);
+            bus.write(11,value);
+        }
+        ++fills;
+        active=true;
+    }
+};

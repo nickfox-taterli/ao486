@@ -31,7 +31,7 @@ SLIRP_INCLUDE ?= /usr/include/slirp
 CXXFLAGS := -std=c++17 -D_FILE_OFFSET_BITS=64 -O3 -Wall -Wextra -Ips -I$(SLIRP_INCLUDE)
 VINC = $(shell verilator -getenv VERILATOR_ROOT)/include
 MODEL_CXX = $(CXXFLAGS) -DMODEL -Ibuild/model -isystem $(VINC) -pthread
-build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/history.h ps/memory.h ps/timer.h ps/shared.h
+build/sim-test: sim/test.cpp build/model/Vz7_pc__ALL.a ps/bus.h ps/ide.h ps/history.h ps/memory.h ps/timer.h ps/shared.h
 	$(CXX) $(MODEL_CXX) $(filter-out %.h,$^) build/model/libverilated.a -o $@
 
 .PHONY: sim-test
@@ -55,7 +55,7 @@ ARM_FLAGS := $(CXXFLAGS) -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard
 build/ao486: ps/main.cpp $(wildcard ps/*.h)
 	mkdir -p build
 	$(ARM_CXX) $(ARM_FLAGS) $< -ldl -o $@
-build/probe-arm: sim/test.cpp ps/memory.h ps/bus.h ps/history.h ps/timer.h ps/shared.h
+build/probe-arm: sim/test.cpp ps/memory.h ps/bus.h ps/ide.h ps/history.h ps/timer.h ps/shared.h
 	mkdir -p build
 	$(ARM_CXX) $(ARM_FLAGS) $< -o $@
 

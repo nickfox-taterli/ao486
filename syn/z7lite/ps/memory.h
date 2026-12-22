@@ -12,7 +12,7 @@ using u64 = uint64_t;
 enum Request : u32 { Idle, Fetch, Load, Store, Check, In, Out };
 enum Flags : u32 {
     User=1<<7, Write=1<<8, Paging=1<<9, Protect=1<<10, Align=1<<11, Front=1<<12,
-    Pending=1<<13, Accepted=1<<14, Running=1<<15, Mapping=1<<16, BusError=1<<17
+    Pending=1<<13, Accepted=1<<14, Running=1<<15, Mapping=1<<16, BusError=1<<17, IdeRead=1<<18
 };
 enum Result : u32 { Page=16, Alignment=32, Retry=64, Mapped=1<<11 };
 

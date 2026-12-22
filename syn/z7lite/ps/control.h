@@ -146,6 +146,7 @@ public:
             "\"seconds\":%.3f,\"polls\":%llu,\"fetch\":%llu,\"reads\":%llu,\"writes\":%llu,"
             "\"irq\":%llu,\"pf\":%llu,\"ide_read\":%llu,\"ide_write\":%llu,"
             "\"fd_read\":%llu,\"fd_write\":%llu,\"exchanges\":%u,\"cache\":%u,"
+            "\"ide_fills\":%llu,\"ide_bytes\":%llu,"
             "\"ihit\":%llu,\"dhit\":%llu,\"flush\":%llu,\"video\":%u,"
             "\"hp\":%d,\"maps\":%llu,\"ifill\":%llu,\"dfill\":%llu,\"hp_store\":%llu,"
             "\"vbe_hp\":%d,\"vbe_watch\":%d,\"video_maps\":%llu,\"soft_ram\":%llu,"
@@ -155,6 +156,7 @@ public:
             mode&65535,ip,ax,sp,mode>>16,!!(pc.kbc.mouse_status&32),unsigned(pc.kbc.keys.size()),
             sec,ll(s.polls),ll(s.counts[1]),ll(s.counts[2]),ll(s.counts[3]),ll(s.irqs),ll(pc.mem.faults),
             ll(pc.hd.reads),ll(pc.hd.writes),ll(pc.fd.reads),ll(pc.fd.writes),pc.exchanges,unsigned(pc.mem.cache),
+            ll(s.ide.fills),ll(s.ide.bytes),
             ll(sample(s,9)),ll(sample(s,10)),ll(s.purges),pc.video.changes,
             pc.mem.direct,ll(pc.mem.maps),ll(sample(s,11)),ll(sample(s,12)),ll(sample(s,13)),
             ext.shared!=nullptr,watch,ll(pc.mem.video_maps),ll(pc.mem.soft_ram),
