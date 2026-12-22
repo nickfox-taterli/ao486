@@ -115,7 +115,7 @@ def main():
         record = json.loads(path.read_bytes())
     else:
         b = Board(opt.board)
-        prefix=f'test -x {HOME}/qemu-a9/qemu-system-i386 && export PATH={HOME}/qemu-a9:$PATH && ' if opt.a9 else ''
+        prefix=f'test -x {HOME}/qemu-a9/bin/qemu-system-i386 && export PATH={HOME}/qemu-a9/bin:$PATH && ' if opt.a9 else ''
         if not b.check()['hp'] or b.run(prefix+'command -v qemu-system-i386',False) is None:
             raise SystemExit('需要 HP0 位流和板上 qemu-system-x86')
         b.stop()

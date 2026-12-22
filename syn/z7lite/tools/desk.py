@@ -28,7 +28,7 @@ fi
 """
 
 
-def install(board):
+def install(board,a9):
     files=[BUILD/'desk-arm']
     if not files[0].is_file():
         raise SystemExit('请先执行 make desk')
@@ -40,6 +40,20 @@ def install(board):
             path=BUILD.parents[1]/'prx100/build/linux/bzImage'
         if path.is_file():
             files.append(path)
+    if a9:
+        path=BUILD/'qemu-a9/qemu-system-i386'
+        if not path.is_file():
+            raise SystemExit("请先构建或解压 A9 专用版 QEMU")
+        # QEMU 从程序的上级目录找 share, 沿用板上 Debian 自带的固件.
+        board.run(f'''set -e
+cd {HOME}
+mkdir -p qemu-a9/bin qemu-a9/share
+test -r /usr/share/seabios/bios.bin
+test -r /usr/share/qemu/linuxboot.bin
+ln -sfnT /usr/share/seabios qemu-a9/share/qemu-firmware
+ln -sfnT /usr/share/qemu qemu-a9/share/qemu''')
+        board.copy(path,name='qemu-a9/bin/')
+        board.run(f'chmod u+x {HOME}/qemu-a9/bin/qemu-system-i386')
     board.copy(*files)
     board.run(f'cd {HOME} && chmod u+x desk-arm ao486')
 
@@ -47,10 +61,14 @@ def install(board):
 def launch(board,args):
     cmd=['./desk-arm','-addr',f'0.0.0.0:{args.port}','-cache',str(args.cache),
          '-disk',args.disk,'-start',args.start]
+    prefix='export PATH="$PWD/qemu-a9/bin:$PATH"' if args.a9 else ''
+    if args.a9:
+        board.run(f'test -x {HOME}/qemu-a9/bin/qemu-system-i386')
     script=f'''set -e
 cd {HOME}
 d={DIR}
 mkdir -p "$d"
+{prefix}
 nohup taskset -c 0 {shlex.join(cmd)} >"$d/desk.log" 2>&1 </dev/null &
 echo $! >"$d/desk.pid"
 '''
@@ -58,7 +76,7 @@ echo $! >"$d/desk.pid"
     host=board.target.rsplit('@',1)[-1]
     url=f'http://{host}:{args.port}'
     client=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    for _ in range(40):
+    for _ in range(155):
         try:
             with client.open(url+'/api/status',timeout=2) as r:
                 data=json.load(r)
@@ -78,7 +96,8 @@ def main():
     p.add_argument('--board',default=os.getenv('Z7_BOARD','root@z7lite'))
     p.add_argument('action',choices=['deploy','start','stop','log'])
     p.add_argument('--port',type=int,default=7010)
-    p.add_argument('--cache',type=int,choices=(16,32,64,96,128),default=32)
+    p.add_argument('--cache',type=int,choices=(8,16,32,64,96,128),default=32)
+    p.add_argument('--a9',action='store_true',help='使用工作目录里的 qemu-a9, 保留系统自带版本')
     p.add_argument('--start',default='pl-dos',help='例如 pl-net, pl-test 或 tcg-linux')
     p.add_argument('--disk',default='win95.img',help='板上工作目录里的系统盘文件名')
     a=p.parse_args()
@@ -95,7 +114,7 @@ def main():
         return
     b.stop()
     if a.action=='deploy':
-        install(b)
+        install(b,a.a9)
     launch(b,a)
 
 
