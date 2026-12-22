@@ -37,8 +37,8 @@ static int navigate(HWND win,UINT msg,WPARAM a,LPARAM b) {
     if(a==VK_HOME) redraw(win,home);
     else if(a>='1' && a<='3') {
         // 三个位置分别在主瓣左侧, 实轴上的小岛和上方的细枝.
-        int real=a=='1' ? -3046 : a=='2' ? -7148 : -481;
-        int imag=a=='1' ? 540 : a=='2' ? 0 : 3048;
+        int real=a=='1' ? -3046 : a=='2' ? -7148 : -480;
+        int imag=a=='1' ? 540 : a=='2' ? 0 : 3540;
         previous[0]=home;
         for(int j=1;j<4;j++) previous[j]=centered(real,imag,j);
         redraw(win,centered(real,imag,4));

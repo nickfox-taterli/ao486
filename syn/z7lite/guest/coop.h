@@ -1,6 +1,7 @@
 #pragma once
 
 // 这个程序在两套客机中完全相同. 设备只算步数和模方, 着色和贴图都留给 486.
+#ifndef Z7_MOCK_PORTS
 static unsigned read_port(unsigned short port) {
     unsigned value;
     __asm__ volatile("inl %1,%0" : "=a"(value) : "d"(port) : "memory");
@@ -10,6 +11,7 @@ static unsigned read_port(unsigned short port) {
 static void write_port(unsigned short port,unsigned value) {
     __asm__ volatile("outl %0,%1" : : "a"(value),"d"(port) : "memory");
 }
+#endif
 
 static const char *unit;
 
