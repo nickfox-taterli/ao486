@@ -1,6 +1,7 @@
 """PRXTEST.EXE 运行时可以先读现场报告. 关机并结束供盘后再次核对硬盘结果."""
 
 import argparse
+import json
 from pathlib import Path
 import re
 import struct
@@ -43,15 +44,17 @@ def debug_report(console):
 def live(folder, device, serial=None):
     import ide_host
     import pcctl
+    import packed
     folder.mkdir(exist_ok=True, parents=True)
     start = time.monotonic()
     console = bytearray()
     source = pcctl.Board(serial, 0) if serial else ide_host.Client(ide_host.SOCKET)
     with source as board:
-        local = board.register(0) & 32
+        control = board.register(0)
+        local = control & 32
         while time.monotonic()-start < 240:
             if local:
-                pcctl.packed.info(board)
+                packed.info(board)
             data, overflow = pcctl.read_console(board)
             if overflow:
                 raise RuntimeError("串口溢出, 请重新启动验收")
@@ -66,6 +69,12 @@ def live(folder, device, serial=None):
                     time.sleep(2)
                     capture_pc(board, device, folder/"win95.png")
                 pcctl.status(board)
+                if local:
+                    counts = packed.counters(board)
+                    if counts["fault"] or not all(counts[k] for k in ("writes", "reads", "inflates", "used")):
+                        raise RuntimeError(f"压缩盘缺少读写记录, {counts}")
+                    data = dict(counts, control=control & 65535, hz=control >> 32, ram=control >> 8 & 255)
+                    (folder/"packed.json").write_text(json.dumps(data, indent=2)+"\n")
                 return
             time.sleep(.25)
     raise TimeoutError("没有收到完整报告, 检查启动组并使用新版 PRXTEST.EXE")
