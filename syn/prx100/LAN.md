@@ -1,8 +1,27 @@
-# 把两台 ao486 接到同一台交换机
+# 把两台 486 接到同一台交换机
 
-PRX100-D 和 Z7-Lite 各自运行一颗真实的 ao486. 网页由 PRX100 上的客机提供. 浏览器给出随机的 32 位输入, PRX100 通过板载网口向 Z7 上的客机请求运算, 两台 486 和浏览器各算一次. 可以用两套 Linux 直接重现, 有装好网卡的 Windows 95 硬盘时也可以分别换系统.
+PRX100-D 使用 FPGA 上的 ao486. Z7-Lite 可以用 FPGA 上的 ao486, 也可以让 A9 用 TCG 执行 x86, 此时端口运算交给 PL. 网页由 PRX100 上的客机提供. 浏览器给出随机的 32 位输入, PRX100 通过板载网口向 Z7 上的客机请求运算, 两台 486 和浏览器各算一次. 可以用两套 Linux 直接重现, 有装好网卡的 Windows 95 硬盘时也可以分别换系统.
 
-## 先跑两台 Linux
+## 从局域网直接访问
+
+可以先用这一组命令. 板上运行 [Go 管理台](../z7lite/DESK.md), 浏览器直接连 Z7. 项目目录, 接线和工具见下节.
+
+```sh
+cd syn/prx100
+export Z7_BOARD=root@192.168.31.79
+export SERIAL=ME10E06D1010
+python3 ../z7lite/tools/run.py deploy --hp
+python3 ../z7lite/tools/desk.py deploy --a9 --pair --vbe-hp --cache 96 --start pl-net
+python3 tools/pair_demo.py --serial "$SERIAL" --device /dev/video0 --trace \
+    --desk 192.168.31.79:7010 --count 96 --out build/go-demo
+```
+
+- 打开 [局域网双机页](http://192.168.31.79:7010/pair/). 该入口在板上的 Go 服务里. 它把浏览器的请求转给 PRX100 客机, 接着把 PRX100 发起的第二条连接转给本机客机. 一次端口测试仍然经过两块网卡和两边的客机程序.
+- 主机上的 [HDMI 双机预览](http://127.0.0.1:8048/#hdmi) 需要保留主机进程和采集卡. 只要局域网页面时加 `--check-only`. PRX100 使用 Linux 或压缩盘时, 验收结束后两端仍可运行. 使用 `--prx-hdd` 时供盘依赖主机进程.
+- 测试结束后, 在 [管理台](http://192.168.31.79:7010/) 切换到任一网页服务启动项. 等它就绪后, 重新打开双机页, PRX100 可以继续使用同一套程序. 使用 PS 网页启动项时, A9 的虚拟网卡负责收发, 独立进程从 GP0 读取 FPGA 内的交换计数和就绪位, 与 QEMU 返回的计数核对.
+- 两个网址中的管理地址和 `Z7_BOARD` 要指向同一块板. `--desk` 自动沿用当前客机, 和 `--gp`, `--z7-ram`, `--hdd` 分开使用. 给管理台加 `--pair` 时, 临时 IP 和路由由管理台维护到它停止为止.
+
+## 通过主机转发跑两台 Linux
 
 以下命令在双机包的 `syn/prx100` 下运行. 包里带位流, 引导程序, ARM 程序和 Linux. 直接使用源码时先看下方的构建步骤.
 
@@ -25,7 +44,7 @@ python3 tools/pair_demo.py --serial "$SERIAL" --device /dev/video0 --trace --out
 | `--count 96 --check-only` | 验收完成后自动退出, 可测 3 到 2048 轮. 测试过程中不要从别的窗口发请求, 脚本会核对全局计数 |
 | `--ram 224` | 指定 PRX100 客机内存 MiB, 可用 16 到 224, 主机供盘的 Win95 也通过了 224 MiB 测试 |
 | `--z7-ram 128` | 指定 Z7 客机内存 MiB, 选 32 或 128. Win95 和 GP0 默认 32, HP0 Linux 默认 128. 与 `--keep-z7` 互斥 |
-| `--keep-z7` | 沿用已在 Z7 提供网页服务的客机. Z7 上的转发端口应为 8086 |
+| `--keep-z7` | 沿用 `tools/run.py` 已经启动的 PL 网页客机, 端口应为 8086. 使用带 `--pair` 的管理台时改用 `--desk` |
 | `--skip-program` | PRX100 已有本项目带网口的位流, 跳过下载, 仍会重新启动客机 |
 | `--gp` | Z7 没有 HP0 预留区时走 GP0, 使用 32 MiB 客机, 启动较慢 |
 | `--port 8049` | 换一个本机联调页端口. Z7 控制台, PRX100 控制台和 Z7 单机网页端口不变 |
@@ -40,9 +59,9 @@ python3 tools/pair_demo.py --serial "$SERIAL" --device /dev/video0 --trace --out
 
 PRX100 客机另开一条 TCP 连接
   -> NE2000 0x300 IRQ10  ->  RGMII  ->  交换机  ->  Z7 eth0 192.0.2.70:8086
-  -> ARM 上的 relay.py  ->  127.0.0.1:8086  ->  libslirp
+  -> ARM 上的 relay.py 或 Go 管理台  ->  127.0.0.1:8086  ->  libslirp
   -> Z7 客机 NE2000  ->  10.0.2.15:80
-  -> Z7 上的 ao486 通过 0x4864 和 ARM 交换数据
+  -> Z7 上的 x86 客机通过 0x4864 和另一侧交换数据
 ```
 
 - 两条 TCP 连接都经过网线. ARM 只在原来 eth0 上添加一个临时地址和到 .86 的单主机路由, 不改 DHCP 地址和网关. `net/relay.py` 只转发来自 .86 的连接. .70 和 .86 是本实验专用地址, 请确保同一条链路上没有其他设备使用它们.
@@ -132,12 +151,12 @@ python3 tools/pair_demo.py --serial "$SERIAL" --device /dev/video0 --trace \
 
 ### 装入 DDR 后撤掉主机供盘
 
-先按前面的步骤准备 `prx-ready.img`. 在 Z7 的 [Go 控制台](../z7lite/README.md) 选 PL 和 Windows 95 网页服务, 等待网页可用. 下面的 `--keep-z7` 会沿用已经启动的服务. 不传此选项时也能用 `--hdd z7-ready.img` 让脚本负责启动 Z7. 主机网口名以实际为准, 没有 AF_PACKET 权限就省略 `--upload-nic enp1s0`.
+先按前面的步骤准备 `prx-ready.img`. 在已开 `--pair` 的 [Go 控制台](../z7lite/DESK.md) 选 Windows 95 网页服务, 等待网页可用. 下面的 `--desk` 会沿用已经启动的服务. 也能把 `--desk 192.168.31.79:7010` 换成 `--hdd z7-ready.img` 让脚本负责启动 Z7. 主机网口名以实际为准, 没有 AF_PACKET 权限就省略 `--upload-nic enp1s0`.
 
 ```sh
 python3 tools/packed.py build prx-ready.img prx-ready.p4k --fat32 --ram 32
 python3 tools/pair_demo.py --serial "$SERIAL" --device /dev/video0 --trace \
-    --prx-packed prx-ready.p4k --upload-nic enp1s0 --keep-z7 --out build/packed-pair
+    --prx-packed prx-ready.p4k --upload-nic enp1s0 --desk 192.168.31.79:7010 --out build/packed-pair
 ```
 
 这条路径直接选用 `build/packed/prx100.bit`, 详细布局和保存方法见 [PACKED.md](PACKED.md). 想复用尚在 DDR 的盘, 将 `--upload-nic enp1s0` 换成 `--reuse`. 联调结束后, 主机只撤掉临时的网络转发和网页. 客机所有 IDE 读写都留在 PRX100 上.
