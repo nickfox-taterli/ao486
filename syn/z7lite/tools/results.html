@@ -34,6 +34,19 @@ small{color:var(--sub);font-size:13px}
 .gallery button{padding:0;border-radius:9px;overflow:hidden;display:block;font-size:14px;text-align:left}
 .gallery img{background:#14242e;width:100%;aspect-ratio:4 / 3;object-fit:contain;display:block;cursor:zoom-in}
 .gallery span{display:block;padding:9px 13px}
+#views{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+#views .gallery{margin:0;display:block}
+#views button{width:100%}
+#views td:first-child{padding-left:0}
+#views td,#views th{padding:6px 4px;text-align:right}
+#views th:first-child{text-align:left}
+#views tr[aria-current=true]{background:#e9f6f3}
+#views th button{font-size:14px;padding:6px 4px}
+#views tr[aria-current=true] button{color:white;background:#173d42}
+#views small{display:block;margin-bottom:9px}
+@media(max-width:900px){#views{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:540px){#views th,#views td,#views th button{font-size:12px;padding:6px 2px}}
+@media(max-width:410px){#views td:nth-child(2),#views th:nth-child(2){display:none}}
 #soakPics img{aspect-ratio:16/9}
 #soakPics{grid-template-columns:repeat(4,1fr);gap:10px}
 @media(max-width:900px){#soakPics{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -109,7 +122,13 @@ dialog button{color:#182e39;padding:3px 14px}
 <div class="gallery" id="drawing"></div>
 </section>
 <section>
+<h2>同一台客机连续换景</h2>
+<p>点选视口查看实机截图. 各核心在第一次绘图后顺序操作七次. 每次记录 Win95 从开始重绘到贴图完成的用时, 单独核对 245,760 个像素. 左侧时间是 PL 上的 486 请 A9 计算, 右侧是 TCG 请 PL 计算.</p>
+<div id="views"><div class="scroll" id="scenes"></div><div><small id="focus" aria-live="polite"></small><div class="gallery" id="detail"></div></div></div>
+</section>
+<section>
 <h2>开机与恢复</h2>
+<p id="busy"></p>
 <p id="snap"></p><details><summary>逐次查看 Windows 95 冷启动和完整测试用时</summary><div class="scroll" id="trial"></div></details>
 </section>
 <section>
@@ -272,6 +291,24 @@ curve.onclick=e=>{
 };
 new ResizeObserver(plot).observe(curve);
 plot();
+table('scenes',['视口','迭代次数','PL + A9','TCG + PL'],progress.views.map(v=>['',fmt(v.steps),...v.times.map(seconds)]));
+const scenes=el('scenes').querySelectorAll('tbody tr');
+scenes.forEach((row,i)=>{
+  const view=progress.views[i],button=make('button',view.title);
+  const head=make('th');
+  head.scope='row';head.append(button);row.cells[0].replaceWith(head);
+  button.onclick=()=>{
+    for(const other of scenes)other.setAttribute('aria-current',String(other===row));
+    el('focus').textContent=view.title+' · 放大 '+(22/view.step).toFixed(1)+' 倍 · '+fmt(view.steps)+' 次迭代';
+    gallery('detail',[view.picture]);
+  };
+});
+scenes[0].querySelector('button').click();
+const loads=['pl','tcg'].map((key,i)=>{
+  const d=data.desktop[key];
+  return names[i]+' 下两核忙碌时间占比分别为 '+d.cpu0_busy_pct.toFixed(1)+'% 和 '+d.cpu1_busy_pct.toFixed(1)+'%, 可用内存 '+d.free_mib.toFixed(1)+' MiB.';
+});
+el('busy').textContent='远程桌面操作期间, A9 的 CPU 0 跑 Go 管理台, CPU 1 跑客机或外设. '+loads.join(' ');
 el('snap').textContent='PS 端另测了 '+data.snap_n+' 次已保存的桌面. 从请求恢复到收到整帧的中位数为 '+seconds(data.snapshot.frame_s)+', 到确认开始菜单打开为 '+seconds(data.snapshot.menu_s)+'. 恢复时间单独统计.';
 table('trial',['轮次','PL 进入','PS 进入','PL 完成','PS 完成'],data.trial.pl.map(([a,b],i)=>{
   const [x,y]=data.trial.tcg[i];return [i+1,...[a,x,b,y].map(seconds)];

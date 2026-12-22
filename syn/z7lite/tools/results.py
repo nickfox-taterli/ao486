@@ -43,6 +43,27 @@ def hardware(root):
     return dict(boards=boards,soak=soak,pictures=pictures,rep=rep)
 
 
+def explore(folder):
+    import check_views
+    names=('主瓣','向右平移','退一级','小岛','细枝','恢复全图','中心放大')
+    rows=[]
+    for ref,title in zip(check_views.views(),names,strict=True):
+        times=[]
+        for c in CORES:
+            d=folder/f'{c}-coop-1'
+            status=read(d/'session.json')['status']
+            entry=read(d/'views'/(ref['key']+'.json'))
+            line=check_views.receipt(entry,status,c,ref)
+            if not line:
+                raise ValueError(f"{c} 缺少 {ref['key']} 的重绘回执")
+            times.append(int(line.split()[-2])/1000)
+        # 两边的 RGB 都已核对过. 网页放一份 PL 桌面原图, 压缩包里保留双方的截图.
+        shot=folder/'pl-coop-1/views'/(ref['key']+'.png')
+        rows.append(dict(title=title,picture=photo(shot,'PL + A9 / '+title),
+                         step=ref['step'],steps=ref['steps'],times=times))
+    return rows
+
+
 def collect(root):
     tests=root/'tests'
     d=tests/'compare'
@@ -73,6 +94,7 @@ def collect(root):
         return result
     progress=render('mandel',('PL 独立计算','PS 独立计算'))
     progress['coop']=render('coop',('PL 的 486 着色, A9 迭代','PS 的 486 着色, FPGA 迭代'))
+    progress['views']=explore(d/'render')
     progress['steps']=read(Path(__file__).resolve().parents[1]/'desk/mandel.json')['steps']
     pairs=[]
     for path in sorted((tests/'pairs').glob('*/pair.json')):
