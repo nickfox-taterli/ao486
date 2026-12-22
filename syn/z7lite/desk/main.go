@@ -40,11 +40,39 @@ func parse(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// Linux 已经扣掉了 PL 独占的 DDR 区域. 看 MemAvailable, 也把能回收的文件缓存算上.
+func available(data []byte) (uint64, uint64) {
+	var total, avail uint64
+	var ok bool
+	for _, line := range strings.Split(string(data), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 3 || f[2] != "kB" {
+			continue
+		}
+		n, err := strconv.ParseUint(f[1], 10, 64)
+		if err != nil {
+			continue
+		}
+		switch f[0] {
+		case "MemTotal:":
+			total = n
+		case "MemAvailable:":
+			avail = n
+			ok = true
+		}
+	}
+	if !ok || avail > total {
+		return 0, 0
+	}
+	return avail, total
+}
+
 type load struct {
-	mu          sync.Mutex
-	last        time.Time
-	total, idle [2]uint64
-	percent     [2]int
+	mu              sync.Mutex
+	last            time.Time
+	total, idle     [2]uint64
+	percent         [2]int
+	freeKB, totalKB uint64
 }
 
 func (l *load) read() message {
@@ -74,9 +102,11 @@ func (l *load) read() message {
 			}
 			l.total[k], l.idle[k] = sum, quiet
 		}
+		memory, _ := os.ReadFile("/proc/meminfo")
+		l.freeKB, l.totalKB = available(memory)
 		l.last = time.Now()
 	}
-	return message{"load": l.percent, "arch": runtime.GOARCH}
+	return message{"load": l.percent, "arch": runtime.GOARCH, "availableKiB": l.freeKB, "totalKiB": l.totalKB}
 }
 
 // 客机页和管理台共用板卡网口, 只转发演示程序提供的三个只读入口.

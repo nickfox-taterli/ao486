@@ -59,13 +59,17 @@ function stats(s){
     text('cpu'+i,val+'%');
   }
   let lines=[['处理器',s.board.arch==='arm'?'Cortex-A9 × 2':s.board.arch],['管理台','Go / '+s.board.arch]];
+  if(s.board.totalKiB)lines.push(['PS 可用 / 总量',Math.floor(s.board.availableKiB/1024)+' / '+Math.floor(s.board.totalKiB/1024)+' MiB']);
   const p=s.pl;
   if(s.profile){
     lines.push(['客机内存',s.profile.memory+' MiB']);
     if(p){
-      lines.push(['PL 时钟',(p.hz/1e6).toFixed(2)+' MHz'],['内存通道',p.hp?'HP0':'GP0'],['取指命中',(p.ihit*100/Math.max(1,p.ihit+p.ifill)).toFixed(1)+'%'],
-        ['IDE 读 / 写',fmt(p.ide_read)+' / '+fmt(p.ide_write)]);
+      lines.push(['PL 时钟',(p.hz/1e6).toFixed(2)+' MHz'],['内存通道',p.hp?'HP0':'GP0']);
+      if(p.hp&&p.ihit+p.ifill>0)lines.push(['取指命中',(p.ihit*100/(p.ihit+p.ifill)).toFixed(1)+'%']);
+      lines.push(['IDE 读 / 写',fmt(p.ide_read)+' / '+fmt(p.ide_write)]);
+      if(p.ide_fills)lines.push(['片上 IDE 读取',(p.ide_bytes/1048576).toFixed(2)+' MiB']);
       if(p.vbe)lines.push(['显存访问',p.vbe_hp?(p.vbe_watch?'HP0 · 按需刷新':'HP0 · 定时刷新'):'ARM']);
+      if(p.vbe&&p.vbe_partial)lines.push(['局部取帧',fmt(p.vbe_partial)+' / '+fmt(p.vbe_frames)]);
       if(p.nic)lines.push(['网卡收 / 发',fmt(p.rx)+' / '+fmt(p.tx)]);
       if(s.pair)lines.push(['双机转发',fmt(s.relays)]);
       if(p.exchanges)lines.push(['PL ↔ PS',fmt(p.exchanges)]);
