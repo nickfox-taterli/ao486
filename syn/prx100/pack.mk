@@ -33,6 +33,7 @@ audit-packed: build/packed/prx100.bit
 
 PACK_DEFS = -DPRX_PACKED -DPRX_ETHERNET $(PC_DEFS)
 test-packed: test-unpack test-packed-disk
+	PYTHONPATH=tools python3 -S sim/test_packed.py
 	iverilog -g2012 -s disk_engine_tb -Pdisk_engine_tb.LINE_BITS=28 -o build/wide_tb pc/disk_engine.v sim/disk_engine_tb.v
 	vvp build/wide_tb
 	iverilog -g2005 -i -tnull -s prx100 $(PACK_DEFS) $(PC_RTL) rtl/*.v net/*.v pack/*.v
