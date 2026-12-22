@@ -240,6 +240,7 @@ func main() {
 	flag.StringVar(&cfg.windows, "disk", "win95.img", "Windows 95 磁盘名")
 	flag.IntVar(&cfg.cpu, "cpu", 1, "客机绑定的 A9 核, -1 不绑定")
 	flag.IntVar(&cfg.cache, "cache", 32, "TCG 翻译缓存大小, 单位 MiB")
+	flag.BoolVar(&cfg.directVideo, "vbe-hp", false, "让 PL 上的 486 通过 HP0 直接访问显存")
 	flag.BoolVar(&cfg.pair, "pair", false, "在 eth0 接入 PRX100 双机演示")
 	flag.StringVar(&entry, "start", "", "启动项编号")
 	flag.StringVar(&addr, "addr", "127.0.0.1:7010", "管理台监听地址")

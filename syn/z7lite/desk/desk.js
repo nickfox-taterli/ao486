@@ -64,6 +64,7 @@ function stats(s){
     if(p){
       lines.push(['PL 时钟',(p.hz/1e6).toFixed(2)+' MHz'],['内存通道',p.hp?'HP0':'GP0'],['取指命中',(p.ihit*100/Math.max(1,p.ihit+p.ifill)).toFixed(1)+'%'],
         ['IDE 读 / 写',fmt(p.ide_read)+' / '+fmt(p.ide_write)]);
+      if(p.vbe)lines.push(['显存访问',p.vbe_hp?(p.vbe_watch?'HP0 · 按需刷新':'HP0 · 定时刷新'):'ARM']);
       if(p.nic)lines.push(['网卡收 / 发',fmt(p.rx)+' / '+fmt(p.tx)]);
       if(s.pair)lines.push(['双机转发',fmt(s.relays)]);
       if(p.exchanges)lines.push(['PL ↔ PS',fmt(p.exchanges)]);

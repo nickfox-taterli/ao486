@@ -50,6 +50,8 @@ ln -sfnT /usr/share/qemu qemu-a9/share/qemu''')
 def launch(board,args):
     cmd=['./desk-arm','-addr',f'0.0.0.0:{args.port}','-cache',str(args.cache),
          '-disk',args.disk,'-start',args.start]
+    if args.vbe_hp:
+        cmd.append('-vbe-hp')
     if args.pair:
         cmd.append('-pair')
     prefix='export PATH="$PWD/qemu-a9/bin:$PATH"' if args.a9 else ''
@@ -88,6 +90,7 @@ def main():
     p.add_argument('action',choices=['deploy','start','stop','log'])
     p.add_argument('--port',type=int,default=7010)
     p.add_argument('--cache',type=int,choices=(8,16,32,64,96,128),default=32)
+    p.add_argument('--vbe-hp',action='store_true',help='PL 的 Windows 启动项启用显存直连')
     p.add_argument('--pair',action='store_true',help='在 eth0 接入 PRX100, 管理台直接提供 /pair/ 页面')
     p.add_argument('--a9',action='store_true',help='使用工作目录里的 qemu-a9, 保留系统自带版本')
     p.add_argument('--start',default='pl-dos',help='例如 pl-net, pl-test 或 tcg-linux')
@@ -104,6 +107,8 @@ def main():
     if a.action=='stop':
         b.stop_desk()
         return
+    if a.vbe_hp and not b.check()['hp']:
+        p.error('显存直连需要 HP0 位流')
     b.stop()
     if a.action=='deploy':
         install(b,a.a9)

@@ -32,10 +32,10 @@ type profile struct {
 }
 
 type config struct {
-	state      string
-	cpu, cache int
-	windows    string
-	snap, pair bool
+	state                   string
+	cpu, cache              int
+	windows                 string
+	snap, pair, directVideo bool
 }
 
 func regular(name string) bool {
@@ -58,6 +58,9 @@ func (cfg config) catalog() []profile {
 				if windows {
 					files = append(files, "vgabios-vbe.bin")
 					p.args = append(p.args, "--vbe", "vgabios-vbe.bin")
+					if cfg.directVideo {
+						p.args = append(p.args, "--vbe-hp")
+					}
 				} else {
 					files = append(files, "vgabios-lgpl")
 				}
