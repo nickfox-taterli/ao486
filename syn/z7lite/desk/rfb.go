@@ -78,7 +78,13 @@ func handshake(r io.Reader, w io.Writer) (frame, error) {
 	return size(int(be.Uint16(b[:2])), int(be.Uint16(b[2:4])))
 }
 
-func update(r io.Reader, prev frame) (out frame, resize bool, err error) {
+// 这张底图只归 RFB 读取器. 等整个回复收齐, 再把受影响的行一起交给浏览器.
+type rfbReader struct {
+	frame
+	top, bottom int
+}
+
+func (f *rfbReader) update(r io.Reader) (resize bool, err error) {
 	var h [12]byte
 	for {
 		if _, err = io.ReadFull(r, h[:1]); err != nil {
@@ -106,11 +112,7 @@ func update(r io.Reader, prev frame) (out frame, resize bool, err error) {
 		return
 	}
 	n := be.Uint16(h[1:3])
-	out = prev
-	if n == 0 {
-		return
-	}
-	out.data = bytes.Clone(prev.data)
+	f.top, f.bottom = f.h, 0
 	for i := 0; i < int(n); i++ {
 		if _, err = io.ReadFull(r, h[:]); err != nil {
 			return
@@ -119,17 +121,21 @@ func update(r io.Reader, prev frame) (out frame, resize bool, err error) {
 		w, l := int(be.Uint16(h[4:])), int(be.Uint16(h[6:]))
 		switch mode := int32(be.Uint32(h[8:])); mode {
 		case -223:
-			out, err = size(w, l)
+			if i+1 != int(n) {
+				return false, badFrame
+			}
+			f.frame, err = size(w, l)
 			resize = true
 			return
 		case 0:
-			if x+w > out.w || y+l > out.h {
+			if w == 0 || l == 0 || x+w > f.w || y+l > f.h {
 				err = badFrame
 				return
 			}
+			f.top, f.bottom = min(f.top, y), max(f.bottom, y+l)
 			for j := y; j < y+l; j++ {
-				pos := (j*out.w + x) * 4
-				if _, err = io.ReadFull(r, out.data[pos:pos+w*4]); err != nil {
+				pos := (j*f.w + x) * 4
+				if _, err = io.ReadFull(r, f.data[pos:pos+w*4]); err != nil {
 					return
 				}
 			}
@@ -139,6 +145,21 @@ func update(r io.Reader, prev frame) (out frame, resize bool, err error) {
 		}
 	}
 	return
+}
+
+func (f *rfbReader) send(s *screen, first bool) error {
+	if first {
+		s.publish(frame{f.w, f.h, bytes.Clone(f.data)})
+		return nil
+	}
+	if f.top >= f.bottom {
+		s.mu.Lock()
+		s.sampled = time.Now()
+		s.mu.Unlock()
+		return nil
+	}
+	stride := f.w * 4
+	return s.patchRows(f.w, f.h, f.top, f.bottom, f.data[f.top*stride:f.bottom*stride])
 }
 
 func wait(ctx context.Context, t time.Duration) bool {
@@ -160,11 +181,12 @@ func (s *screen) rfb(ctx context.Context, path string) error {
 	defer closeOnStop()
 	r := bufio.NewReaderSize(link, 32768)
 	link.SetDeadline(time.Now().Add(5 * time.Second))
-	f, err := handshake(r, link)
+	initial, err := handshake(r, link)
 	if err != nil {
 		return err
 	}
 	link.SetDeadline(time.Time{})
+	f := rfbReader{frame: initial}
 	var delta byte
 	for ctx.Err() == nil {
 		// 没有浏览器看时停掉拉帧, 让 A9 留给客机.
@@ -179,8 +201,7 @@ func (s *screen) rfb(ctx context.Context, path string) error {
 		if _, err = link.Write(cmd); err != nil {
 			return err
 		}
-		var resize bool
-		f, resize, err = update(r, f)
+		resize, err := f.update(r)
 		if err != nil {
 			return err
 		}
@@ -188,7 +209,9 @@ func (s *screen) rfb(ctx context.Context, path string) error {
 			delta = 0
 			continue
 		}
-		s.publish(f)
+		if err = f.send(s, delta == 0); err != nil {
+			return err
+		}
 		delta = 1
 		if !wait(ctx, 12*time.Millisecond) {
 			return nil
