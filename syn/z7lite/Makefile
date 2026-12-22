@@ -16,7 +16,7 @@ DEFS := --language 1364-2005 --top-module z7_pc -I$(CORE) -DAO486_SPLIT -DAO486_
 .PHONY: lint
 lint:
 	verilator --lint-only $(DEFS) $(CPU_RTL)
-	verilator --lint-only $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v rtl/vbe_watch.v rtl/z7_io.v
+	verilator --lint-only $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v rtl/ide_read.v rtl/vbe_watch.v rtl/z7_io.v
 
 build/model/Vz7_pc__ALL.a: $(CPU_RTL) $(wildcard $(CORE)/autogen/*.v)
 	mkdir -p build/model
@@ -114,7 +114,7 @@ build/memory: sim/memory.cpp ps/memory.h
 test-host:
 	PYTHONPATH=tools python3 -B sim/test_host.py
 
-test: lint test-host sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
+test: lint test-host sim-ide sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
 
 .PHONY: runtime
 runtime: build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img build/ddr-arm build/ddr.rom
@@ -137,12 +137,18 @@ build/dos.img: build/Z7BENCH.COM ../prx100/tools/autoboot.py ../../sd/fd_1_44m/f
 	TZ=UTC touch -t 200609030010 build/dosbench.tmp
 	TZ=UTC mcopy -m -i $@ build/dosbench.tmp ::Z7BENCH.COM
 
+.PHONY: sim-ide
+sim-ide:
+	mkdir -p build
+	iverilog -g2012 -s ide_tb -I$(CORE) -DAO486_HP -o build/ide.vvp $(CORE)/memory/prefetch.v rtl/hp_cache.v rtl/ide_read.v rtl/split_memory.v sim/ide_tb.sv
+	vvp build/ide.vvp
+
 .PHONY: sim-fetch
 sim-fetch:
 	mkdir -p build
 	iverilog -g2012 -s fetch_tb -I$(CORE) -o build/fetch.vvp $(CORE)/memory/prefetch.v rtl/hot_cache.v rtl/split_memory.v sim/fetch_tb.sv
 	vvp build/fetch.vvp
-	iverilog -g2012 -s fetch_tb -I$(CORE) -DAO486_HP -o build/fetch-hp.vvp $(CORE)/memory/prefetch.v rtl/hp_cache.v rtl/split_memory.v sim/fetch_tb.sv
+	iverilog -g2012 -s fetch_tb -I$(CORE) -DAO486_HP -o build/fetch-hp.vvp $(CORE)/memory/prefetch.v rtl/hp_cache.v rtl/ide_read.v rtl/split_memory.v sim/fetch_tb.sv
 	vvp build/fetch-hp.vvp
 
 .PHONY: sim-hp
@@ -160,9 +166,9 @@ sim-physical:
 	vvp build/physical.vvp
 
 HP_DEFS = $(CXXFLAGS) -DMODEL -DMODEL_HP -Ibuild/hp-model -isystem $(VINC) -pthread
-build/hp-model/Vz7_pc__ALL.a: $(CPU_RTL) rtl/hp_cache.v rtl/vbe_watch.v rtl/z7_io.v $(wildcard $(CORE)/autogen/*.v)
+build/hp-model/Vz7_pc__ALL.a: $(CPU_RTL) rtl/hp_cache.v rtl/ide_read.v rtl/vbe_watch.v rtl/z7_io.v $(wildcard $(CORE)/autogen/*.v)
 	mkdir -p build/hp-model
-	verilator --cc --build -j 2 --Mdir build/hp-model $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v rtl/vbe_watch.v rtl/z7_io.v
+	verilator --cc --build -j 2 --Mdir build/hp-model $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v rtl/ide_read.v rtl/vbe_watch.v rtl/z7_io.v
 
 build/sim-direct: sim/test.cpp build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)
 	$(CXX) $(HP_DEFS) $(filter-out %.h,$^) build/hp-model/libverilated.a -o $@

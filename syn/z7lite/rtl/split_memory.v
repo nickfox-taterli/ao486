@@ -99,7 +99,11 @@ module split_memory(
 `ifdef AO486_HP
     wire to_ps, mapping, ddr_fault;
     wire [31:0] ifills, dfills, stores;
-    wire [2:0] visible = to_ps ? op : IDLE;
+    wire [8:0] ide_pos;
+    wire [31:0] ide_data;
+    wire ide_ready;
+    wire from_ide = to_ps && ide_ready;
+    wire [2:0] visible = to_ps && !ide_ready ? op : IDLE;
 `else
     reg [1:0] probe;
     wire [2:0] visible = probe == 0 ? op : IDLE;
@@ -114,9 +118,13 @@ module split_memory(
         10: host_rd_data = dhits;
         1: host_rd_data = address;
         2: host_rd_data = payload;
-        3: host_rd_data = {directory, 12'd0};
 `ifdef AO486_HP
-        default: host_rd_data = {14'd0,ddr_fault,mapping,3'd0,at_front,align_check,wp,paging,writable,user_access,size,visible};
+        3: host_rd_data = {directory, 3'd0, (op==INP || op==OUTP) ? ide_pos : 9'd0};
+`else
+        3: host_rd_data = {directory, 12'd0};
+`endif
+`ifdef AO486_HP
+        default: host_rd_data = {13'd0,1'b1,ddr_fault,mapping,3'd0,at_front,align_check,wp,paging,writable,user_access,size,visible};
 `else
         default: host_rd_data = {19'd0,at_front,align_check,wp,paging,writable,user_access,size,visible};
 `endif
@@ -129,7 +137,10 @@ module split_memory(
     wire host_finish = host_wr_en && (host_wr_reg == 3 || fast32 || fast64) && visible != IDLE;
     wire [63:0] cached;
 `ifdef AO486_HP
-    wire local_reply;
+    wire hp_reply;
+    wire [63:0] hp_data;
+    wire local_reply = hp_reply || from_ide;
+    assign cached = from_ide ? {32'd0,ide_data} : hp_data;
     wire [3:0] local_bytes;
 `else
     wire [3:0] local_bytes = size;
@@ -151,15 +162,22 @@ module split_memory(
 `ifdef AO486_HP
     // 空闲这拍先看看哪个页号可能用得上. 遇到流水线取消或仲裁改变, 缓存会自行重查.
     wire [8:0] early_index = write_do ? write_address[20:12] : read_do ? read_address[20:12] : pc[20:12];
+    // PS 在中间换设备或提前终止时, 可以从寄存器 3 读回本扇区已经取走的字节数.
+    ide_read ide(
+        .clk(clk), .rst_n(rst_n), .host_wr_en(host_wr_en), .host_wr_reg(host_wr_reg),
+        .host_wr_data(host_wr_data), .request(op==INP && address[15:0]==16'h1f0),
+        .size(size), .accept(to_ps && !killed && !cancel),
+        .ready(ide_ready), .data(ide_data), .position(ide_pos)
+    );
     hp_cache cache(
         .early_index(early_index), .early_offset(pc[11:3]),
         .clk(clk), .rst_n(rst_n), .op(op), .size(size), .address(address), .payload(payload),
         .paging(paging), .user_access(user_access), .writable(writable), .wp(wp), .align_check(align_check),
         .purge(tlbflushall_do || tlbflushsingle_do || invdcode_do || invddata_do || wbinvddata_do),
-        .killed(killed || cancel), .host_finish(host_finish),
+        .killed(killed || cancel), .host_finish(host_finish || from_ide),
         .host_wr_en(host_wr_en), .host_wr_reg(host_wr_reg), .host_wr_data(host_wr_data),
         .visible(to_ps), .mapping(mapping), .fault(ddr_fault),
-        .done(local_reply), .length(local_bytes), .answer(cached),
+        .done(hp_reply), .length(local_bytes), .answer(hp_data),
         .ddr_req(ddr_req), .ddr_rsp(ddr_rsp),
         .ihits(ihits), .dhits(dhits), .ifills(ifills), .dfills(dfills), .stores(stores)
     );
