@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := bit
 .DELETE_ON_ERROR:
 VIVADO ?= /opt/xilinx/Vivado/2024.2/bin/vivado
-PC_DIV ?= 22
+PC_DIV ?= 20
 export PC_DIV
 PC_HZ = $(shell echo $$((1000000000 / $(PC_DIV))))
 SERIAL ?=

@@ -172,6 +172,12 @@ python3 tools/check_net.py --replay ../../tests/fast/win-net/stress --system 'Wi
 python3 tools/check_net.py --replay ../../tests/fast/net/stress --system Linux
 ```
 
+## 双机包的 HP0 版
+
+`make hp` 默认设置 `HP_DIV=23`, 对应 43.478 MHz. 可用 `make hp HP_DIV=27` 复现原独立包的 37.037 MHz. GP0 和探针仍是 33.333 MHz. 用 `python3 tools/run.py info` 核对当前 PL 的实际配置. 升级版在换网口和内存前也能使用原来的 ARM 程序.
+
+新 HP0 版布通 20,641 条线, 使用 15,431 LUT, 4,307 / 4,400 个 Slice 和 39.5 BRAM. WNS +1.363 ns, WHS +0.059 ns, 22 项 DRC 警告. 128 MiB 全地址 PL 写读和 ARM 复核耗时 67.116 s. Linux 进入命令行用时 27.359 s, 8 MiB 文件读写校验共用 18.76 s. Windows 95 上报 130572 KiB, 1 MiB 倒序核对的客机和 ARM 计时分别是 2595 和 2602 ms. 关机后调试口与盘上的文本逐字节相同, 64 KiB 二进制结果通过复算. 记录见 `tests/z7hp23`. 这些时间是现场测量值.
+
 ## 实板记录
 
 下面这张表对应独立发布包的 `5a374104`. 2026-12-22 在上述 Z7-Lite 上测得, 单次时间是该次运行的观测值. `tests/fast` 放本版记录, `tests/hp` 和 `tests/pc2` 放较早的直访版和 GP0 版对照. 较早记录中 PIT 可能使用固定步长, 比较性能以 ARM 实时时间为准.

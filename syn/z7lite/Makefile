@@ -1,4 +1,6 @@
 VIVADO ?= /opt/xilinx/Vivado/2024.2/bin/vivado
+HP_DIV ?= 23
+export HP_DIV
 export TMPDIR := $(CURDIR)/build
 .PHONY: pc probe hp
 pc probe hp:

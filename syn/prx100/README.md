@@ -85,7 +85,7 @@ make run-linux RAM=64
 
 ## 移植细节
 
-`core.tcl` 单独综合 CPU 并缓存网表. 导出前清除估频时钟, 在整机阶段重新检查 CPU 引脚确实接上 pc_raw. `make bit PC_DIV=22` 的系统时钟是 1000/22 MHz. `build.tcl` 同时检查布线后的建立和保持裕量. 分频变化也会重新生成固件的时间参数. DDR 用原厂 MIG, 400 MHz CK, 100 MHz 用户接口, 一次读写 16 字节. 不需要 Quartus, Qsys 或 Nios II.
+`core.tcl` 单独综合 CPU 并缓存网表. 导出前清除估频时钟, 在整机阶段重新检查 CPU 引脚确实接上 pc_raw. `make bit` 和 `make wire-bit` 默认 `PC_DIV=20`, 系统时钟 50 MHz. 也可显式设 `PC_DIV=22` 使用 1000/22 MHz. `build.tcl` 同时检查布线后的建立和保持裕量. 分频变化也会重新生成固件的时间参数. DDR 用原厂 MIG, 400 MHz CK, 100 MHz 用户接口, 一次读写 16 字节. 不需要 Quartus, Qsys 或 Nios II.
 
 | DDR 字节范围 | 用途 |
 | --- | --- |
