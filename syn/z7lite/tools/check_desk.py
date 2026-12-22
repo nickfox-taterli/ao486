@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""通过网线检查 Go 管理台, 在两种处理器上实际输入命令, 核对客机返回的结果."""
+import argparse
+import json
+from pathlib import Path
+import re
+import statistics
+import struct
+import time
+
+from PIL import Image, ImageChops
+from check_resume import Desk
+
+ENGINES=('pl','tcg')
+MODES=('linux','dos','bench')
+CHECK='2532515601 8388608 /tmp/ram'
+TOKEN='Z7-Input-486'
+
+
+def image(d):
+    for _ in range(24):
+        raw=d.ask('frame')
+        if raw:
+            seq,w,h,x,y,xs,ys=struct.unpack_from('<I6H',raw)
+            if not seq or (x,y,xs,ys)!=(0,0,w,h) or len(raw)!=16+w*h*4:
+                raise ValueError('画面长度或尺寸不对')
+            return Image.frombytes('RGB',(w,h),raw[16:],'raw','BGRX')
+        time.sleep(.2)
+    raise TimeoutError('没有传回画面')
+
+
+def text(d,msg):
+    for i in range(0,len(msg),8):
+        d.ask('input',id=d.id,events=[dict(kind='text',code=msg[i:i+8])])
+
+
+def await_serial(d,marker,limit):
+    deadline=time.monotonic()+limit
+    while time.monotonic()<deadline:
+        s=d.ask('status')
+        if s['id']!=d.id or not s['run']:
+            raise RuntimeError(f"客机退出或切换了, {s.get('debug','')[-360:]}")
+        if marker in s['serial']:
+            return s
+        time.sleep(.12)
+    raise TimeoutError(f"等待 {marker} 超时, 收到 {s['serial'][-250:]}")
+
+
+def exercise(d,engine,mode,out):
+    name=engine+'-'+mode
+    start=time.monotonic()
+    s=d.ask('boot',id=d.id,profile=name)
+    if not s['run'] or s['id']==d.id or s['profile']['id']!=name:
+        raise ValueError('没有启动新客机')
+    d.id=s['id']
+    if mode=='linux':
+        await_serial(d,'load average:',420)
+    elif mode=='bench':
+        await_serial(d,'BENCH PASS',60)
+    else:
+        time.sleep(5)
+    t=time.monotonic()
+    meta=dict(name=name)
+    if mode!='dos':
+        meta['report_s']=round(t-start,6)
+    time.sleep(1)
+    # 把输入前后的实屏保留下来. 从 shell 读串口回执, 避免把键盘回显当成执行结果.
+    image(d).save(out/'boot.png')
+    if mode=='linux':
+        text(d,'exec 3>/dev/ttyS0; echo '+TOKEN+' >&3\n')
+        await_serial(d,TOKEN,20)
+        cmd='cat /proc/uptime >&3; dd if=/dev/zero of=/tmp/ram bs=4096 count=2048; '
+        cmd+='cksum /tmp/ram >&3; cat /proc/uptime >&3; echo DONE >&3'
+        text(d,cmd)
+        t=time.monotonic()
+        text(d,'\n')
+        await_serial(d,'DONE',600)
+        meta['elapsed_s']=round(time.monotonic()-t,6)
+        text(d,'echo '+TOKEN+'; ls -l /tmp/ram\n')
+    elif mode=='dos':
+        text(d,'echo '+TOKEN+'>C:\\Z7TEST.TXT\n')
+        time.sleep(.6)
+        text(d,'type C:\\Z7TEST.TXT\n')
+        text(d,'type C:\\Z7TEST.TXT>COM1\n')
+        await_serial(d,TOKEN,24)
+    time.sleep(1)
+    s=d.ask('status')
+    if s['id']!=d.id:
+        raise RuntimeError('读取状态时客机已经切换')
+    meta['status']=s
+    (out/'session.json').write_text(json.dumps(meta,indent=2,ensure_ascii=False)+'\n')
+    image(d).save(out/'result.png')
+    return verify(out)
+
+
+def verify(out):
+    meta=json.loads((out/'session.json').read_bytes())
+    engine,mode=meta['name'].split('-')
+    s=meta['status']
+    if not s['id'] or not s['run'] or s['board']['arch']!='arm' or s['profile']['id']!=meta['name']:
+        raise ValueError('管理台的运行目标不对')
+    if engine not in ENGINES or mode not in MODES:
+        raise ValueError('不支持的客机')
+    serial=s['serial'].replace('\r','')
+    vendor='GeniuneAO486' if engine=='pl' else 'GenuineIntel'
+    if engine=='pl' and (s['pl']['pid']!=s['pid'] or not s['pl']['hp'] or not s['pl']['run']):
+        raise ValueError('PL 进程或 HP0 状态不符')
+    if mode!='dos' and (vendor not in serial or not 0<meta['report_s']<420):
+        raise ValueError('处理器或启动时间不符')
+    if mode=='linux':
+        if 'Linux z7lite ' not in serial or 'i486' not in serial:
+            raise ValueError('Linux 启动信息不符')
+        clock=r'(\d+\.\d+) \d+\.\d+'
+        found=re.search(r'(?m)^'+TOKEN+'\n'+clock+'\n'+CHECK+'\n'+clock+'\nDONE$',serial)
+        if not found:
+            raise ValueError('串口中没有完整的 8 MiB 校验结果')
+        elapsed=meta['elapsed_s']
+        guest=float(found[2])-float(found[1])
+        if not 0<elapsed<600 or abs(guest-elapsed)>max(.7,elapsed*.15):
+            raise ValueError(f'ARM 客机和主机计时不一致, {guest} 和 {elapsed}')
+        meta['guest_s']=round(guest,3)
+    elif mode=='dos':
+        if TOKEN not in serial.splitlines():
+            raise ValueError('DOS 磁盘上的文件没从 COM1 读回来')
+    elif 'BENCH PASS' not in serial or 'BENCH FAIL' in serial:
+        raise ValueError('基准测试失败')
+    with Image.open(out/'boot.png') as a,Image.open(out/'result.png') as b:
+        if a.size!=b.size or a.width<600 or a.height<320 or len(b.getcolors(65536) or [])<2:
+            raise ValueError('实屏异常')
+        if mode!='bench' and not ImageChops.difference(a,b).getbbox():
+            raise ValueError('输入后画面没变')
+    return {k:v for k,v in meta.items() if k!='status'}
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--desk',default='z7lite:7010',metavar='HOST:PORT')
+    group=p.add_mutually_exclusive_group(required=True)
+    group.add_argument('--out',type=Path,help='在线检查, 会重新启动客机')
+    group.add_argument('--replay',type=Path,help='离线核对已有结果')
+    p.add_argument('--mode',nargs='+',choices=MODES,default=MODES)
+    p.add_argument('--cpu',nargs='+',choices=ENGINES,default=ENGINES)
+    p.add_argument('--repeat',type=int,choices=range(1,11),default=1)
+    a=p.parse_args()
+    d=Desk(a.desk) if a.out else None
+    rows=[]
+    for i in range(a.repeat):
+        for mode in a.mode:
+            for cpu in a.cpu[::(-1 if i%2 else 1)]:
+                folder=(a.out or a.replay)/f'{cpu}-{mode}-{i+1}'
+                if d:
+                    folder.mkdir(exist_ok=True,parents=True)
+                    try:
+                        row=exercise(d,cpu,mode,folder)
+                    except Exception:
+                        (folder/'error.json').write_text(json.dumps(d.ask('status'),indent=2))
+                        image(d).save(folder/'error.png')
+                        raise
+                else:
+                    row=verify(folder)
+                print(row,'PASS',flush=True)
+                rows.append(row)
+    for name in sorted({r['name'] for r in rows}):
+        values=[r for r in rows if r['name']==name]
+        print(name,len(values),'轮通过', {k:round(statistics.median(r[k] for r in values),3)
+            for k in values[0] if k.endswith('_s')})
+
+
+if __name__=='__main__':
+    main()
