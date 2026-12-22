@@ -144,27 +144,37 @@ def pairs(hz):
     page = (PRX/"net/pair.html").read_bytes()
     combinations = {}
     fallback = False
+    local_disk = {}
+    names = ("Linux", "Windows 95")
     for file in sorted((TESTS/"pairs").glob("*/pair.json")):
         record = json.loads(file.read_bytes())
         sample = record["before"]
-        kind = "hp" if sample["ps"]["hp"] else "pc"
-        if sample["prx"]["hz"] != hz["wire"] or sample["ps"]["hz"] != hz[kind]:
+        ps,prx=sample["ps"],sample["prx"]
+        tcg=ps.get("gp0",False)
+        engine="tcg" if tcg else "pl"
+        kind="hp" if tcg or ps["hp"] else "pc"
+        bit="packed" if "packed" in prx else "wire"
+        if prx["hz"] != hz[bit] or ps["hz"] != hz[kind]:
             raise ValueError(f"运行频率和布线报告不同, {file}")
         row = record["probes"][0]
         a, b = row["system"], row["peer"]["system"]
-        if kind == "hp" and sample["prx"]["ram"] == 224 and sample["ps"]["ram"] == 128:
-            combinations[a,b] = len(record["inputs"])
-        if kind == "pc" and a == b == "Linux" and sample["ps"]["ram"] == 32:
-            fallback = len(record["inputs"]) >= 32
+        n = len(record["inputs"])
+        if kind=="hp" and prx["ram"]==224 and ps["ram"]==128 and bit=="wire":
+            combinations[engine,a,b]=max(n,combinations.get((engine,a,b),0))
+        if bit=="packed" and kind=="hp" and a=="Windows 95" and prx["ram"]==32 and ps["ram"]==128:
+            local_disk[engine,b]=max(n,local_disk.get((engine,b),0))
+        if kind=="pc" and a==b=="Linux" and ps["ram"]==32 and n>=32:
+            fallback=True
         with redirect_stdout(io.StringIO()):
             pair_trace.evidence(file.parent, page=page)
-        n = len(record["inputs"])
-        print(f"{file.parent.name}  {a} / {b}, {n} 轮, {n*1024} 次交换, {2*n+3} 条 TCP 连接")
-    names = ("Linux", "Windows 95")
+        print(f"{file.parent.name}  {a} / {b} ({engine}), {n} 轮, {n*1024} 次交换, {2*n+3} 条 TCP 连接")
     if not fallback:
         raise ValueError("未找到 32 MiB GP0 备选版的互测记录")
-    if any(combinations.get((a,b), 0) < (2048 if a == b else 96) for a in names for b in names):
-        raise ValueError("缺少 224 和 128 MiB 下的 Linux 与 Windows 95 互测记录")
+    for engine in ("pl","tcg"):
+        if any(combinations.get((engine,a,b),0)<(2048 if a==b else 96) for a in names for b in names):
+            raise ValueError(f"{engine} 缺少 224 和 128 MiB 下的 Linux 与 Windows 95 互测记录")
+        if any(local_disk.get((engine,b),0)<96 for b in names):
+            raise ValueError(f"{engine} 缺少板内盘 Win95 和两套 Z7 客机的实测记录")
 
 
 if __name__ == "__main__":
