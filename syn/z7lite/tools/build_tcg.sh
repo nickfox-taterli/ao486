@@ -93,8 +93,11 @@ z7_patch() {
     fi
 }
 z7_patch a9
-# 单页更新仍要标记显存和迁移, 但可以共用一次读锁.
-z7_patch dirty
+# 单页写入仍要原子标记显存和迁移. 后一份改动也覆盖了前一份里的几行.
+if ! grep -q 'bool z7_write_rcu' accel/tcg/cputlb.c; then
+    z7_patch dirty
+fi
+z7_patch write
 # 固定地址的翻译块失效时可以保留跳转表里的其他项.
 z7_patch pc
 # 让同一条缓存行容纳更多跳转指针, 两种寻址方式都要核对完整地址.

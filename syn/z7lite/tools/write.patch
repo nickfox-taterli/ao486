@@ -1,0 +1,45 @@
+--- a/accel/tcg/cputlb.c
++++ b/accel/tcg/cputlb.c
+@@ -1336,11 +1336,16 @@
+     trace_memory_notdirty_write_access(mem_vaddr, ram_addr, size);
+
+-    if (!cpu_physical_memory_get_dirty_flag(ram_addr, DIRTY_MEMORY_CODE)) {
++    /* 在 cpu_exec 里已经拿着读锁. 直接查页表, 免得每次写都重复增减两次层数.
++     * 其他入口没拿锁时走原来的查询, 失效处理跳出翻译块也不会漏掉解锁. */
++    bool z7_write_rcu = get_ptr_rcu_reader()->depth != 0;
++    bool dirty = z7_write_rcu ? z7_page_bit(ram_addr, DIRTY_MEMORY_CODE)
++                              : cpu_physical_memory_get_dirty_flag(ram_addr, DIRTY_MEMORY_CODE);
++
++    if (!dirty) {
+         tb_invalidate_phys_range_fast(ram_addr, size, retaddr);
+     }
+
+-    /* 单页里反复写代码旁边的数据, 不必每个字都走区间循环.
+-     * 仍然原子置位. 可能退出当前翻译块的失效处理要留在读锁之外. */
+-    if (likely(size && size <= TARGET_PAGE_SIZE - (ram_addr & (TARGET_PAGE_SIZE - 1)))
++    if (likely(z7_write_rcu && size &&
++               size <= TARGET_PAGE_SIZE - (ram_addr & (TARGET_PAGE_SIZE - 1)))
+         && !xen_enabled()) {
+         unsigned long page = ram_addr >> TARGET_PAGE_BITS;
+@@ -1349,5 +1354,4 @@
+         DirtyMemoryBlocks *vga, *migration;
+
+-        RCU_READ_LOCK_GUARD();
+         migration = qatomic_rcu_read(&ram_list.dirty_memory[DIRTY_MEMORY_MIGRATION]);
+         vga = qatomic_rcu_read(&ram_list.dirty_memory[DIRTY_MEMORY_VGA]);
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -746,5 +746,12 @@
+             }
+         }
+-        skip = find_next_bit(p->z7_code, off + size, off) >= off + size;
++        /* 这个字装得下时, 一次掩码就能确认这些字节有没有指令. 跨字仍查整段. */
++        unsigned bit = off % BITS_PER_LONG;
++        if (likely(size <= BITS_PER_LONG - bit)) {
++            unsigned long mask = (~0UL >> (BITS_PER_LONG - size)) << bit;
++            skip = !(p->z7_code[off / BITS_PER_LONG] & mask);
++        } else {
++            skip = find_next_bit(p->z7_code, off + size, off) >= off + size;
++        }
+     }
+     page_unlock(p);
