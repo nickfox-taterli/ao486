@@ -11,14 +11,14 @@ BUILD = Path(__file__).resolve().parents[1]/'build'
 STARTUP = 'WINDOWS/Start Menu/Programs/StartUp'
 
 
-def prepare(source, output, web=False, lba=None, startup=STARTUP, prx=False, prx_test=False, compare=False):
+def prepare(source, output, web=False, lba=None, startup=STARTUP, prx=False, prx_test=False, compare=False, mandel=False):
     lba = partition(source, lba)
     startup = startup.strip('/')
     if not startup or any(c in startup for c in '*?:'):
         raise ValueError('请用从 C 盘根目录算起的启动组路径')
     target = f'::/{startup}/'
-    if compare:
-        name = 'RACE.EXE'
+    if compare or mandel:
+        name = 'MANDEL.EXE' if mandel else 'RACE.EXE'
         folder = BUILD
     elif prx or prx_test:
         name = 'PRXPAIR.EXE' if prx else 'PRXTEST.EXE'
@@ -38,7 +38,7 @@ def prepare(source, output, web=False, lba=None, startup=STARTUP, prx=False, prx
     with output.open('xb') as dst:
         with source.open('rb') as src:
             shutil.copyfileobj(src, dst, 1024*1024)
-    programs = ('Z7WEB.EXE', 'Z7TEST.EXE', 'PRXPAIR.EXE', 'PRXTEST.EXE', 'RACE.EXE')
+    programs = ('Z7WEB.EXE', 'Z7TEST.EXE', 'PRXPAIR.EXE', 'PRXTEST.EXE', 'RACE.EXE', 'MANDEL.EXE')
     results = FILES + ('PRXLOG.TXT','PRXDATA.BIN','RACELOG.TXT','RACEDATA.BIN')
     for path in [target+f for f in programs] + ['::/'+f for f in results]:
         exists = subprocess.run(['mdir','-i',device,path], stdout=subprocess.DEVNULL,
@@ -62,10 +62,11 @@ def main():
     mode.add_argument('--web',action='store_true',help='启动 Z7 网页服务, Win95 先配 DHCP')
     mode.add_argument('--prx',action='store_true',help='启动 PRX100 联调程序, Win95 先配 192.0.2.86/24')
     mode.add_argument('--prx-test',action='store_true',help='启动 PRX100 Win32 读写自检')
+    mode.add_argument('--mandel',action='store_true',help='启动 640x384 定点渲染, 桌面先配为 1024x768x32')
     mode.add_argument('--compare',action='store_true',help='启动 486 计时和真彩色检查, 磁盘先配好 32 位色')
     args = p.parse_args()
     try:
-        prepare(args.source,args.output,args.web,args.lba,args.startup,args.prx,args.prx_test,args.compare)
+        prepare(args.source,args.output,args.web,args.lba,args.startup,args.prx,args.prx_test,args.compare,args.mandel)
     except (ValueError, OSError, subprocess.CalledProcessError) as e:
         raise SystemExit(str(e)) from None
 

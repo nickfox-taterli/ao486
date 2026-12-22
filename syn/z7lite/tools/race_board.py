@@ -13,6 +13,8 @@ import time
 D = Path('/dev/shm/ao486')
 PORT = '8086'
 MARKS = ['START','ALU','MEMORY','DISK','RGB','END','DATA','PASS']
+ROW_MARKS = [f'ROW{n}' for n in range(16,385,16)]
+DRAW_MARKS = ['START','DRAW',*ROW_MARKS,'DATA','PASS']
 
 
 def capture(path):
@@ -60,6 +62,7 @@ def run(args):
     monitor=D/'timing.qmp'
     monitor.unlink(missing_ok=True)
     start=time.monotonic()
+    marks=DRAW_MARKS if args.mandel else MARKS
     times={}
     pending=b''
     log=D/'race.log'
@@ -87,7 +90,9 @@ def run(args):
                     print(t,msg,flush=True)
                     if msg.startswith('RACE '):
                         field=msg.split()[1]
-                        if field in MARKS+['FAIL']:
+                        if field in marks+['FAIL']:
+                            if field in times:
+                                raise RuntimeError(f'重复的客机计时标记 {field}')
                             times[field]=t
                         if field=='DATA':
                             result['report']=msg
@@ -105,7 +110,7 @@ def run(args):
                     raise RuntimeError('这份状态来自另一次启动')
                 (D/'race.vga').write_bytes((D/'vga').read_bytes())
             (D/'race.json').write_text(json.dumps(result,indent=2)+'\n')
-            if list(times)!=MARKS:
+            if list(times)!=marks:
                 raise RuntimeError('没有收全 486 报告, 请检查日志和画面')
             print('Win95 PASS')
         finally:
@@ -124,6 +129,7 @@ if __name__=='__main__':
     parser.add_argument('--ram',type=int,default=128)
     parser.add_argument('--vbe-hp',action='store_true',help='让 PL 直接访问 8 MiB 线性显存')
     parser.add_argument('--a9',action='store_true',help='使用单独构建的 A9 版 QEMU')
+    parser.add_argument('--mandel',action='store_true',help='按渲染行号记录进度')
     parser.add_argument('--tb',type=int,choices=(0,8,16,32,64,96,128),default=0,
                         help='TCG 翻译缓存的 MiB 数, 0 采用默认值')
     args=parser.parse_args()
