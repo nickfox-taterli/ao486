@@ -216,14 +216,7 @@ func (c *controls) combo(codes []string) error {
 		}
 		return c.command("send-key", message{"keys": v, "hold-time": 150})
 	}
-	var batch []event
-	for _, k := range codes {
-		batch = append(batch, event{Kind: "down", Code: k})
-	}
-	for i := len(codes) - 1; i >= 0; i-- {
-		batch = append(batch, event{Kind: "up", Code: codes[i]})
-	}
-	return c.events(batch)
+	return c.stroke(codes, 72*time.Millisecond)
 }
 
 func (c *controls) events(batch []event) error {
@@ -233,6 +226,10 @@ func (c *controls) events(batch []event) error {
 	for _, e := range batch {
 		switch e.Kind {
 		case "reset":
+		case "text":
+			if len(batch) != 1 {
+				return errors.New("请单独发送文字")
+			}
 		case "combo":
 			codes := strings.Fields(e.Code)
 			if len(codes) < 1 || len(codes) > 4 || len(batch) != 1 {
@@ -260,6 +257,8 @@ func (c *controls) events(batch []event) error {
 	}
 	for _, e := range batch {
 		switch e.Kind {
+		case "text":
+			return c.typeText(e.Code)
 		case "combo":
 			return c.combo(strings.Fields(e.Code))
 		case "down", "up":

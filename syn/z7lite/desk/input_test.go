@@ -35,3 +35,39 @@ func TestInput(t *testing.T) {
 		t.Fatal("仍有按键未松开")
 	}
 }
+
+func TestText(t *testing.T) {
+	for ch := byte(0); ch < 128; ch++ {
+		v := keycodes(ch)
+		if (len(v) > 0) != (ch >= 32 && ch <= 126 || ch == '\t' || ch == '\n') {
+			t.Fatal(ch, v)
+		}
+		for _, name := range v {
+			if keys[name].name == "" {
+				t.Fatal(ch, v)
+			}
+		}
+	}
+	for _, pair := range []struct {
+		ch    byte
+		last  string
+		shift bool
+	}{
+		{'A', "KeyA", true}, {'!', "Digit1", true}, {'/', "Slash", false}, {'~', "Backquote", true},
+		{'|', "Backslash", true}, {'"', "Quote", true}, {'?', "Slash", true},
+	} {
+		v := keycodes(pair.ch)
+		if v[len(v)-1] != pair.last || (v[0] == "ShiftLeft") != pair.shift {
+			t.Fatal(pair, v)
+		}
+	}
+	c := controls{}
+	for _, batch := range [][]event{
+		{{Kind: "text", Code: "abc中文"}}, {{Kind: "text", Code: "12345678901234567"}},
+		{{Kind: "text", Code: "1"}, {Kind: "reset"}}, {{Kind: "text", Code: ""}},
+	} {
+		if err := c.events(batch); err == nil || len(c.pressed) > 0 {
+			t.Fatal(batch, err)
+		}
+	}
+}
