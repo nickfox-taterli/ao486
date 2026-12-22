@@ -33,6 +33,7 @@ function picked(){return profiles.find(p=>p.id===$('profile').value);}
 function setButtons(){
   const p=picked();
   $('stop').disabled=menuBusy||!state.run;
+  scores(state);
   $('boot').disabled=menuBusy||!p||!!p.missing;
   $('save').hidden=!(state.run&&state.profile?.canSave);
   $('save').disabled=menuBusy;
@@ -81,6 +82,46 @@ function stats(s){
     const dt=document.createElement('dt'),dd=document.createElement('dd');
     dt.textContent=a;dd.textContent=b;return [dt,dd];
   }));
+}
+let scoreKey='';
+function scores(s){
+  const group=s.scores;
+  $('scores').hidden=!group;
+  if(!group){scoreKey='';return;}
+  const cpu=s.profile.cpu,mode=s.profile.mode,win=mode==='test';
+  const other=cpu==='pl'?'tcg':'pl';
+  const available=profiles.some(p=>p.id===other+'-'+mode&&!p.missing);
+  $('other').disabled=menuBusy||!available;
+  const key=[s.id,s.run,group.pl?.id,group.tcg?.id,s.benchError].join('/');
+  if(key===scoreKey)return;
+  scoreKey=key;
+  text('other','切换到 '+modeName(other)+' 测试');
+  text('timing',win?'Windows 95':'486 基准测试');
+  const done=group[cpu]?.id===s.id;
+  text('progress',s.benchError||(!done?(s.run?'正在等客机完成测试…':'测试已中止'):
+    group[other]?'已取得两种核心的结果, 绿色标出耗时较短的一项.':available?'当前核心已通过, 可以换另一种核心继续对测.':'当前核心已通过, 另一个核心缺少启动文件.'));
+  $('progress').className=s.benchError?'bad':'';
+  const names=win?['进入测试程序','整数运算','内存校验','文件读写','RGB 绘制','开机到完成']:
+    ['进入测试程序','整数运算','2 KiB 写入校验','2 KiB 读取','256 KiB 写入校验','256 KiB 读取','开机到完成'];
+  function fields(row){
+    return row?[row.boot_ms,...row.items_ms,row.total_ms]:[];
+  }
+  const a=fields(group.pl),b=fields(group.tcg);
+  $('results').replaceChildren(...names.map((name,i)=>{
+    const tr=document.createElement('tr'),label=document.createElement('th');
+    label.scope='row';label.textContent=name;tr.append(label);
+    const wall=i===0||i===names.length-1;
+    const display=x=>wall?(x/1000).toFixed(2):x.toFixed(win?0:2);
+    for(const [x,y] of [[a[i],b[i]],[b[i],a[i]]]){
+      const td=document.createElement('td');
+      td.textContent=x==null?'—':display(x)+(wall?' s':' ms');
+      if(x!=null&&y!=null&&Number(display(x))<Number(display(y)))td.className='less';
+      tr.append(td);
+    }
+    return tr;
+  }));
+  text('method',(win?'分项取自 Win95 程序, 128 MiB, 1024 × 768 × 32 位.':'分项取五轮 PIT 计时的中位数, 32 MiB, 运行时重复读写指定范围.')+
+    ' 首行和末行用 A9 时钟估算, 从客机启动算起. 每列保留该核心最近一次通过的成绩, 重启管理台后清空.');
 }
 function update(s){
   if(state.id!==s.id){
@@ -185,6 +226,11 @@ $('profile').onchange=setButtons;
 $('boot').onclick=()=>change($('profile').value);
 $('stop').onclick=()=>change('stop');
 $('save').onclick=()=>change('save');
+$('other').onclick=async()=>{
+  const next=state.profile.cpu==='pl'?'tcg':'pl',mode=state.profile.mode;
+  await change(next+'-'+mode);
+  if(state.profile?.id===next+'-'+mode)select(next,mode);
+};
 for(const id of ['serial','debug'])$(id).onclick=()=>{tab=id;showLog();$('log').scrollTop=$('log').scrollHeight;};
 
 // 保持按下, 移动和释放的先后次序. 大幅度移动拆成 8042 能表示的相对距离.

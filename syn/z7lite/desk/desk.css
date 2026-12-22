@@ -96,3 +96,15 @@ dialog form{justify-content:flex-end;gap:10px}
 @media(max-width:580px){.wrap{padding:0 12px}aside{grid-template-columns:100%}header .wrap{gap:10px}.brand{font-size:20px;gap:8px}.brand svg{width:26px}.board{font-size:13px;padding-left:10px}#clock{display:none}article{padding:12px}.bar{margin-top:12px;gap:5px}h1{font-size:16px}.top{gap:8px;margin-bottom:10px}#active,#size{font-size:11px}#active{padding:4px 5px}.bar button{font-size:12px;padding:0 8px}.hint{font-size:12px}.quick{margin-top:8px}.chip{font-size:18px}}
 
 #save{width:100%;margin-bottom:10px;color:#006956;background:#eff8f5;border-color:#aacfc6}
+#scores{grid-column:1/-1;min-width:0}
+#scores .logtop{gap:10px}
+#scores button{color:var(--main);font-size:14px}
+#scores p{font-size:13px;line-height:1.6;color:var(--dim);margin-top:12px}
+#scores .bad{color:#a33c21}
+#scores table{font-size:14px;width:100%;border-collapse:collapse;margin-top:12px;table-layout:fixed}
+#scores th,#scores td{border-bottom:1px solid #e2e9e8;padding:10px 12px;text-align:right;font:14px var(--mono)}
+#scores th:first-child{text-align:left;font:14px var(--sans)}
+#scores thead th{font-weight:650;background:#eef4f2}
+#scores tbody tr:last-child td{font-weight:700}
+#scores td.less{color:var(--main);font-weight:650;background:#e7f6f1}
+@media(max-width:580px){#scores th,#scores td,#scores th:first-child{padding:9px 3px;font-size:12px}#scores button{font-size:12px;padding:0 8px}}

@@ -56,6 +56,12 @@
       <dl id="stats"></dl>
     </section>
   </aside>
+  <section id="scores" hidden>
+    <div class="logtop"><h2>实板对测</h2><button id="other" type="button">切换核心</button></div>
+    <p id="progress" role="status"></p>
+    <table><thead><tr><th scope="col" id="timing">用时</th><th scope="col">PL · ao486</th><th scope="col">PS · TCG</th></tr></thead><tbody id="results"></tbody></table>
+    <p id="method"></p>
+  </section>
   <section class="logs">
     <div class="logtop"><h2>运行记录</h2><div class="tabs"><button id="serial" aria-pressed="true">COM1</button><button id="debug" aria-pressed="false">调试输出</button></div></div>
     <pre id="log" tabindex="0">等待串口数据</pre>
