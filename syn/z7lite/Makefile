@@ -235,3 +235,11 @@ build/z7web.exe: guest/winweb.c guest/request.h guest/exchange.h build/index.obj
 		-nostdlib -mwindows -Wl,-e,_start,--major-subsystem-version,4,--minor-subsystem-version,0 \
 		-Wl,--major-os-version,4,--minor-os-version,0,--disable-dynamicbase,--disable-nxcompat \
 		-Wl,--no-insert-timestamp -s -o $@ $< build/index.obj -lwsock32 -lgdi32 -lkernel32 -luser32
+
+# 同一张引导盘给硬核上的 TCG 和 PL 上的 ao486, 计时仍然用客机自己的 8254.
+build/compare.img: ../prx100/boot/bench.S
+	mkdir -p build
+	as --32 --defsym COMPARE=1 -o build/compare.o $<
+	ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ build/compare.o
+	test "$$(stat -c %s $@)" = 2048
+	truncate -s 516096 $@

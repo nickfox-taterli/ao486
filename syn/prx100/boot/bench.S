@@ -139,12 +139,21 @@ run:
     hlt
     xorl %eax,%eax
     cpuid
+.ifdef COMPARE
+    /* 同盘测 A9 上的 TCG 时保留真实厂商字符串, 也不放宽原验收盘的检查. */
+    movl %ebx,vendor
+    movl %edx,vendor+4
+    movl %ecx,vendor+8
+    movw $model,%si
+    call puts
+.else
     cmpl $0x696e6547,%ebx
     jne failed
     cmpl $0x41656e75,%edx
     jne failed
     cmpl $0x3638344f,%ecx
     jne failed
+.endif
     movb $0x0b,color
     movw $title,%si
     call puts
@@ -270,6 +279,11 @@ failed:
     call puts
     jmp halt
 
+.ifdef COMPARE
+model:    .ascii "CPUID "
+vendor:   .ascii "            "
+          .asciz "\r\n"
+.endif
 title:    .ascii "AO486 BENCH 1   /   x86 real mode   /   PIT 1193182 Hz\r\n\r\n"
           .ascii "ALU    524288 rounds of ROL, XOR, ADD, DEC, JNZ\r\n"
           .ascii "W+V    256 KiB write + reverse verify    R    256 KiB read + sum\r\n\r\n"
