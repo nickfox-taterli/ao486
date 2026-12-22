@@ -68,6 +68,12 @@ now:
     shll $16,%edx
     movw %ax,%dx
     movl %edx,%eax
+.ifdef COMPARE
+    /* TCG 偶尔先让计数器绕回, 再把 IRQ0 送给客机. 等高位补上, 别把负数印成 42 亿. */
+    cmpl previous,%eax
+    jb now
+    movl %eax,previous
+.endif
     ret
 start:
     call now
@@ -280,6 +286,7 @@ failed:
     jmp halt
 
 .ifdef COMPARE
+previous: .long 0
 model:    .ascii "CPUID "
 vendor:   .ascii "            "
           .asciz "\r\n"
