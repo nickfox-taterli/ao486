@@ -34,14 +34,14 @@ footer{font:13px var(--mono);margin-top:20px;flex-wrap:wrap;color:var(--dim)}
 <main>
 <header><strong>ao486 <small>/ Z7-Lite</small></strong><span id=state>等待客机响应</span></header>
 <h1>486 客机在线测试</h1>
-<p>这页由板上的 486 客机 通过 NE2000 发出. 浏览器会独立核对每次返回的数据.</p>
+<p>这页由板上的 486 客机通过 NE2000 发出. 浏览器会独立核对每次返回的数据.</p>
 <div class=grid>
 <div><label>处理器标识</label><b id=cpu>…</b></div>
 <div><label id=system>运行系统</label><b id=kernel>…</b></div>
 <div><label>客机总内存</label><b id=ram>…</b></div>
 </div>
 <section>
-<div><h2>PL 与 ARM 端口往返</h2>
+<div><h2 id=route>PL 与 ARM 端口往返</h2>
 <div class=row><span>OUT <code id=seed>--------</code></span> <span>IN <code id=answer>--------</code></span></div>
 <output id=link>客机准备中</output></div>
 <button id=probe>重新测试</button>
@@ -73,6 +73,9 @@ async function run(type){
       }
       el("seed").textContent=hex(seed); el("answer").textContent=d.answer;
       if(!d.ok||d.count!==1024||d.seed!==hex(seed)||d.answer!==hex(v))throw Error("端口数据不符");
+      if(d.machine!=="i486"||!["GenuineIntel","GeniuneAO486"].includes(d.vendor))throw Error("未知的客机处理器");
+      const soft=d.vendor==="GenuineIntel";
+      el("route").textContent=soft?"A9 TCG 发起, PL 计算":"PL ao486 发起, ARM 计算";
       el("cpu").textContent=d.vendor;
       el("ram").textContent=d.ram_kib.toLocaleString()+" KiB";
       el("system").textContent=d.system;

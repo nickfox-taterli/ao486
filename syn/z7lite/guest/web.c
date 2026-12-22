@@ -1,4 +1,4 @@
-/* 这段程序在 486 上跑. 收包走 Linux 自带的 NE2000 驱动, 端口运算由 ARM 答复. */
+/* 这段程序在 486 上跑. 收包走 Linux 自带的 NE2000 驱动, 端口运算交给另一侧. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>

@@ -143,7 +143,7 @@ void start(void) {
     __asm__ volatile ("cpuid" : "=a"(leaf), "=b"(cpu[0]), "=d"(cpu[1]), "=c"(cpu[2]) : "a"(0));
     __asm__ volatile ("cpuid" : "=a"(leaf) : "a"(1) : "ebx","ecx","edx");
     if (((leaf>>8)&15)!=4 || read_port(0x4860)!=0x3031375au) {
-        MessageBoxA(NULL,"Requires ao486 on Z7-Lite.","Z7 Web",MB_ICONERROR);
+        MessageBoxA(NULL,"Requires Z7-Lite 486 ports.","Z7 Web",MB_ICONERROR);
         ExitProcess(1);
     }
     OSVERSIONINFOA os;
@@ -158,7 +158,9 @@ void start(void) {
     wc.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);
     wc.lpszClassName="Z7Web";
     RegisterClassA(&wc);
-    HWND win=CreateWindowA("Z7Web","ao486    /    Z7-Lite    /    HTTP server",
+    const char *caption=lstrcmpA((char *)cpu,"GenuineIntel") ?
+        "Z7-Lite    /    PL ao486 + ARM    /    HTTP" : "Z7-Lite    /    A9 TCG + PL    /    HTTP";
+    HWND win=CreateWindowA("Z7Web",caption,
         WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,119,112,400,220,NULL,NULL,wc.hInstance,NULL);
     if (!win) ExitProcess(1);
     char title[128];

@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-/* 两个客机都让同一段 486 代码走 PL 的 IN 和 OUT. 初值由浏览器决定. */
+/* 两种核心跑同一段 IN 和 OUT. 哪边跑 486, 就交给另一边算. 初值由浏览器决定. */
 typedef struct {
     uint32_t value, count, ms;
     int ok;
