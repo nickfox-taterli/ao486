@@ -15,12 +15,14 @@ module z7_pc #(parameter DIVIDER=27) (
     wire [31:0] reply;
 `ifdef AO486_HP
     wire [31:0] ps_answer, ps_count;
-    wire video_dirty, ps_ready;
+    wire video_dirty, video_saved, ps_ready;
+    wire [5:0] video_first, video_last;
     z7_io ports(.clk(clk), .rst_n(rst_n), .run(run),
         .wr_en(wr_en), .wr_reg(wr_reg), .wr_data(wr_data),
         .answer(ps_answer), .count(ps_count), .ready(ps_ready));
     vbe_watch screen(.clk(clk), .run(run), .clear(wr_en && wr_reg==14),
-        .req(ddr_req), .rsp(ddr_rsp), .dirty(video_dirty));
+        .req(ddr_req), .rsp(ddr_rsp), .dirty(video_dirty),
+        .saved(video_saved), .first(video_first), .last(video_last));
 `endif
     always @(posedge clk) begin
         if(!rst_n) run <= 0;
@@ -62,7 +64,7 @@ module z7_pc #(parameter DIVIDER=27) (
         12: rd_data = run ? reply : ps_count;
         13: rd_data = run ? reply : {31'd0,ps_ready};
         // 最低位由顶层接 HP0 忙信号. CPU 停下时保留旧版寄存器的读法.
-        14: rd_data = run ? {16'h5642,14'd0,video_dirty,1'b0} : 0;
+        14: rd_data = run ? {16'h5642,1'b1,video_last,video_first,video_saved,video_dirty,1'b0} : 0;
         15: rd_data = 1000000000/DIVIDER;
 `else
         8: rd_data = 32'h5a374102;
