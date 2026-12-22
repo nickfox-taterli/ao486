@@ -1,0 +1,51 @@
+--- a/include/ui/console.h
++++ b/include/ui/console.h
+@@ -476,3 +476,5 @@
+                                       Error **errp);
+
++void z7_input_refresh(void);
++
+ #endif
+--- a/ui/console.c
++++ b/ui/console.c
+@@ -62,4 +62,5 @@
+     QEMUTimer *gui_timer;
+     uint64_t last_update;
++    uint64_t z7_active_until;
+     uint64_t update_interval;
+     bool refreshing;
+@@ -80,4 +81,17 @@
+ static void dpy_set_ui_info_timer(void *opaque);
+
++/* 管理台走 QMP 送键鼠, 没有 VNC 客户端输入包来唤醒刷新. */
++void z7_input_refresh(void)
++{
++    DisplayState *ds = display_state;
++    uint64_t now;
++
++    if (ds && ds->gui_timer) {
++        now = qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
++        ds->z7_active_until = now + 1500;
++        timer_mod_anticipate(ds->gui_timer, now + 14);
++    }
++}
++
+ static void gui_update(void *opaque)
+ {
+@@ -97,4 +111,8 @@
+             interval = dcl_interval;
+         }
++    }
++    /* 先跟上这次输入. 空下来后照常放慢, 别让静止桌面一直占着 A9. */
++    if (qemu_clock_get_ms(QEMU_CLOCK_REALTIME) < ds->z7_active_until) {
++        interval = MIN(interval, GUI_REFRESH_INTERVAL_DEFAULT);
+     }
+     if (ds->update_interval != interval) {
+--- a/ui/input.c
++++ b/ui/input.c
+@@ -352,4 +352,5 @@
+
+     trace_input_event_sync();
++    z7_input_refresh();
+
+     QTAILQ_FOREACH(s, &handlers, node) {

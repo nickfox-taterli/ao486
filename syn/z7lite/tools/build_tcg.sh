@@ -71,6 +71,10 @@ cd qemu
 if ! grep -q vmstate_vga_isa hw/display/vga-isa.c; then
     patch -p1 --batch <"$root/tools/isa-vga.patch"
 fi
+# 键鼠是从 QMP 发进去的, 也得告诉显示端这时别休眠.
+if ! grep -q z7_input_refresh ui/input.c; then
+    patch -p1 --batch <"$root/tools/refresh.patch"
+fi
 # 只有显式加入 -device z7-io 时才去映射 GP0. 平常的快照和对照测试仍走原设备.
 if ! grep -q 'z7io.c' hw/net/meson.build; then
     patch -p1 --batch <"$root/tools/z7io.patch"
