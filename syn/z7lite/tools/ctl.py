@@ -19,19 +19,27 @@ sys.path.pop(0)
 
 # 这个小助手在 PS 上用系统 Python 执行. 文件名固定, 不需要额外的服务进程.
 PIPE = """
-import socket, sys, zlib, struct
+import socket, sys, zlib, struct, fcntl
 from pathlib import Path
 root=Path(sys.argv[1])
 sock=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
 sock.settimeout(1)
 stamp=None
+
+def picture():
+    with (root/'vga').open('rb') as f:
+        # 真彩色窗口有时只换几行, 取完数据就放开锁, 压缩不挡写屏.
+        fcntl.flock(f,fcntl.LOCK_SH)
+        raw=f.read()
+    return zlib.compress(raw,1)
+
 for line in sys.stdin.buffer:
     action=line.rstrip()
     try:
         if action==b'changed':
             vga=root/'vga'
             latest=vga.stat().st_mtime_ns
-            data=zlib.compress(vga.read_bytes(),1) if stamp!=latest else b''
+            data=picture() if stamp!=latest else b''
             stamp=latest
         elif action==b'cursor':
             data=str((root/'com1').stat().st_size).encode()
@@ -41,8 +49,7 @@ for line in sys.stdin.buffer:
                 stream.seek(int(pos))
                 data=stream.read()
         elif action in (b'status',b'vga',b'text',b'com1'):
-            data=(root/action.decode()).read_bytes()
-            if action==b'vga': data=zlib.compress(data,1)
+            data=picture() if action==b'vga' else (root/action.decode()).read_bytes()
         else:
             sock.sendto(bytes.fromhex(action.decode()),str(root/'input'))
             data=b''

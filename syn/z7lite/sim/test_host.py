@@ -144,6 +144,13 @@ class Reports(unittest.TestCase):
             for broken in (buf[:-1], buf+b'\0', buf[:4], buf[:12]+bytes(4)+buf[16:]):
                 with self.assertRaises(ValueError):
                     render(broken)
+        for seq,top,n in [(1,0,1),(0,0,1),(1,0,0),(1,1,1)]:
+            local=b'VBR1'+buf[4:16]+struct.pack('<QII',seq,top,n)+buf[16:]
+            if (seq,top,n)==(1,0,1):
+                self.assertEqual(render(local).tobytes(),image.tobytes())
+            else:
+                with self.assertRaises(ValueError):
+                    render(local)
         # 文本显存碰巧以 VBE1 开头时仍要按老快照处理.
         self.assertEqual(render(b'VBE1'+bytes(262997)).size, (640, 400))
 

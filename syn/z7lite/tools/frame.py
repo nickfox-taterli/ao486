@@ -13,6 +13,13 @@ def render_vbe(data):
     if depth not in modes or not 0 < width <= 1600 or not 0 < height <= 1200:
         raise ValueError("VBE 模式超出范围")
     start = 784 if depth == 8 else 16
+    if data[:4]==b'VBR1':
+        if depth!=32 or len(data)<32:
+            raise ValueError("缺少真彩色行信息")
+        seq,top,n=struct.unpack_from('<QII',data,16)
+        if not seq or not n or top+n>height:
+            raise ValueError("真彩色快照没写完或行数不对")
+        start=32
     if len(data) != start + width*height*((depth+7)//8):
         raise ValueError("VBE 快照长度不对")
     if depth == 8:
@@ -23,7 +30,7 @@ def render_vbe(data):
 
 
 def render(data):
-    if len(data) != 263001 and data[:4] == b'VBE1':
+    if len(data) != 263001 and data[:4] in (b'VBE1',b'VBR1'):
         return render_vbe(data)
     if len(data) != 263001:
         raise ValueError("VGA 快照长度不对")
