@@ -40,14 +40,18 @@ def debug_report(console):
         return report
 
 
-def live(folder, device):
+def live(folder, device, serial=None):
     import ide_host
     import pcctl
     folder.mkdir(exist_ok=True, parents=True)
     start = time.monotonic()
     console = bytearray()
-    with ide_host.Client(ide_host.SOCKET) as board:
+    source = pcctl.Board(serial, 0) if serial else ide_host.Client(ide_host.SOCKET)
+    with source as board:
+        local = board.register(0) & 32
         while time.monotonic()-start < 240:
+            if local:
+                pcctl.packed.info(board)
             data, overflow = pcctl.read_console(board)
             if overflow:
                 raise RuntimeError("串口溢出, 请重新启动验收")
@@ -101,17 +105,20 @@ def check(image, lba=None, out=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path, nargs="?", help="原始硬盘镜像或已提取结果的目录")
-    parser.add_argument("--live", type=Path, help="通过供盘进程读现场报告, 写入这个目录")
+    parser.add_argument("--live", type=Path, help="读现场报告, 写入这个目录")
+    parser.add_argument("--serial", help="直接使用指定的下载器, 默认从供盘进程读取")
     parser.add_argument("--device", help="读现场报告后再保存 HDMI 采集图")
     parser.add_argument("--out", type=Path, help="核对同一轮的现场报告并提取两个自检文件")
     parser.add_argument("--lba", type=int)
     args = parser.parse_args()
     if bool(args.live) == bool(args.image) or (args.device and not args.live):
         parser.error("用 --live 记录现场或给出镜像, 只有记录现场时需要 --device")
+    if args.serial and not args.live:
+        parser.error("--serial 只能用于 --live")
     if (args.live or args.image.is_dir()) and (args.lba is not None or args.out):
         parser.error("--lba 和 --out 只在读取硬盘时使用")
     if args.live:
-        live(args.live, args.device)
+        live(args.live, args.device, args.serial)
     elif args.image.is_dir():
         report = (args.image / "PRXLOG.TXT").read_bytes()
         print(report.decode("ascii", errors="replace").strip())
