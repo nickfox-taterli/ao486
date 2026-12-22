@@ -55,24 +55,36 @@ def trial(a, c, b, mode, cpu, folder, seeds):
     return state['id']
 
 
-def files(modes):
+def files(modes,disk=None):
     names=['ao486','desk-arm','probe','qemu-a9/bin/qemu-system-i386','pc.bin.swap']
     if 'net' in modes:
         names+=['net/bzImage','net/initramfs.cpio.gz','net-128.az7']
     if 'www' in modes:
         names+=['net-vbe.img','vgabios-vbe.bin']
+    if disk is not None:
+        if disk in ('.','..') or not re.fullmatch('[a-zA-Z0-9._-]+',disk):
+            raise ValueError('桌面盘文件名不对')
+        names.extend([disk,'vgabios-vbe.bin'])
     return names
 
 
-def identify(b,modes):
+def identify(b,modes,disk=None):
     # 大盘摘要会顺序读一次 SD 卡, 在所有对照开始之前和结束之后各做一次.
-    names=files(modes)
-    raw=b.run(f'cd {HOME} && sha256sum '+ ' '.join(names))
+    names=files(modes,disk)
+    raw=b.run(f'cd {HOME} && sha256sum -- '+ ' '.join(names))
     hashes={}
     for line in raw.splitlines():
         digest,path=line.split()
         hashes[path]=digest
     return hashes
+
+
+def check_files(run,modes,disk=None):
+    if 'before' in run or 'after' in run:
+        before=run.get('before',{})
+        if (before!=run.get('after') or set(before)!=set(files(modes,disk)) or
+                not all(re.fullmatch('[0-9a-f]{64}',v) for v in before.values())):
+            raise ValueError('位流, 板上程序或启动介质在测试期间发生了变化')
 
 
 def measure(a):
@@ -102,11 +114,7 @@ def verify(out):
     if (not 3<=run['count']<=4096 or not 1<=run['repeat']<=10 or not run['modes'] or
             not set(run['modes'])<=NAMES.keys() or len(set(run['modes']))!=len(run['modes'])):
         raise ValueError('测试轮数或系统不对')
-    if 'before' in run or 'after' in run:
-        before=run.get('before',{})
-        if (before!=run.get('after') or set(before)!=set(files(run['modes'])) or
-                not all(re.fullmatch('[0-9a-f]{64}',v) for v in before.values())):
-            raise ValueError('位流, 板上程序或启动介质在测试期间发生了变化')
+    check_files(run,run['modes'])
     samples,ids,clocks,caches={},[],set(),set()
     prev=None
     for mode,i,cpu,name in schedule(run):

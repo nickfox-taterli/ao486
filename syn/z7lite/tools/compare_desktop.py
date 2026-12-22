@@ -2,6 +2,7 @@
 """从管理台实际收取的增量画面测 Win95 冷启动和键鼠响应. 每次切换都重新开机."""
 import argparse
 import json
+import os
 from pathlib import Path
 import statistics
 import struct
@@ -9,6 +10,8 @@ import time
 
 from PIL import Image, ImageChops
 from check_resume import Desk, changed
+from compare_net import check_files,identify
+from run import Board
 
 DESKTOP=(1024,768)
 CENTER=(260,185,820,585)
@@ -186,12 +189,15 @@ def verify(d):
             g.setdefault('vbe_read_pct',[]).append(100*n/(frames*1024*768*4))
     if len(disks)!=1:
         raise ValueError('两种核心使用的盘名不一致')
+    check_files(plan,[],disks.pop())
     return {c:{k:round(statistics.median(values),3) for k,values in s.items()} for c,s in scores.items()}
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--desk',default='z7lite:7010',metavar='HOST:PORT')
+    p.add_argument('--board',default=os.environ.get('Z7_BOARD','root@z7lite'))
+    p.add_argument('--identify',action='store_true',help='对照前后用 SSH 核对位流, 程序, 显卡 ROM 和桌面盘')
     p.add_argument('--cores',nargs='+',choices=('pl','tcg'),default=['pl','tcg'])
     p.add_argument('--repeat',type=int,choices=range(1,11),default=1)
     p.add_argument('--samples',type=int,choices=range(2,16),default=6)
@@ -201,12 +207,22 @@ if __name__=='__main__':
     if not a.replay:
         c=Desk(a.desk)
         plan=dict(repeat=a.repeat,samples=a.samples,cores=a.cores)
+        if a.identify:
+            board=Board(a.board)
+            images={p['disk'] for p in c.ask('profiles') if p['mode']=='windows' and p['cpu'] in a.cores}
+            if len(images)!=1:
+                p.error('管理台上的桌面盘不唯一')
+            disk=images.pop()
+            plan['before']=identify(board,[],disk)
         a.out.mkdir(exist_ok=True,parents=True)
         (a.out/'plan.json').write_text(json.dumps(plan,indent=2)+'\n')
         for cpu,name in rounds(plan):
             d=a.out/name
             d.mkdir()
             measure(c,cpu,a.samples,d)
+        if a.identify:
+            plan['after']=identify(board,[],disk)
+            (a.out/'plan.json').write_text(json.dumps(plan,indent=2)+'\n')
     summary=verify(a.out)
     path=a.out/'summary.json'
     if not a.replay:

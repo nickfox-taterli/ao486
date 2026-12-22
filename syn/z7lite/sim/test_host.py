@@ -23,6 +23,22 @@ def block(seed):
 
 
 class Reports(unittest.TestCase):
+    def test_desktop_files(self):
+        names=compare_net.files([],'.demo.img')
+        self.assertIn('.demo.img',names)
+        self.assertIn('vgabios-vbe.bin',names)
+        for name in ('', '..', 'foo/bar', 'a b', 'a|b'):
+            with self.assertRaises(ValueError):
+                compare_net.files([],name)
+        files={k:'5'*64 for k in names}
+        run=dict(before=files,after=dict(files))
+        compare_net.check_files(run,[],'.demo.img')
+        with self.assertRaises(ValueError):
+            compare_net.check_files(run,[],'another.img')
+        run['after']['.demo.img']='4'*64
+        with self.assertRaises(ValueError):
+            compare_net.check_files(run,[],'.demo.img')
+
     def test_raw_frame(self):
         from check_race import raw_rgb, rgb_rows
         pixels=bytes(v for y in range(128) for x in range(512) for v in (x>>1,2*y,(x^(y*3))&255))
