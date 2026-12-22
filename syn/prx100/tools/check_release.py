@@ -39,7 +39,7 @@ def sums(root):
               PRX/"build/packed/prx100.bit", Z7/"build/hp/hp.bin.swap", Z7/"build/pc/pc.bin.swap",
               Z7/"build/desk-arm", Z7/"build/board/ao486", Z7/"build/qemu-a9/qemu-system-i386",
               Z7/"build/board/pio", Z7/"build/board/pio.rom", Z7/"build/compare.img", Z7/"build/smc.img",
-              Z7/"build/race.exe", Z7/"build/mandel.exe", Z7/"build/coop.exe", Z7/"build/burst.img",
+              Z7/"build/race.exe", Z7/"build/mandel.exe", Z7/"build/coop.exe", Z7/"build/burst.img", Z7/"build/move.img",
               Z7/"desk/mandel.json")
     if not seen.issuperset(needed):
         raise ValueError("清单里缺少位流, 启动文件或测试程序")
@@ -180,7 +180,6 @@ def performance(hz,images):
     win=data("win95/run.json")
     drawing=data("mandel/run.json")
     coop=data("coop/run.json")
-    burst=data("burst.json")
     net=data("net/summary.json")
     smc=data("smc.json")
     if (bench["before"]!=hashes or any(win["before"]["hashes"][k]!=v for k,v in hashes.items()) or
@@ -194,8 +193,9 @@ def performance(hz,images):
             any(run[k]!=win[k] for k in ("a9","vbe_hp","tb")) or run["hw"]["hz"]!=hz["hp"] or
             any(run["before"]["hashes"][k]!=v for k,v in hashes.items())):
             raise ValueError("Win95 分形与分项测试的程序, 硬件参数或轮数不对")
-    if burst["before"]["binary"]!=hashes["tcg"]:
-        raise ValueError("实板 IDE 测试使用的程序与发布程序不同")
+    for record in ("burst.json","move.json"):
+        if data(record)["before"]["binary"]!=hashes["tcg"]:
+            raise ValueError(f"{record} 实板传输测试使用的程序与发布程序不同")
     identity=data("net/run.json")["before"]
     files={"ao486":"board/ao486","probe":"board/probe","qemu-a9/bin/qemu-system-i386":programs["tcg"],
            "pc.bin.swap":"hp/hp.bin.swap","desk-arm":"desk-arm","net/bzImage":"net/bzImage",
@@ -258,6 +258,7 @@ def performance(hz,images):
         raise ValueError("PL 对照使用的时钟与布线结果不符")
     tool(Z7/"tools/check_smc.py","--replay",root/"smc.json")
     print(tool(Z7/"tools/check_burst.py","--a9","--compare","--replay",root/"burst.json")[-1])
+    print(tool(Z7/"tools/check_burst.py","--a9","--compare","--memory","--replay",root/"move.json")[-1])
     for name,script in (("bench","compare"),("win95","compare_win95"),("mandel","compare_win95"),
                         ("coop","compare_win95"),("net","compare_net")):
         opts=["--raw-only"] if name in ("win95","mandel","coop") else []

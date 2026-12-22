@@ -10,6 +10,7 @@
 - Windows 分形程序用 32 位整数做 41523655 步迭代, 每 16 行调用一次 GDI 贴图并向 E9 报进度, 共 24 次. 启动用时截止到程序报告 `START`, 绘图用时从 `DRAW` 到 `ROW384`, 总用时是启动进程到 `ROW384`, 包括创建窗口的时间. 离线页可以拖动滑块对照两边画到同一行时的累计用时. `make sim-mandel` 用 Python 独立计算参考 RGB 和步数, `tools/check_mandel.py` 复查原始显存, 进度和客机时钟.
 - 协同版 `coop.img` 在两边运行同一份 Win32 程序. 486 按行给出初值和步长, 对方计算逃逸步数和模方. 486 检查每一列, 自己着色并交给 GDI. PL 跑客机时由 A9 用 `ps/row.h` 算点, TCG 跑客机时由 PL 用 `rtl/escape_row.v` 算行. 计时包含端口开销. 按 `COOP A9` 或 `COOP PL` 检查来源和设备计数, 用和纯 CPU 相同的 RGB 摘要复核全部像素. `make sim-rows` 另外逐点比对硬件和 64 位参考实现.
 - `tools/check_burst.py --a9 --compare` 在同一份 A9 程序上交替开关 ISA IDE 的 REP 批量传输, 各跑五次. 读 4096 个扇区前后还要覆盖正反向传送, 16 位地址回绕和缺页重试. 这个测试与 PL 的 `tools/run.py pio` 起止点不同, 只用来对照同一核心上的改动.
+- 给 `tools/check_burst.py --a9 --compare` 加 `--memory` 可单独开关 MOVS 和 STOS 的页内合并. 实模式和保护模式先检查正反方向, 地址回绕, 同一物理页的两个映射, 自修改代码和缺页重试, 再做 16 轮 4 MiB 清零和 4 MiB 复制. 用时包括前面的检查. 两个版本使用同一份自举盘.
 - `compare_desktop.py` 从收到的 BGRX 更新重建画面, 用任务栏, 开始菜单区域和鼠标附近的像素判断操作完成. 计时包含百兆网往返, 桌面合成和主机解析. 浏览器自己的显示器刷新没有计入. 先让桌面运行 18 秒, 首次开菜单单列. `check_resume.py` 会在同一个已打开和关闭过菜单的快照上重复恢复, 每次都要求整帧并再次操作菜单.
 - Linux 文件测试由管理台发键盘命令, 用串口等到 `cksum` 和结束标记. `dd` 向内存文件系统写 8 MiB 零再读回校验. `--logs` 另外生成 576 行固定的访问日志, 先核验长度和校验和, 再计时运行 BusyBox 的 `awk`. 结果应有 512 条成功记录, 共 262144 字节, 另有 64 条 404. 两次都从送回车开始, 包括命令启动和串口回传. 联网测试从 Go 接收启动命令开始, 到客机报告 HTTP 已经监听. 每轮同时核对输入值, 端口的运算结果和计数器. PL 的端口服务由 A9 算, TCG 的 `z7-io` 把同样的运算交给 PL. 两边再分别生成一块 64 KiB 数据, 主机按字核对.
 - `tools/compare.py` 对每个核心做七次冷启动, 每次跑五轮. 五轮合计只计从串口 `GO` 到 `BENCH PASS`, 固件到 `GO` 单列. 每次写入后逆序核验, 连续读后核对累加和. 32 MiB 的裸机程序不启动操作系统.
@@ -29,6 +30,7 @@ python3 tools/run.py probe --rows
 python3 tools/run.py pio --sectors 4096 --repeat 5
 python3 tools/check_smc.py --a9 --out "$d/smc.json"
 python3 tools/check_burst.py --a9 --compare --out "$d/burst.json"
+python3 tools/check_burst.py --a9 --compare --memory --out "$d/move.json"
 python3 tools/compare.py --a9 --repeat 7 --out "$d/bench"
 python3 tools/compare_win95.py --a9 --vbe-hp --repeat 5 --out "$d/win95"
 python3 tools/compare_win95.py --a9 --vbe-hp --mandel --repeat 3 --out "$d/mandel"

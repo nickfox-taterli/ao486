@@ -56,7 +56,7 @@ PS 档在 armhf Debian 13 上使用 `seabios`, `qemu-system-data`, `qemu-utils` 
 在源码树中还需按 [构建步骤](README.md#从源码构建) 准备 HP0, 运行时和两套 Linux, 再执行如下命令. 管理台用 Go 1.22 或更新版的标准库, 不依赖 npm. 交叉构建 QEMU 用 Debian 13 的 armhf GCC, binutils, dpkg-source, pkg-config, Meson, Ninja 和 Python 3, 需要对应版本的 Debian QEMU 源包或 deb-src 索引.
 
 ```sh
-make desk test-desk build/compare.img build/smc.img build/burst.img win95-compare win95-test win95-net
+make desk test-desk build/compare.img build/smc.img build/burst.img build/move.img win95-compare win95-test win95-net
 make tcg-a9
 ```
 
@@ -78,7 +78,7 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 
 ### 键鼠和画面
 
-PL 客机写线性显存时, HP0 在写应答后记录脏范围, A9 在取出范围后再复制. 复制期间的写入留给下一帧. PS 客机从板上的 Unix 套接字取 RFB 增量画面, 用 QMP 送按键和相对鼠标事件. `tools/refresh.patch` 让 QMP 输入也唤醒显示刷新, 没有输入时仍能降频.
+PL 客机写线性显存时, HP0 在写应答后记录脏范围, A9 在取出范围后再复制. 真彩色桌面由两个 ARM 进程共享一份带序号的画面. Go 跟上帧号时只读受影响的行, 跳帧或刚连上时补整屏. SSH 截图读完就放开文件锁, 在锁外压缩. 复制期间的写入留给下一帧. PS 客机从板上的 Unix 套接字取 RFB 增量画面, 用 QMP 送按键和相对鼠标事件. `tools/refresh.patch` 让 QMP 输入也唤醒显示刷新, 没有输入时仍能降频.
 
 浏览器只连接 Go. `/api/frame?id=会话号&after=帧号&wait=1` 至多等 500 ms, 有更新就返回. 静止画面返回 HTTP 204. 去掉 `wait` 可以立即查询. 去掉 `after` 要求完整画面. 帧头按小端依次存 32 位帧号, 16 位宽和高. 后面每块先给 4 个 16 位数表示左上角坐标和宽高, 再跟逐行的 BGRX 像素. 管理台保留每个 32 x 32 块的最后修改帧号, 多个标签页可以按各自的进度补齐.
 
