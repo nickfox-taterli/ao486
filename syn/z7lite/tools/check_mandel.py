@@ -27,6 +27,23 @@ def check_pixels(rgb,x,y):
         raise ValueError('渲染结果的 640x384 组 RGB 与主机参考图不符')
 
 
+def progress(lines,vendor,report):
+    if (len(lines)!=len(DRAW_MARKS) or lines[:2]!=['RACE START','RACE DRAW'] or
+            lines[-2:]!=[report,'RACE PASS']):
+        raise ValueError('没收到完整的 E9 渲染报告')
+    m=re.fullmatch(r'RACE DATA (\w+) 1111 4 (\d+) 1024 768 (\d+) (\d+)',report)
+    if not m or m[1]!=vendor or not 129000<=int(m[2])<131072:
+        raise ValueError('处理器, 内存, Windows 版本或分辨率不符')
+    x,y=int(m[3]),int(m[4])
+    ticks=[]
+    for name,step,line in zip(ROW_MARKS,STEPS,lines[2:-2],strict=True):
+        m=re.fullmatch(rf'RACE {name} {step} (\d+)',line)
+        if not m or (ticks and int(m[1])<ticks[-1]):
+            raise ValueError(f'进度, 累计步数或时钟不对, {line}')
+        ticks.append(int(m[1]))
+    return x,y,ticks
+
+
 def check(folder,raw_only=False):
     data=json.loads((folder/'race.json').read_bytes())
     cpu,t=data['cpu'],data['times']
@@ -34,13 +51,7 @@ def check(folder,raw_only=False):
     if list(t)!=DRAW_MARKS or not 0<t['START']<t['DRAW']<t['ROW384']<=t['PASS']<480:
         raise ValueError('渲染进度不全或时间顺序不符')
     lines=[s for s in (folder/'race.log').read_text(errors='replace').splitlines() if s.startswith('RACE ')]
-    if (len(lines)!=len(DRAW_MARKS) or lines[:2]!=['RACE START','RACE DRAW'] or
-            lines[-2:]!=[data['report'],'RACE PASS']):
-        raise ValueError('没收到完整的 E9 渲染报告')
-    m=re.fullmatch(r'RACE DATA (\w+) 1111 4 (\d+) 1024 768 (\d+) (\d+)',data['report'])
-    if not m or m[1]!=vendor or not 129000<=int(m[2])<131072:
-        raise ValueError('处理器, 内存, Windows 版本或分辨率不符')
-    x,y=int(m[3]),int(m[4])
+    x,y,ticks=progress(lines,vendor,data['report'])
     if cpu=='pl':
         st=data['status']
         if not (st['hp'] and st['vbe'] and st['ram']==128 and st['bpp']==32 and
@@ -51,13 +62,10 @@ def check(folder,raw_only=False):
     if any(t[b]<t[a] for a,b in zip(DRAW_MARKS,DRAW_MARKS[1:])):
         raise ValueError('E9 计时倒退')
     # 主机按 ARM 读到整行的时刻计时. 比较累计用时, 相邻两行在一次读取里出现时也能复查.
-    tick=0
-    for name,step,line in zip(ROW_MARKS,STEPS,lines[2:-2],strict=True):
+    for name,tick in zip(ROW_MARKS,ticks,strict=True):
         elapsed=(t[name]-t['DRAW'])*1000
-        m=re.fullmatch(rf'RACE {name} {step} (\d+)',line)
-        if not m or int(m[1])<tick or abs(elapsed-int(m[1]))>max(120,elapsed*.1):
-            raise ValueError(f'{name} 的步数, 进度或客机时钟不符, ARM 累计 {elapsed:.1f} ms, {line}')
-        tick=int(m[1])
+        if abs(elapsed-tick)>max(120,elapsed*.1):
+            raise ValueError(f'{name} 的时钟不符, ARM 累计 {elapsed:.1f} ms, 客机 {tick} ms')
     pixels=raw_rgb(cpu,lzma.decompress((folder/'original.xz').read_bytes()),1024,768)
     check_pixels(pixels,x,y)
     if not raw_only:
@@ -66,7 +74,7 @@ def check(folder,raw_only=False):
             if image.size!=(1024,768) or pixels!=image.convert('RGB').tobytes():
                 raise ValueError('管理机保存的 PNG 与原始显存不一致')
     return dict(cpu=cpu,vendor=vendor,boot_s=t['START'],ready_s=t['ROW384'],
-                draw_s=round(t['ROW384']-t['DRAW'],6),guest_ms=tick,box=[x,y,640,384],
+                draw_s=round(t['ROW384']-t['DRAW'],6),guest_ms=ticks[-1],box=[x,y,640,384],
                 rows_s=[t['DRAW']]+[t[key] for key in ROW_MARKS])
 
 

@@ -65,6 +65,8 @@ def files(modes,disk=None):
         names.append('dos.img')
     if 'bench' in modes:
         names.append('compare.img')
+    if 'mandel' in modes:
+        names+=['mandel.img','vgabios-vbe.bin']
     if 'test' in modes:
         names+=['race.img','vgabios-vbe.bin']
     if 'net' in modes:

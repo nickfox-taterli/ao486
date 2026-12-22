@@ -9,13 +9,11 @@ import statistics
 import struct
 import time
 
-from PIL import Image, ImageChops
-from check_resume import Desk
 from compare_net import check_files, identify
 from run import Board
 
 ENGINES=('pl','tcg')
-MODES=('linux','dos','bench','test')
+MODES=('linux','dos','bench','test','mandel')
 CHECK='2532515601 8388608 /tmp/ram'
 TOKEN='Z7-Input-486'
 LOG_CHECK='1746574646 17600 /tmp/web'
@@ -23,6 +21,7 @@ LOG_RESULT='512 262144 64'
 
 
 def image(d):
+    from PIL import Image
     for _ in range(24):
         raw=d.ask('frame')
         if raw:
@@ -79,15 +78,15 @@ def exercise(d,engine,mode,out,with_logs=False):
     d.id=s['id']
     if mode=='linux':
         await_serial(d,'load average:',420)
-    elif mode in ('bench','test'):
-        deadline=time.monotonic()+(450 if mode=='test' else 60)
+    elif mode in ('bench','test','mandel'):
+        deadline=time.monotonic()+(490 if mode!='bench' else 60)
         while time.monotonic()<deadline:
             r=d.ask('status')
             if not r['run'] or r['id']!=d.id or r.get('benchError'):
                 raise RuntimeError(r.get('benchError') or '测试中途结束或客机换了')
             if engine in r.get('scores',{}):
                 break
-            time.sleep(.25 if mode=='test' else .08)
+            time.sleep(.25 if mode!='bench' else .08)
         else:
             raise TimeoutError('管理台没有收到有效成绩')
         (out/'measured.json').write_text(json.dumps(r,indent=2,ensure_ascii=False)+'\n')
@@ -125,7 +124,7 @@ def exercise(d,engine,mode,out,with_logs=False):
     return verify(out,with_logs)
 
 
-def verify(out,with_logs=False):
+def verify(out,with_logs=False,raw_only=False):
     meta=json.loads((out/'session.json').read_bytes())
     engine,mode=meta['name'].split('-')
     s=meta['status']
@@ -137,7 +136,7 @@ def verify(out,with_logs=False):
     vendor='GeniuneAO486' if engine=='pl' else 'GenuineIntel'
     if engine=='pl' and (s['pl']['pid']!=s['pid'] or not s['pl']['hp'] or not s['pl']['run']):
         raise ValueError('PL 进程或 HP0 状态不符')
-    if mode not in ('dos','test') and (vendor not in serial or not 0<meta['report_s']<420):
+    if mode not in ('dos','test','mandel') and (vendor not in serial or not 0<meta['report_s']<420):
         raise ValueError('处理器或启动时间不符')
     if mode=='linux':
         if 'Linux z7lite ' not in serial or 'i486' not in serial:
@@ -165,14 +164,24 @@ def verify(out,with_logs=False):
             raise ValueError('DOS 磁盘上的文件没从 COM1 读回来')
     elif mode=='bench' and ('BENCH PASS' not in serial or 'BENCH FAIL' in serial):
         raise ValueError('基准测试失败')
-    if mode=='test' or (mode=='bench' and 'scores' in s):
+    if mode in ('test','mandel') or (mode=='bench' and 'scores' in s):
         score=s['scores'][engine]
         measured=json.loads((out/'measured.json').read_bytes())
         if (score['cpu']!=engine or score['vendor']!=vendor or score['id']!=s['id'] or
                 measured['id']!=s['id'] or measured['scores']!=s['scores'] or s['benchError'] or
                 not 0<score['boot_ms']<score['total_ms']<=meta['report_s']*1000+100):
             raise ValueError('成绩与本轮会话或计时不符')
-        if mode=='test':
+        if mode=='mandel':
+            from check_mandel import progress
+            raw=measured['e9' if engine=='tcg' else 'debug']
+            lines=[line for line in raw.splitlines() if line.startswith('RACE ')]
+            if len(lines)<2:
+                raise ValueError('没有看到渲染进度')
+            x,y,ticks=progress(lines,vendor,lines[-2])
+            if ticks[5::6]!=score['items_ms']:
+                raise ValueError('渲染进度与管理台不符')
+            meta['draw_s']=ticks[-1]/1000
+        elif mode=='test':
             report=measured['e9' if engine=='tcg' else 'debug']
             row=re.search(r'RACE DATA '+vendor+r' 1111 4 1[23]\d{4} 1024 768 32 (\d+) (\d+) (\d+) (\d+) 1111',report)
             if not row or 'RACE PASS' not in report or list(map(int,row.groups()))!=score['items_ms']:
@@ -187,6 +196,9 @@ def verify(out,with_logs=False):
                 raise ValueError('PIT 分项时间与管理台不符')
         meta['boot_s']=score['boot_ms']/1000
         meta['total_s']=score['total_ms']/1000
+    if raw_only:
+        return {k:v for k,v in meta.items() if k!='status'}
+    from PIL import Image,ImageChops
     with Image.open(out/'boot.png') as a,Image.open(out/'result.png') as b:
         # 真彩色会用掉超过 65536 种颜色, 这里看各通道有没有变化就够了.
         if a.size!=b.size or a.width<600 or a.height<320 or not any(lo!=hi for lo,hi in b.convert('RGB').getextrema()):
@@ -194,7 +206,10 @@ def verify(out,with_logs=False):
         if mode=='test':
             from check_race import colors
             colors(b)
-        if mode not in ('bench','test') and not ImageChops.difference(a,b).getbbox():
+        if mode=='mandel':
+            from check_mandel import check_pixels
+            check_pixels(b.convert('RGB').tobytes(),x,y)
+        if mode not in ('bench','test','mandel') and not ImageChops.difference(a,b).getbbox():
             raise ValueError('输入后画面没变')
     return {k:v for k,v in meta.items() if k!='status'}
 
@@ -211,8 +226,16 @@ def main():
     p.add_argument('--logs',action='store_true',help='Linux 多测一轮 BusyBox awk 日志统计')
     p.add_argument('--cpu',nargs='+',choices=ENGINES,default=ENGINES)
     p.add_argument('--repeat',type=int,choices=range(1,11),default=1)
+    p.add_argument('--raw-only',action='store_true',help='离线核对会话, 计时, 串口和 E9, 不打开 PNG')
     a=p.parse_args()
-    d=Desk(a.desk) if a.out else None
+    if a.raw_only and not a.replay:
+        p.error('--raw-only 需要 --replay')
+    if len(set(a.mode))!=len(a.mode) or len(set(a.cpu))!=len(a.cpu) or (a.logs and 'linux' not in a.mode):
+        p.error('处理器和模式不能重复, --logs 需要 linux')
+    d=None
+    if a.out:
+        from check_resume import Desk
+        d=Desk(a.desk)
     path=(a.out or a.replay)/'plan.json'
     plan=dict(modes=a.mode,repeat=a.repeat,cores=a.cpu,logs=a.logs,sessions=[])
     if d and a.identify:
@@ -232,7 +255,7 @@ def main():
                         image(d).save(folder/'error.png')
                         raise
                 else:
-                    row=verify(folder,a.logs)
+                    row=verify(folder,a.logs,a.raw_only)
                 state=json.loads((folder/'session.json').read_bytes())['status']
                 if row['name']!=f'{cpu}-{mode}' or state['id'] in plan['sessions']:
                     raise ValueError(f'{folder} 的客机身份不对或重复了')
