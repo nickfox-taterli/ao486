@@ -40,9 +40,10 @@ def render(left=-9589,top=-4213,step=22):
 
 if __name__=='__main__':
     pixels,steps=render()
-    proc=subprocess.run([sys.argv[1]],capture_output=True,check=True)
-    if pixels!=proc.stdout or steps!=list(map(int,proc.stderr.split())):
-        raise ValueError('Python 和 C 的定点图像或累计迭代步数不符')
+    for program in sys.argv[1:]:
+        proc=subprocess.run([program],capture_output=True,check=True)
+        if pixels!=proc.stdout or steps!=list(map(int,proc.stderr.split())):
+            raise ValueError(f'{program} 和 Python 的定点图像或累计迭代步数不符')
     result=dict(steps=steps,rgb=sha256(pixels).hexdigest())
     if result!=json.loads((Path(__file__).resolve().parents[1]/'desk/mandel.json').read_bytes()):
         raise ValueError('管理台的步数或颜色摘要不对')

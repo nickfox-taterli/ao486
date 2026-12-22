@@ -308,14 +308,16 @@ vbe-rom:
 	cp "$(VBE_ROM)" build/vgabios-vbe.bin
 
 .PHONY: win95-compare
-win95-compare: build/race.exe build/mandel.exe build/coop.exe
+win95-compare: build/race.exe build/dense.exe build/mandel.exe build/coop.exe
 build/race.exe: guest/race.c
-build/mandel.exe build/coop.exe: guest/mandel.c guest/mandel.h
+build/dense.exe build/mandel.exe build/coop.exe: guest/mandel.c guest/mandel.h
+build/dense.exe: RENDER_FLAGS := -DZ7_DENSE
+build/mandel.exe: ps/orbit.h
 build/coop.exe: guest/coop.h guest/view.h guest/explore.h
-build/coop.exe: COOP_FLAGS := -DZ7_COOP
-build/race.exe build/mandel.exe build/coop.exe:
+build/coop.exe: RENDER_FLAGS := -DZ7_COOP
+build/race.exe build/dense.exe build/mandel.exe build/coop.exe:
 	mkdir -p build
-	$(MINGW_CC) $(COOP_FLAGS) -march=i486 -msoft-float -Wall -Wextra -Werror -Os -ffreestanding -fno-stack-protector \
+	$(MINGW_CC) $(RENDER_FLAGS) -march=i486 -msoft-float -Wall -Wextra -Werror -Os -ffreestanding -fno-stack-protector \
 		-nostdlib -mwindows -Wl,-e,_start,--major-subsystem-version,4,--minor-subsystem-version,0 \
 		-Wl,--major-os-version,4,--minor-os-version,0,--disable-dynamicbase,--disable-nxcompat \
 		-Wl,--no-insert-timestamp -s -o $@ $< -lkernel32 -luser32 -lgdi32
@@ -326,23 +328,24 @@ build/race.exe build/mandel.exe build/coop.exe:
 sim-rows: build/rows/Vescape_row
 	build/rows/Vescape_row
 
-build/rows/Vescape_row: rtl/escape_row.v sim/rows.cpp sim/rows.h
+build/rows/Vescape_row: rtl/escape_row.v sim/rows.cpp sim/rows.h ps/orbit.h
 	mkdir -p build/rows
 	verilator --cc --exe --build -j 2 --Mdir build/rows --language 1364-2005 --top-module escape_row $(filter-out %.h,$^)
 
 .PHONY: sim-mandel
-sim-mandel: build/mandel-host
-	python3 -B sim/mandel.py ./build/mandel-host
+sim-mandel: build/mandel-host build/dense-host
+	python3 -B sim/mandel.py ./build/mandel-host ./build/dense-host
 
-build/mandel-host: sim/mandel.c guest/mandel.h
+build/dense-host: RENDER_FLAGS := -DZ7_DENSE
+build/mandel-host build/dense-host: sim/mandel.c guest/mandel.h ps/orbit.h
 	mkdir -p build
-	$(CC) -std=c99 -Iguest -O2 -Wall -Wextra -Werror -o $@ $<
+	$(CC) $(RENDER_FLAGS) -std=c99 -Iguest -O2 -Wall -Wextra -Werror -o $@ $<
 
 .PHONY: sim-views
 sim-views: build/views
 	python3 -BS sim/views.py --native ./build/views
 
-build/views: sim/views.cpp guest/view.h guest/mandel.h guest/coop.h ps/row.h
+build/views: sim/views.cpp guest/view.h guest/mandel.h guest/coop.h ps/row.h ps/orbit.h
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -Werror $< -o $@
 

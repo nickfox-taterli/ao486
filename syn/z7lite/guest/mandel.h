@@ -37,9 +37,13 @@ static unsigned color_at(unsigned n,unsigned q) {
 }
 
 #ifndef Z7_COOP
+#ifndef Z7_DENSE
+#include "../ps/orbit.h"
+#endif
 // 走完一个像素才累计步数. 用越过边界的距离在两档颜色之间插值.
 static unsigned mandel(int col,int row,unsigned *steps) {
     int a=11*(2*col-WIDTH+1)-2560, b=11*(2*row-HEIGHT+1);
+#ifdef Z7_DENSE
     int x=0, y=0;
     for(unsigned n=0;n<LIMIT;n++) {
         int xx=x*x, yy=y*y;
@@ -53,5 +57,10 @@ static unsigned mandel(int col,int row,unsigned *steps) {
     }
     *steps+=LIMIT;
     return 0x091627;
+#else
+    unsigned point=orbit(a,b,0),n=point>>12;
+    *steps+=n;
+    return n==LIMIT ? 0x091627 : color_at(n,point&4095);
+#endif
 }
 #endif
