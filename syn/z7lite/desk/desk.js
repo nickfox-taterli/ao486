@@ -30,8 +30,50 @@ function select(cpuID,mode) {
   setButtons();
 }
 function picked(){return profiles.find(p=>p.id===$('profile').value);}
+let timings,guideRequested=false,guideMode='';
+async function loadGuide(){
+  // 只读本次发布报告最前面的表. 较早的报告没有这张表, 仍能手动切换.
+  guideRequested=true;
+  try{
+    const r=await fetch('/results.html',{headers:{Range:'bytes=0-8191'}});
+    if(r.status!==206)return;
+    const match=(await r.text()).match(/<script id="guide" type="application\/json">([^<]+)<\/script>/);
+    if(!match)return;
+    const data=JSON.parse(match[1]);
+    if(data.hz>0&&data.cache>0&&data.modes){
+      timings=data;
+      showGuide(picked());
+    }
+  }catch{
+    // 网络中断后再试, 不影响正在显示的客机.
+    setTimeout(()=>{guideRequested=false;},10000);
+  }
+}
+function showGuide(p){
+  const rows=timings?.modes[p?.mode],metric=$('metric');
+  $('guide').hidden=!state.report||!Array.isArray(rows)||!rows.length;
+  if($('guide').hidden)return;
+  if(guideMode!==p.mode){
+    guideMode=p.mode;
+    metric.replaceChildren(...rows.map(([label],i)=>new Option(label,i)));
+    text('measured','报告配置 · PL '+(timings.hz/1e6).toFixed(2)+' MHz, TCG 缓存 '+timings.cache+' MiB. 条越短越快.');
+  }
+  const [,unit,a,b]=rows[Math.max(metric.selectedIndex,0)];
+  for(const [id,v] of [['plTime',a],['psTime',b]]){
+    text(id,v.toFixed(unit==='s'?3:2)+' '+unit);
+    $(id).parentNode.style.setProperty('--length',(v/Math.max(a,b)*100)+'%');
+  }
+  const best=a<=b?'pl':'tcg',same=p.cpu===best;
+  const ready=profiles.some(x=>x.mode===p.mode&&x.cpu===best&&!x.missing);
+  $('choose').disabled=menuBusy||same||!ready||a===b;
+  text('choose',a===b?'两边用时相同':!ready?'缺少 '+modeName(best)+' 的文件':(same?'已选 ':'选用 ')+modeName(best));
+  // 只改选择. 现有会话由用户按启动键后再切换.
+  $('choose').onclick=()=>select(best,p.mode);
+}
+$('metric').onchange=()=>showGuide(picked());
 function setButtons(){
   const p=picked();
+  showGuide(p);
   $('stop').disabled=menuBusy||!state.run;
   scores(state);lab(state);
   $('boot').disabled=menuBusy||!p||!!p.missing;
@@ -246,6 +288,7 @@ function update(s){
   $('guest').hidden=!(s.run&&s.profile?.web&&(s.pl?.http||s.bridge?.http));
   $('pair').hidden=$('guest').hidden||!s.pair;
   $('report').hidden=!s.report;
+  if(s.report&&!guideRequested)loadGuide();
   if(!s.run){
     $('cover').hidden=false;
     $('cover').querySelector('strong').textContent=s.error?'启动失败':s.id?'本次会话已结束':'控制台已连接';

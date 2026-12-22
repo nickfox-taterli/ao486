@@ -56,6 +56,15 @@ h2{font-size:16px;font-weight:680}
 #setup label,.meter label{font-size:13px;color:#345159}
 select{display:block;padding:0 8px;width:100%;height:40px;margin:7px 0}
 .source{font:12px/1.6 var(--mono);overflow-wrap:anywhere}
+#guide{margin-top:10px;background:#f3f7f6;border-radius:8px;padding:9px 11px;font-size:13px;min-width:0}
+#guide summary{cursor:pointer;color:var(--main);font-weight:600}
+#guide[open] summary{margin-bottom:11px}
+#guide select{font-size:13px;max-width:100%;min-width:0}
+#compare>div{display:flex;justify-content:space-between;background:linear-gradient(to right,var(--tint) var(--length),transparent 0);border-radius:4px;padding:4px 6px;margin:4px 0;gap:4px;font-variant-numeric:tabular-nums}
+#compare>div:first-child{--tint:#cce9e2}
+#compare>div:last-child{--tint:#e7ddfa}
+#choose{width:100%;margin:6px 0;color:var(--main)}
+#choose:disabled{opacity:1;color:#4b6662;background:transparent;border-style:dashed}
 .actions{margin:18px 0 10px;gap:10px}
 .actions button{min-height:40px;flex:1;font-weight:600}
 .actions .primary{flex:2}

@@ -55,6 +55,17 @@
       <label for="profile">启动项</label>
       <select id="profile"></select>
       <div class="source" id="source"></div>
+      <details id="guide" hidden>
+        <summary>按实测选核心</summary>
+        <label for="metric">比较哪项用时</label>
+        <select id="metric"></select>
+        <div id="compare" aria-live="polite">
+          <div>PL · ao486<strong id="plTime"></strong></div>
+          <div>PS · TCG<strong id="psTime"></strong></div>
+        </div>
+        <button id="choose"></button>
+        <p class="note" id="measured"></p>
+      </details>
       <div class="actions"><button class="primary" id="boot">启动</button><button id="stop" disabled>停止</button></div>
       <button id="save" hidden>保存桌面快照并停止</button>
       <p class="note" id="note">停止或切换时, 本次磁盘改动会丢弃.</p>

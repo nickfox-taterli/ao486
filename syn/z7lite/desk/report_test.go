@@ -49,4 +49,16 @@ func TestReport(t *testing.T) {
 			t.Fatal("报告路由不该提供硬盘文件")
 		}
 	}
+	// 报告有多张大图, 打开设置只该传回文件开头的对照表.
+	body := strings.Repeat("ao486", 4096)
+	if err := os.WriteFile(reportName, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/results.html", nil)
+	r.Header.Set("Range", "bytes=0-8191")
+	h.ServeHTTP(w, r)
+	if w.Code != 206 || w.Body.String() != body[:8192] {
+		t.Fatal(w.Code, w.Body.Len())
+	}
 }
