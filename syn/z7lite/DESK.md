@@ -1,0 +1,71 @@
+# 浏览器直接连板上的 Go 控制台
+
+先把 [板卡和 ARM 程序](README.md#对板上环境的要求) 准备好. 以下命令从 `syn/z7lite` 运行. 只需要主机负责部署, 访问网页, 换系统, 看屏和操作客机都可直接走百兆网口. 板子不用接 HDMI. 本机地址是 `192.168.31.79`, 换板后改成实际地址.
+
+```sh
+export Z7_BOARD=root@192.168.31.79
+python3 tools/run.py deploy --hp
+python3 tools/desk.py deploy --a9 --vbe-hp --cache 96 --start pl-net
+```
+
+打开 [控制台](http://192.168.31.79:7010/). 看到 Linux 命令行和网页入口后, 点 [客机网页](http://192.168.31.79:7010/guest/). 选一个初值, 让客机做 1024 次端口交换, 再试传 64 KiB 数据. 当前系统, 计数和串口记录在控制台里都能看到. 页面和字体不依赖外部站点.
+
+- CPU 0 跑 `desk-arm`. 它管理客机进程, 画面, 输入, 快照和网页转发. CPU 1 跑外设服务或 QEMU. 每次只有一个客机在运行.
+- PL 档由 FPGA 上的 ao486 运行整个 x86 指令流. A9 处理外设和缺页, 客机写 0x4864 时由 A9 做旋转加法. 普通内存和可选的线性显存走 HP0.
+- PS 档用一颗 A9 跑单线程 TCG. 两个网页启动项启用 `z7-io`. 同一段客机代码的 OUT 经过 QEMU 和 GP0 到 `rtl/z7_io.v`, IN 读出硬件结果和计数. 此时 PL 上的 ao486 保持复位. 其他 PS 启动项不需要实验端口.
+- 部署工具监听网口的 7010 端口, 没有账号和 TLS, 同一网络上能连到它的人都能切换客机. `--port` 可改管理端口. 回环地址的 8086 留给当前客机. 网页不开放任意文件路径, SSH 或 QMP 命令入口.
+
+## 怎么操作
+
+1. 在运行设置里选 PL 或 PS, 再选启动项, 点启动. 缺少的文件会显示在列表里. 在新会话里按键, 旧浏览器标签页不能把上次的请求发到新客机.
+2. 点击画面后直接敲键盘. 捕获鼠标后按 Esc 释放. 手机上可以用触摸和输入文本, 文本按美式键盘逐键发送, 每次最多 512 个字符. 需要组合键时用屏幕下方的按钮.
+3. 切换前先保存需要带走的资料. 停止和切换会丢弃本次盘上的改动. 用原尺寸截图保留画面. 要写回原始盘, 在关掉控制台后另用 `tools/run.py disk --writeback`, 具体见 [Win95 自检](README.md#验证正常关机后的数据).
+4. 选择 486 基准测试或 Windows 95 性能测试, 等实板对测显示完整成绩后, 点切换核心. 两边分别从头跑, 管理台保留每项最近一次通过校验的结果. 重启管理台清空成绩. 这些是当前操作的单次结果.
+
+| 启动项后缀 | 内存 | 客机文件和条件 |
+| --- | ---: | --- |
+| `dos` | 32 MiB | `dos.img` 和 `scratch.img` |
+| `bench` | 32 MiB | `compare.img`, 从硬盘启动, 用 8254 计时 |
+| `linux` | 128 MiB | PL 读 `linux-128.az7`, PS 读同版 `bzImage` 和 `initramfs.cpio.gz` |
+| `net` | 128 MiB | PL 读 `net-128.az7`, PS 从 `net/` 读内核和初始文件系统. 两边都用 ISA NE2000 |
+| `windows` | 128 MiB | `win95.img`, 可用 `--disk` 换成板上其他盘名 |
+| `test` | 128 MiB | `race.img`, 启动组自动运行真彩色和 CPU 测试 |
+| `www` | 128 MiB | `net-vbe.img`, Win95 配好 NE2000 和 DHCP 后启动 Z7WEB |
+| `resume` | 128 MiB | 仅 PS 档, 要先保存桌面 |
+
+启动项编号由 `pl-` 或 `tcg-` 加表里的后缀组成. 例如 `tcg-net` 和 `pl-www`. 接 PRX100 时给部署命令加 `--pair`, 该选项在 eth0 临时添加 `192.0.2.70` 和到 `192.0.2.86` 的点对点路由. 启动任一网页客机后, 按 [双机联调](../prx100/LAN.md) 启动另一块板. 访问 [双机页](http://192.168.31.79:7010/pair/), 请求先交给 PRX100 的客机, 它再调用 Z7 的客机.
+
+## 准备系统和运行程序
+
+运行包提供了 DOS, Linux 和对测程序, Windows 盘需自备. Windows 上启用真彩色用的是适配 VBE 的驱动, 此次测试桌面为 1024 x 768 x 32. 建议先配置好网卡, 关闭自动屏保并正常关机. 把同一份关机状态的原始硬盘放到主机当前目录, 然后制作两张副本. 已有副本时请换一个空目录.
+
+```sh
+python3 tools/prepare_win95.py win95.img race.img --compare
+python3 tools/prepare_win95.py win95.img net-vbe.img --web
+rsync -azS win95.img race.img net-vbe.img "$Z7_BOARD:/opt/ao486/"
+```
+
+PS 档在 armhf Debian 13 上使用 `seabios`, `qemu-system-data`, `qemu-utils` 和运行库. 本次板上已经装了 `qemu-system-x86`. `--a9` 只把专用程序放进 `/opt/ao486/qemu-a9/bin`, 目录下的固件链接指向系统文件. 省略该选项则用系统 QEMU. 只有实际支持 z7-io 并检测到 GP0 端口才列出 PS 网页项, 只有 ISA VGA 支持保存状态并装有 `qemu-img` 才提供保存桌面.
+
+在源码树中还需按 [构建步骤](README.md#从源码构建) 准备 HP0, 运行时和两套 Linux, 再执行如下命令. 管理台用 Go 1.22 或更新版的标准库, 不依赖 npm. 交叉构建 QEMU 用 Debian 13 的 armhf GCC, binutils, dpkg-source, pkg-config, Meson, Ninja 和 Python 3, 需要对应版本的 Debian QEMU 源包或 deb-src 索引.
+
+```sh
+make desk test-desk build/compare.img build/smc.img win95-compare win95-test win95-net
+make tcg-a9
+```
+
+## 保存和恢复桌面
+
+选 PS 的 Windows 95, 等桌面稳定后试一下开始菜单, 然后关闭菜单. 点保存桌面快照并停止. Go 先释放键鼠, 通过 [QMP](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html) 暂停机器并执行 `savevm desktop`. 退出后用 `qemu-img info` 确认有内存状态且底盘正确, 才替换上一次快照. 再选 Windows 95 恢复桌面.
+
+[QEMU 的机器快照](https://www.qemu.org/docs/master/system/images.html#vm-snapshots) 位于板上的 `/opt/ao486/.ao486-resume/`. 保持原始盘和 QEMU 文件不变. 若替换它们或改动修改时间, 请重新保存. 恢复从同一状态重新开始, 重启后需要重建的网络连接由客机处理. 快照恢复的时间单独计, 不混入开机测试. 这块板上的原版 ISA VGA 缺少外层状态结构, 随包的 `tools/isa-vga.patch` 按 [上游 ISA VGA 实现](https://github.com/qemu/qemu/blob/master/hw/display/vga-isa.c) 补齐.
+
+## 维护
+
+```sh
+python3 tools/desk.py log
+python3 tools/desk.py stop
+python3 tools/desk.py start --a9 --vbe-hp --cache 96 --start tcg-linux
+```
+
+`deploy` 先停止原客机再更新板上文件, `start` 直接使用板上文件. 重新上电后, 如果文件还在, 先运行 `python3 tools/run.py program`. 管理台日志在 `/dev/shm/ao486/desk.log`. 可以从浏览器查看 [/api/profiles](http://192.168.31.79:7010/api/profiles), [/api/status](http://192.168.31.79:7010/api/status) 和 [/frame.png](http://192.168.31.79:7010/frame.png). 客机网页超时时先检查网页启动项, 0x4860 就绪位和客机网卡配置.
