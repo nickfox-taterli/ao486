@@ -251,3 +251,13 @@ vbe-rom:
 	mkdir -p build
 	printf '812a1ba3b1f5867089d90da22cff3253926cfe915f7c7cf58e267969cb512e47  %s\n' "$(VBE_ROM)" | sha256sum -c
 	cp "$(VBE_ROM)" build/vgabios-vbe.bin
+
+.PHONY: win95-compare
+win95-compare: build/race.exe
+build/race.exe: guest/race.c
+	mkdir -p build
+	$(MINGW_CC) -march=i486 -msoft-float -Wall -Wextra -Werror -Os -ffreestanding -fno-stack-protector \
+		-nostdlib -mwindows -Wl,-e,_start,--major-subsystem-version,4,--minor-subsystem-version,0 \
+		-Wl,--major-os-version,4,--minor-os-version,0,--disable-dynamicbase,--disable-nxcompat \
+		-Wl,--no-insert-timestamp -s -o $@ $< -lkernel32 -luser32 -lgdi32
+	! objdump -d $@ | grep -E '\b(endbr32|cmov[a-z]+|cmpxchg8b|sysenter|xmm[0-9]+)\b'
