@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* 这块板上用的 ISA 实验端口. 只把约定的四个端口接到 GP0, 其余寄存器不交给客机. */
+/* 这块板上用的 ISA 实验端口. 只把启用的两组端口接到 GP0, 其余寄存器不交给客机. */
 #include "qemu/osdep.h"
 #include "qapi/error.h"
 #include "qemu/module.h"
@@ -17,6 +17,8 @@ struct Z7IO {
     MemoryRegion ports;
     volatile uint32_t *gp;
     char *stats;
+    bool rows, complete;
+    uint32_t lines, points, column;
 };
 
 volatile Z7Counters *z7_meters;
@@ -35,6 +37,30 @@ static uint64_t z7_read(void *opaque, hwaddr address, unsigned size)
         /* 报给网页的数也要来自 PL, 不能在 QEMU 里另外累加一份. */
         z7_meters->exchanges = s->gp[12];
         return z7_meters->exchanges;
+    case 16:
+        return 0x504c5257;
+    case 20:
+        return s->lines;
+    case 24: {
+        uint32_t p;
+        if (!s->complete || s->column >= 640) {
+            return UINT32_MAX;
+        }
+        /* 列号跟着结果一起从 BRAM 返回. 顺序不对就不再给客机计数. */
+        s->gp[2] = s->column;
+        p = s->gp[2];
+        if ((p >> 22) != s->column || ((p >> 12) & 1023) > 768) {
+            return UINT32_MAX;
+        }
+        s->points++;
+        if (++s->column == 640) {
+            s->lines++;
+        }
+        return p;
+    }
+    case 28:
+        s->complete = s->gp[1] == 0x4d424c30;
+        return s->points | (s->complete ? 0 : 0x80000000u);
     default:
         return UINT32_MAX;
     }
@@ -48,6 +74,19 @@ static void z7_write(void *opaque, hwaddr address, uint64_t data, unsigned size)
     } else if (address == 0) {
         s->gp[13] = data == 0x48545450;
         z7_meters->ready = s->gp[13];
+    } else if (address == 28 && !data) {
+        s->gp[10] = 0;
+        s->column = 640;
+        s->lines = s->points = 0;
+        s->complete = false;
+    } else if (s->column == 640) {
+        if (address == 20) {
+            s->gp[3] = data & 0xffff;
+        } else if (address == 16) {
+            s->complete = false;
+            s->column = 0;
+            s->gp[1] = data;
+        }
     }
 }
 
@@ -88,6 +127,11 @@ static void z7_realize(DeviceState *dev, Error **errp)
         error_setg(errp, "请停下 PL 核, 装入带实验端口的 HP0 位流");
         return;
     }
+    if (s->rows && (gp[1] & ~1u) != 0x4d424c30) {
+        munmap(mem, 4096);
+        error_setg(errp, "协同渲染需要带行计算单元的 HP0 位流");
+        return;
+    }
     fd = open(s->stats, O_RDWR | O_CREAT | O_EXCL, 0600);
     if (fd < 0 || ftruncate(fd, sizeof(Z7Counters))) {
         error_setg_errno(errp, errno, "创建统计文件失败");
@@ -106,11 +150,12 @@ static void z7_realize(DeviceState *dev, Error **errp)
     }
     s->gp = gp;
     gp[10] = 0;
+    s->column = 640;
     z7_meters = mem;
     z7_meters->pid = getpid();
     z7_meters->hz = gp[15];
     z7_meters->tag = gp[10];
-    memory_region_init_io(&s->ports, OBJECT(dev), &z7_ops, s, TYPE_Z7_IO, 16);
+    memory_region_init_io(&s->ports, OBJECT(dev), &z7_ops, s, TYPE_Z7_IO, s->rows ? 32 : 16);
     isa_register_ioport(ISA_DEVICE(dev), &s->ports, 0x4860);
 }
 
@@ -124,6 +169,7 @@ static void z7_unrealize(DeviceState *dev)
 
 static const Property z7_properties[] = {
     DEFINE_PROP_STRING("stats", Z7IO, stats),
+    DEFINE_PROP_BOOL("rows", Z7IO, rows, false),
 };
 
 static void z7_class_init(ObjectClass *klass, void *opaque)
