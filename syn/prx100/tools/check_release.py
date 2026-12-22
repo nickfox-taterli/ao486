@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 import check_packed_runs
 import check_reports
@@ -147,6 +148,24 @@ def runs(hz):
         print(file.parent.name, result[0])
 
 
+def media():
+    # 用交给 TCG 的两个文件, 重新拼出 PL 的启动包. 包里还要能读到真机用过的同版内核.
+    with tempfile.TemporaryDirectory() as root:
+        for name,paths in (
+            ("linux",(PRX/"build/linux/bzImage",Z7/"build/initramfs.cpio.gz")),
+            ("net",(Z7/"build/net/bzImage",Z7/"build/net/initramfs.cpio.gz")),
+        ):
+            for size in ("32","128"):
+                dest=Path(root)/f"{name}-{size}.az7"
+                opts=["--nic"] if name=="net" else []
+                tool(Z7/"tools/media.py",dest,"--kernel",paths[0],"--initrd",paths[1],"--ram",size,*opts)
+                if dest.read_bytes()!=(Z7/"build"/dest.name).read_bytes():
+                    raise ValueError(f"{dest.name} 与 TCG 使用的内核或根文件系统不同")
+        if (PRX/"build/wire/bzImage").read_bytes()!=(Z7/"build/net/bzImage").read_bytes():
+            raise ValueError("两板的联网内核不同")
+    print("两种内存配置的四个 Linux 启动包, 同盘对照使用的内核和初始文件系统核对通过")
+
+
 def performance(hz,images):
     # 只认本次交付的两个程序. 两个对照组还要用同一版 QEMU 和相同的翻译缓存.
     root=TESTS/"compare"
@@ -161,6 +180,13 @@ def performance(hz,images):
     if (bench["before"]!=hashes or any(win["before"]["hashes"][k]!=v for k,v in hashes.items()) or
         smc["binary"]!=hashes["tcg"] or not smc["a9"] or not win["a9"] or not win["vbe_hp"]):
         raise ValueError("板上运行的程序和发布程序不同")
+    identity=data("net/run.json")["before"]
+    files={"ao486":"board/ao486","probe":"board/probe","qemu-a9/bin/qemu-system-i386":programs["tcg"],
+           "pc.bin.swap":"hp/hp.bin.swap","desk-arm":"desk-arm","net/bzImage":"net/bzImage",
+           "net/initramfs.cpio.gz":"net/initramfs.cpio.gz","net-128.az7":"net-128.az7"}
+    for board,path in files.items():
+        if identity[board]!=hashlib.sha256((Z7/"build"/path).read_bytes()).hexdigest():
+            raise ValueError(f"网络对照使用的 {board} 和包里的文件不同")
     tb=win["tb"]
     if (f"tcg,thread=single,tb-size={tb}" not in bench["args"]["tcg"] or
         net["cache_mib"]!=tb or len(bench["runs"])<10 or win["repeat"]<3):
@@ -238,6 +264,7 @@ if __name__ == "__main__":
     bitstreams()
     hz = clocks()
     runs(hz)
+    media()
     performance(hz,args.images)
     pairs(hz)
     print("双机包离线复核通过")
