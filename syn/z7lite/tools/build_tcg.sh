@@ -97,6 +97,8 @@ z7_patch a9
 z7_patch dirty
 # 固定地址的翻译块失效时可以保留跳转表里的其他项.
 z7_patch pc
+# 让同一条缓存行容纳更多跳转指针, 两种寻址方式都要核对完整地址.
+z7_patch jump
 # 只有普通 RAM 和 ISA IDE 能一起快传. 比较时用 Z7_PIO_SINGLE 恢复逐字访问.
 z7_patch pio
 # 普通内存里的 REP MOVS 和 STOS 按页搬运. 设 Z7_MOVE_SINGLE 可以对照原循环.

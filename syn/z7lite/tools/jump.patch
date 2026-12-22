@@ -1,0 +1,46 @@
+--- a/accel/tcg/tb-jmp-cache.h
++++ b/accel/tcg/tb-jmp-cache.h
+@@ -20,6 +20,5 @@
+  * A valid entry is read/written by a single CPU, therefore there is
+  * no need for qatomic_rcu_read() and pc is always consistent with a
+- * non-NULL value of 'tb'.  Strictly speaking pc is only needed for
+- * CF_PCREL, but it's used always for simplicity.
++ * non-NULL value of 'tb'.
+  */
+ typedef struct CPUJumpCache {
+@@ -27,6 +26,7 @@
+     struct {
+         TranslationBlock *tb;
+-        vaddr pc;
+     } array[TB_JMP_CACHE_SIZE];
++    /* A9 上 4096 个指针连放只占 16 KiB. 只有相对地址模式才另存客机地址. */
++    vaddr rel_pc[TB_JMP_CACHE_SIZE];
+ } CPUJumpCache;
+
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -247,5 +247,5 @@
+     tb = qatomic_read(&jc->array[hash].tb);
+     if (likely(tb &&
+-               jc->array[hash].pc == pc &&
++               ((cflags & CF_PCREL) ? jc->rel_pc[hash] : tb->pc) == pc &&
+                tb->cs_base == cs_base &&
+                tb->flags == flags &&
+@@ -259,5 +259,7 @@
+     }
+
+-    jc->array[hash].pc = pc;
++    if (cflags & CF_PCREL) {
++        jc->rel_pc[hash] = pc;
++    }
+     qatomic_set(&jc->array[hash].tb, tb);
+
+@@ -994,5 +996,7 @@
+                 h = tb_jmp_cache_hash_func(pc);
+                 jc = cpu->tb_jmp_cache;
+-                jc->array[h].pc = pc;
++                if (cflags & CF_PCREL) {
++                    jc->rel_pc[h] = pc;
++                }
+                 qatomic_set(&jc->array[h].tb, tb);
+             }
