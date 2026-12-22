@@ -73,7 +73,7 @@ test-pair:
 .PHONY: wire-linux run-pair
 wire-linux: linux-loader build/wire/bzImage build/wire/initramfs.cpio.gz
 
-build/wire/bzImage: ../z7lite/guest/kernel.sh linux/config.sh
+build/wire/bzImage: ../z7lite/guest/kernel.sh ../z7lite/guest/8390-ack.patch linux/config.sh
 	$(MAKE) -C ../z7lite build/net/bzImage
 	mkdir -p build/wire
 	cp ../z7lite/build/net/bzImage $@

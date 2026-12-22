@@ -1,0 +1,12 @@
+--- a/drivers/net/ethernet/8390/lib8390.c
++++ b/drivers/net/ethernet/8390/lib8390.c
+@@ -670 +670,4 @@
+-	while (++rx_pkt_count < 10) {
++	/* 先清本轮接收中断, 再看 CURR. 这样最后一次看完队列后来的包也能叫醒 486.
++	 * 至少能读完进来前就排好的队, 每帧最少用一页. 溢出仍由原来的路径处理. */
++	ei_outb_p(ENISR_RX+ENISR_RX_ERR, e8390_base+EN0_ISR);
++	while (++rx_pkt_count <= num_rx_pages) {
+@@ -771,3 +773,0 @@
+-	/* We used to also ack ENISR_OVER here, but that would sometimes mask
+-	   a real overrun, leaving the 8390 in a stopped state with rec'vr off. */
+-	ei_outb_p(ENISR_RX+ENISR_RX_ERR, e8390_base+EN0_ISR);

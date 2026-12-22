@@ -212,7 +212,7 @@ net: build/net/bzImage
 	$(MAKE) -C ../prx100 linux-loader
 	$(MAKE) build/net-$(RAM).az7
 
-build/net/bzImage: guest/kernel.sh ../prx100/linux/config.sh
+build/net/bzImage: guest/kernel.sh guest/8390-ack.patch ../prx100/linux/config.sh
 	mkdir -p build
 	bash guest/kernel.sh
 
