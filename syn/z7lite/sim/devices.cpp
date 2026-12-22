@@ -177,6 +177,19 @@ static void test_linear() {
     std::vector<u8> view;
     fb.frame(view,v.dac,v.mask);
     assert(view[16+65536]==0x77 && view[16+65539]==0x88);
+    // 扫过 128 KiB 边界, 测试非整行, 横向偏移, 行尾空隙和完全不可见的改动.
+    set(6,701);set(8,27);set(9,41);
+    std::vector<u8> full;
+    view.clear();
+    assert(fb.frame(view,v.dac,v.mask,1,2)==640*480*4);
+    for(u32 i=0;i<size;i+=1u<<17) {
+        for(u32 j=0;j<(1u<<17);++j) screen[i+j]^=u8(i/4096+j);
+        u32 copied=fb.frame(view,v.dac,v.mask,i,i+(1u<<17));
+        fb.frame(full,v.dac,v.mask);
+        assert(view==full);
+        if(!i) assert(copied && copied<32768);
+        if(i>=size/2) assert(!copied);
+    }
 }
 
 static void test_vga() {

@@ -17,6 +17,7 @@ class Control {
     int sock=-1, lock=-1;
     u32 changes=~0u;
     std::vector<u8> visible;
+    u64 pixel_bytes=0, frames=0, partial=0;
     // 小片子只放得下 32 位计数. ARM 定期取差值, 挂一晚上也不会把命中率算反.
     u64 counters[5]{};
     u64 sample(Service &s,u32 reg) {
@@ -85,6 +86,7 @@ public:
         if(sock<0) return;
         auto &ext=pc.video.vbe;
         bool watch=false;
+        u32 first=0, end=Vbe::size;
         if(ext.shared && ext.active()) {
             u32 state=s.bus.read(14);
             watch=(state>>16)==0x5642;
@@ -92,14 +94,28 @@ public:
             if(watch && (state&2)) {
                 s.bus.write(14,0);
                 __sync_synchronize();
+                // 清除动作会把旧范围锁住. PS 也动过显卡或显存时, 仍得重读整个可见窗口.
+                if((state&0x8000) && changes==pc.video.changes) {
+                    u32 span=s.bus.read(14);
+                    u32 lo=(span>>3)&63, hi=(span>>9)&63;
+                    if((span&4) && lo<=hi) {
+                        first=lo<<17;
+                        end=(hi+1)<<17;
+                    }
+                }
                 ++pc.video.changes;
             } else if(!watch && status) ++pc.video.changes;
         }
         if(changes!=pc.video.changes && ext.active()) {
             changes=pc.video.changes;
-            ext.frame(visible,pc.video.dac,pc.video.mask);
-            publish("vga",visible.data(),visible.size());
-            publish("text","",0);
+            u32 copied=ext.frame(visible,pc.video.dac,pc.video.mask,first,end);
+            if(copied) {
+                pixel_bytes+=copied;
+                ++frames;
+                if(copied<ext.width*ext.height*ext.bytes()) ++partial;
+                publish("vga",visible.data(),visible.size());
+                publish("text","",0);
+            }
         } else if(changes!=pc.video.changes) {
             changes=pc.video.changes;
             // 帧格式固定, 不把 C++ 结构填充或指针扔进文件里.
@@ -133,6 +149,7 @@ public:
             "\"ihit\":%llu,\"dhit\":%llu,\"flush\":%llu,\"video\":%u,"
             "\"hp\":%d,\"maps\":%llu,\"ifill\":%llu,\"dfill\":%llu,\"hp_store\":%llu,"
             "\"vbe_hp\":%d,\"vbe_watch\":%d,\"video_maps\":%llu,\"soft_ram\":%llu,"
+            "\"vbe_frames\":%llu,\"vbe_partial\":%llu,\"vbe_bytes\":%llu,"
             "\"nic\":%d,\"rx\":%llu,\"tx\":%llu,\"drops\":%llu,\"pit_ticks\":%llu,\"http\":%d,\"vbe\":%d,\"width\":%u,\"height\":%u,\"bpp\":%u}\n",
             getpid(),running,unsigned(pc.mem.ram.size()>>20),s.hz,
             mode&65535,ip,ax,sp,mode>>16,!!(pc.kbc.mouse_status&32),unsigned(pc.kbc.keys.size()),
@@ -141,6 +158,7 @@ public:
             ll(sample(s,9)),ll(sample(s,10)),ll(s.purges),pc.video.changes,
             pc.mem.direct,ll(pc.mem.maps),ll(sample(s,11)),ll(sample(s,12)),ll(sample(s,13)),
             ext.shared!=nullptr,watch,ll(pc.mem.video_maps),ll(pc.mem.soft_ram),
+            ll(frames),ll(partial),ll(pixel_bytes),
             pc.nic.link!=nullptr,ll(pc.nic.received),ll(pc.nic.sent),ll(pc.nic.dropped),ll(pc.pit.ticks),
             pc.http_ready,ext.active(),unsigned(ext.width),unsigned(ext.height),unsigned(ext.depth));
         if(len<0 || size_t(len)>=sizeof(buf)) throw std::runtime_error("状态太长");

@@ -87,19 +87,29 @@ struct Vbe {
         }
     }
     // 快照只传可见矩形. 先在 PS 消掉滚屏偏移和行尾留白, 浏览器不用猜显卡设置.
-    void frame(std::vector<u8> &buf,const u8 *dac,u8 mask) const {
+    u32 frame(std::vector<u8> &buf,const u8 *dac,u8 mask,u32 first=0,u32 end=size) const {
         const u32 colors=depth==8 ? 768 : 0, line=width*bytes();
         const u32 header[]={0x31454256,width,height,depth};
-        buf.resize(sizeof(header)+colors+line*height);
+        if(buf.size()!=sizeof(header)+colors+line*height) {
+            buf.resize(sizeof(header)+colors+line*height);
+            first=0;
+            end=size;
+        }
         memcpy(buf.data(),header,sizeof(header));
         auto pixels=buf.data()+sizeof(header);
         for(u32 i=0;i<colors;i++) {
             u8 v=dac[(i/3&mask)*3+i%3];
             pixels[i]=(enable&32) ? v : ((v&63)*255+31)/63;
         }
-        auto row=data()+y*stride()+x*bytes();
-        for(u32 i=0;i<height;i++)
-            memcpy(pixels+colors+i*line,row+i*stride(),line);
+        // 区间按显存字节算, 窗口可能滚过屏, 也可能只有一部分可见. 整行拷贝保持对齐.
+        u32 offset=y*stride()+x*bytes(), copied=0;
+        for(u32 i=0;i<height;i++,offset+=stride()) {
+            if(offset+line<=first) continue;
+            if(offset>=end) break;
+            memcpy(pixels+colors+i*line,data()+offset,line);
+            copied+=line;
+        }
+        return copied;
     }
     u8 load(u32 a) const {
         u32 off=a>=base ? a-base : rd*granularity()+(a-0xa0000);
