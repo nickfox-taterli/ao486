@@ -27,7 +27,12 @@ def board_state(jtag, address):
 
 
 def get(port, route, timeout=60):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    if isinstance(port,str):
+        conn = http.client.HTTPConnection(port, timeout=timeout)
+        if route!="/api/status":
+            route="/pair"+route
+    else:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         conn.request("GET", route, headers={"Connection":"close"})
         r = conn.getresponse()
@@ -84,6 +89,10 @@ def verify(record, data, system=None, local_system=None):
     seeds = record["inputs"]
     if len(rows) < 3 or len(rows) != len(seeds) or seeds[:2] != [0, 0xffffffff]:
         raise ValueError("缺少边界或随机输入")
+    if "desk" in record:
+        desk=record["desk"]
+        if desk["id"]<=0 or desk["before"]<0 or desk["after"]-desk["before"]!=len(rows)+1:
+            raise ValueError("Go 转发计数和请求不符")
     system = system or rows[0]["peer"]["system"]
     local_system = local_system or rows[0]["system"]
     if any(s not in ("Windows 95", "Linux") for s in (local_system, system)):
@@ -152,13 +161,18 @@ def acquire(args):
     with management(args) as jtag:
         before = board_state(jtag, args.board)
     # 采样之后关掉管理连接. 使用板内盘时, 网页请求和传文件都不占用下载器.
-    page = get(args.port,"/")
+    port=getattr(args,"desk",None) or args.port
+    if isinstance(port,str):
+        start=json.loads(get(port,"/api/status"))
+        if not start.get("pair") or start["pid"]!=before["ps"]["pid"]:
+            raise RuntimeError("请先在 Z7 的 Go 控制台上启用 --pair 并启动联网客机")
+    page = get(port,"/")
     if "双机联调".encode() not in page:
         raise ValueError("首页不对")
     inputs = [0, 0xffffffff] + [secrets.randbits(32) for _ in range(args.count-2)]
     probes = []
     for i, seed in enumerate(inputs):
-        row = json.loads(get(args.port,f"/probe/{seed:08x}"))
+        row = json.loads(get(port,f"/probe/{seed:08x}"))
         verify_probe(row,seed,args.system or row["peer"]["system"],args.local_system or row["system"])
         probes.append(row)
         print(f"{i+1:4}  {seed:08x}  {row['answer']}  {row['peer']['system']}",flush=True)
@@ -166,14 +180,21 @@ def acquire(args):
         if args.com1 and (i+1) % 64 == 0:
             with management(args) as jtag:
                 drain(jtag, args.com1)
-    start = time.monotonic()
-    data = get(args.port,f"/block/{inputs[-1]:08x}")
-    elapsed = time.monotonic()-start
+    block_start = time.monotonic()
+    data = get(port,f"/block/{inputs[-1]:08x}")
+    elapsed = time.monotonic()-block_start
     time.sleep(.65)
     with management(args) as jtag:
         after = board_state(jtag,args.board)
         drain(jtag, args.com1)
     record = dict(before=before,after=after,inputs=inputs,probes=probes,block_seconds=elapsed)
+    if isinstance(port,str):
+        finish=json.loads(get(port,"/api/status"))
+        delta=finish["relays"]-start["relays"]
+        if start["id"]!=finish["id"] or delta!=args.count+1:
+            raise ValueError(f"板上转发次数与请求数不符, 收到 {delta} 次")
+        record["desk"]=dict(id=start["id"],before=start["relays"],after=finish["relays"])
+        print(f"Go 管理台直连, ARM 共为 PRX100 转发 {delta} 次")
     args.out.mkdir(exist_ok=True,parents=True)
     (args.out/"pair.json").write_text(json.dumps(record,indent=2)+"\n")
     (args.out/"block.bin").write_bytes(data)
@@ -201,6 +222,7 @@ def main():
     p.add_argument("--system",choices=["Windows 95","Linux"],help="指定 Z7 客机的系统")
     p.add_argument("--local-system",choices=["Windows 95","Linux"],help="指定 PRX100 客机的系统")
     p.add_argument("--port",type=int,default=8048)
+    p.add_argument("--desk",metavar="HOST:PORT",help="直接从板上 Go 管理台进入双机页")
     p.add_argument("--trace",action="store_true",help="用板上 tcpdump 记录板间两条 HTTP 路径并逐条核对")
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--out",type=Path,help="把本次验收存到这里")
