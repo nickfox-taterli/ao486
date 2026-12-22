@@ -77,8 +77,8 @@ Result   PASS'''
         before = dict(pid=1,run=1,nic=1,exchanges=50,rx=200,tx=180,drops=0)
         after = dict(before,exchanges=2098,rx=313,tx=288)
         zero = dict(machine='i486',vendor='GeniuneAO486',system='Linux',ok=True,
-                    count=1024,seed='00000000',answer='a67718b9')
-        ones = dict(zero,seed='ffffffff',answer='155512b9')
+                    count=1024,request=11,ms=2,seed='00000000',answer='a67718b9')
+        ones = dict(zero,request=12,seed='ffffffff',answer='155512b9')
         data = block(0xffffffff)
         obj = dict(before=before,after=after,probes=[zero,ones],block_seconds=.3)
         with redirect_stdout(io.StringIO()):
@@ -93,6 +93,22 @@ Result   PASS'''
             check_net.verify(obj,data[:-1]+bytes([data[-1]^1]))
         with self.assertRaises(ValueError):
             check_net.verify(dict(obj,probes=[zero,dict(ones,answer='155512b8')]),data)
+
+        # 换成 PS 执行时, 读两次硬件. 故意改坏任一侧都得能查出来.
+        state = [dict(s,gp0=True,hz=55555555,http=1,full=0) for s in (before,after)]
+        hardware = [dict(hp=1,run=0,ports=1,http=1,hz=s['hz'],exchanges=s['exchanges']) for s in state]
+        obj.update(before=state[0],after=state[1],hardware=hardware,rtt_ms=[21.5,18.3])
+        with self.assertRaises(ValueError):
+            check_net.verify(obj,data)
+        obj['probes'] = [dict(r,vendor='GenuineIntel') for r in obj['probes']]
+        with redirect_stdout(io.StringIO()):
+            check_net.verify(obj,data)
+        for bad in (dict(after=dict(state[1],full=1)),dict(hardware=hardware[:1]),
+                    dict(hardware=[hardware[0],dict(hardware[1],exchanges=2097)]),
+                    dict(hardware=[dict(hardware[0],run=1),hardware[1]]),
+                    dict(rtt_ms=[-.5,18]), dict(rtt_ms=[21.5]), dict(rtt_ms=[12,0])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError), redirect_stdout(io.StringIO()):
+                check_net.verify(dict(obj,**bad),data)
 
     def test_partition(self):
         with TemporaryDirectory() as root:
