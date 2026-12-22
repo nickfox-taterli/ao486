@@ -10,12 +10,9 @@ import struct
 import subprocess
 import time
 
-from board import Board
-import ide_host
-from wire import info
-
 
 def board_state(jtag, address):
+    from wire import info
     # 单独走管理通道, 不让网页自己证明收发计数.
     raw = subprocess.check_output(["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=8",
                                    "--", address, "cat /sys/class/net/eth0/address /dev/shm/ao486/status"],
@@ -122,6 +119,9 @@ def verify(record, data, system=None, local_system=None):
 
 
 def management(args):
+    # 只看抓包和报告时不用装 PyUSB, 也不必连下载器.
+    from board import Board
+    import ide_host
     return ide_host.Client(ide_host.SOCKET) if args.client else Board(args.serial, 0)
 
 
