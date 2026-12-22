@@ -31,7 +31,9 @@ class Reports(unittest.TestCase):
         rows=[['编译</script>','ms',240,220]]
         data=dict(hz=58000000,cache=128,groups=[dict(mode='lab',rows=rows)],
                   progress=dict(pl=timing(1),tcg=timing(2),coop=dict(pl=timing(3),tcg=timing(4))))
-        start=document(data).encode()[:8192].split(b'<script id="guide" type="application/json">')[1]
+        html=document(data)
+        self.assertEqual(html.count('id="guide"'),1)
+        start=html.encode()[:8192].split(b'<script id="guide" type="application/json">')[1]
         part,tag,_=start.partition(b'</script>')
         self.assertTrue(tag)
         g=json.loads(part)

@@ -82,13 +82,13 @@ dialog button{color:#182e39;padding:3px 14px}
 }
 #stage button[aria-pressed=true]{background:#173d42;color:white}
 #position{display:block;width:calc(100% - 41px);margin:4px 7px 15px 34px;accent-color:#174b56;cursor:ew-resize}
-#guide{display:flex;justify-content:space-between;gap:8px 18px;align-items:baseline;flex-wrap:wrap}
-#guide label{margin-right:auto;font-weight:600}
+#readout{display:flex;justify-content:space-between;gap:8px 18px;align-items:baseline;flex-wrap:wrap}
+#readout label{margin-right:auto;font-weight:600}
 #overtake{margin:0;color:var(--fg)}
 #reads{padding:14px 16px;background:#f1f6f7;border-radius:9px;margin-top:12px}
 #stepResult{margin-bottom:0}
 @media(max-width:670px){
-  #stage h2{width:100%}#guide label{width:100%}#curve{height:220px}#reads{padding:11px 13px}
+  #stage h2{width:100%}#readout label{width:100%}#curve{height:220px}#reads{padding:11px 13px}
   .row{grid-template-columns:1fr 74px 74px;column-gap:8px;row-gap:8px;font-size:13px}
   .tracks{grid-column:1 / -1;grid-row:2}.heading .tracks{display:none}i{height:5px}
   nav{gap:5px}nav button{font-size:13px;padding:6px 9px}
@@ -115,7 +115,7 @@ dialog button{color:#182e39;padding:3px 14px}
 <p id="best"></p><div class="scroll" id="drawTimes"></div>
 <p id="work"></p>
 <p id="overtake"></p>
-<div id="reads"><div id="guide"><label for="position" id="selection"></label>
+<div id="reads"><div id="readout"><label for="position" id="selection"></label>
 <b id="plotPL" class="pl"></b><b id="plotPS" class="ps"></b></div><p id="stepResult" aria-live="polite"></p></div>
 <svg id="curve" role="img" aria-label="完成相同行数的累计时间, 单位为秒"></svg>
 <input type="range" min="0" max="384" value="384" step="16" id="position">
