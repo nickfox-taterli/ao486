@@ -88,7 +88,8 @@ module hp_cache(
     reg [4:0] code_hint, data_hint, hint_q;
     wire [4:0] hint = early_data ? data_hint : code_hint;
     reg [8:0] offset_q;
-    reg clean;
+    reg clean, posted;
+    reg [9:0] cache_addr;
     always @(posedge clk) begin
         if(!rst_n) begin
             code_hint <= 0;
@@ -99,7 +100,8 @@ module hp_cache(
         end
         hint_q <= hint;
         offset_q <= early_offset;
-        clean <= !invalidate;
+        // 提前写交给 HP0 后, 下一拍才改 BRAM. 同时预读同一双字时必须重读.
+        clean <= !invalidate && (!posted || early_offset!=cache_addr[9:1]);
     end
 
     // 每行 4 个双字. 虚拟地址只提供页内偏移, 比较和替换都用同一个物理行号.
@@ -131,7 +133,20 @@ module hp_cache(
     wire [7:0] masks = (size==1 ? 8'h1 : size==2 ? 8'h3 : 8'hf) << address[1:0];
     wire [3:0] mask = second ? masks[7:4] : masks[3:0];
     wire issue_read = state==TAG && !draining && !store && !hit;
-    wire issue_write = state==TAG && (!draining || ddr_rsp[35]) && store;
+    wire can_write = !draining || ddr_rsp[35];
+    // 权限齐了, 一个双字装得下, 就能直接排进写队列. 缓存要等本拍读出的物理标记.
+    wire fast_store = state==IDLE && enabled && early_hit && store && eligible && !split && can_write;
+    wire slow_store = state==TAG && can_write && store;
+    wire issue_write = fast_store || slow_store;
+    wire [14:0] issue_page = state==IDLE ? tq[14:0] : ppn;
+    reg [31:0] cache_data;
+    reg [7:0] cache_mask;
+    always @(posedge clk) begin
+        posted <= rst_n && fast_store;
+        cache_addr <= address[11:2];
+        cache_data <= data;
+        cache_mask <= masks;
+    end
     // 主控有一套地址和数据寄存器, 发出一笔后可以等 B 通道慢慢回.
     // 这期间放行命中读和主控能接下的写. 向 PS 申请页号得等, 因为可能刚写了页表.
     always @(posedge clk) begin
@@ -141,14 +156,17 @@ module hp_cache(
         else if(issue_write) draining <= 1;
         else if(last) draining <= 0;
     end
-    assign ddr_req = {issue_read,issue_write,word_addr,data,mask};
+    assign ddr_req = {issue_read,issue_write,issue_page,word_addr[9:0],data,mask};
     reg [1:0] beat;
     reg [63:0] saved;
     // 两个相邻的双字放在同一个地址. 取指一次能读出 8 字节, HP0 仍按 4 字节填充.
-    wire [13:0] di = {line,fill ? beat[1] : word_addr[1]};
-    wire [31:0] updated = fill ? ddr_rsp[31:0] : data;
-    wire [3:0] lanes = fill ? 4'hf : (issue_write && hit) ? mask : 4'd0;
-    wire [7:0] enables = (fill ? beat[0] : word_addr[0]) ? {lanes,4'd0} : {4'd0,lanes};
+    // 快写之后 CPU 可以立刻换地址和数据. 普通写也用这组寄存器, 拆成两笔时只切换字节使能.
+    wire [1:0] cache_slot = cache_addr[1:0] + {1'b0,second};
+    wire [13:0] di = {ppn[4:0],cache_addr[9:2],fill ? beat[1] : cache_slot[1]};
+    wire [31:0] updated = fill ? ddr_rsp[31:0] : cache_data;
+    wire [3:0] strobes = second ? cache_mask[7:4] : cache_mask[3:0];
+    wire [3:0] lanes = fill ? 4'hf : ((posted || slow_store) && hit) ? strobes : 4'd0;
+    wire [7:0] enables = (fill ? beat[0] : cache_slot[0]) ? {lanes,4'd0} : {4'd0,lanes};
     (* ram_style="block" *) reg [63:0] words [0:16383];
     reg [63:0] word_q;
     integer i;
@@ -200,7 +218,8 @@ module hp_cache(
                 default: ;
             endcase
             if(state==IDLE || state==XLAT || mapped) ppn <= next_ppn;
-            if(fast_read && fetch) ihits <= ihits + 1'b1;
+            if(fast_store) stores <= stores + 1'b1;
+            else if(fast_read && fetch) ihits <= ihits + 1'b1;
             else if(fast_read) dhits <= dhits + 1'b1;
             else if(state==TAG && (issue_write || (!store && hit) || issue_read)) begin
                 beat <= 0;

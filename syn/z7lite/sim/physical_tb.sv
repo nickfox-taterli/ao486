@@ -189,6 +189,29 @@ module physical_tb;
         host_finish=1; step(); op=0; host_finish=0;
         align_check=1; op=3; size=4; address=32'h80003237; step();
         check(visible && !mapping && !ddr_req[61]);
+        host_finish=1; step(); host_finish=0; op=0; align_check=0;
+        // 先拿到写权限. 下一次单字写的第一拍就交给 HP0, 紧接着换掉输入并预读同一行.
+        payload=32'h90807060;
+        access_mem(3,32'h80004234,4,1);
+        check(done && ddr_req[61]); step(); op=0;
+        early_index=4; early_offset=9'h046; early_data=1;
+        ddr_rsp={4'b0010,32'd0}; step(); ddr_rsp=0;
+        payload=32'h0000fead; size=2; address=32'h80004235; op=3; #1;
+        check(done && ddr_req[61] && ddr_req[60:36]=={15'h2123,10'h08d} &&
+              ddr_req[27:12]==16'hfead && ddr_req[3:0]==6);
+        step(); op=0; payload=0; address=32'h2000; size=1; writable=0;
+        check(!done && !ddr_req[61]); step();
+        address=32'h80004234; op=2; size=4; #1;
+        check(!done && !visible); step(); expect_read(32'h90fead60,4);
+        step(); op=1; #1; expect_read(32'h90fead60,4);
+        // 写队列没空位时不能抢跑. 后来有位置了, 也只能发一次.
+        step(); op=3; size=1; writable=1; payload=8'h5c; #1;
+        repeat(4) begin check(!done && !ddr_req[61]); step(); end
+        ddr_rsp={4'b1000,32'd0}; #1;
+        check(done && ddr_req[61] && ddr_req[3:0]==1);
+        step(); op=0; ddr_rsp={4'b0010,32'd0}; step(); ddr_rsp=0;
+        op=2; writable=0; size=4; #1; expect_read(32'h90fead5c,4);
+        check(stores==11);
         $display("PTE + cache PASS");
         $finish;
     end

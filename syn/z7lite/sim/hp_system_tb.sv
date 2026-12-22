@@ -81,6 +81,7 @@ module hp_system_tb;
     task automatic step;
         @(negedge clk); #1;
     endtask
+    integer posted=0;
     task automatic access_mem(input [1:0] vpn,input [5:0] low,input [2:0] cmd,input integer n);
         integer pos,count,t;
         reg [63:0] expected;
@@ -103,6 +104,7 @@ module hp_system_tb;
         end
         if(!done || length!=count) $fatal(1,"请求超时或长度不对");
         if(cmd==3) begin
+            if(!t) posted=posted+1;
             for(integer j=0;j<n;j=j+1) gold[pos+j]=payload[8*j+:8];
             if(n+low[1:0]>4) splits=splits+1;
         end else begin
@@ -110,7 +112,7 @@ module hp_system_tb;
             if(answer!==expected)
                 $fatal(1,"op=%d addr=%08x len=%d, 应为 %016x, 读到 %016x",cmd,address,n,expected,answer);
         end
-        step(); op=0;
+        step(); op=0; payload=~payload; address=~address;
     endtask
     integer n;
     initial begin
@@ -127,12 +129,17 @@ module hp_system_tb;
                 default: access_mem(rnd[27:26],rnd[21:16],3,n);
             endcase
         end
+        // 做一串不同长度的页内写, 让快写也经常遇到排队和同址读.
+        for(integer i=0;i<1024;i=i+1) begin
+            access_mem(0,i[5:0],3,i[0] ? 1 : 2);
+            access_mem(0,{i[5:2],2'b0},2,4);
+        end
         for(integer i=0;i<256;i=i+1) access_mem(i[7:6],i[5:0],2,1);
         repeat(500) step();
-        if(busy || stores!=b || aw!=b || w!=b || peak!=7 || pairs<100 || maps<4000)
-            $fatal(1,"计数或覆盖不对, 峰值 %0d, 拼读 %0d, 换页 %0d",peak,pairs,maps);
+        if(busy || stores!=b || aw!=b || w!=b || peak!=7 || pairs<100 || maps<4000 || posted<100)
+            $fatal(1,"计数或覆盖不对, 峰值 %0d, 拼读 %0d, 换页 %0d, 快写 %0d, 计数 %0d/%0d/%0d/%0d",peak,pairs,maps,posted,stores,aw,w,b);
         for(integer i=0;i<256;i=i+1) if(ddr[i]!==gold[i]) $fatal(1,"DDR 第 %0d 字节不对",i);
-        $display("HP0 随机读写通过, 换页 %0d, 拆写 %0d, 拼读 %0d, 写应答 %0d",maps,splits,pairs,b);
+        $display("HP0 随机读写通过, 换页 %0d, 拆写 %0d, 拼读 %0d, 快写 %0d, 写应答 %0d",maps,splits,pairs,posted,b);
         $finish;
     end
 endmodule
