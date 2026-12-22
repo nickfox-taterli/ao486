@@ -36,7 +36,11 @@ public:
 };
 
 struct Memory {
+    static constexpr u32 video_base=0xe0000000, video_size=8u<<20;
     GuestRam ram;
+    bool video_address(u32 a) const {
+        return !flat && ((a>=0xa0000 && a<0xc0000) || (a-video_base<video_size));
+    }
     u32 mask = ~0u;
     bool protect_rom = true, flat = false;
     u64 walks = 0, faults = 0, retries = 0;
@@ -117,7 +121,7 @@ struct Memory {
 
     template<class Video> u64 get(Video &video, u32 a, u32 n) const {
         u64 v = 0;
-        if (!flat && a >= 0xa0000 && a < 0xc0000) {
+        if (video_address(a)) {
             for (u32 i=0;i<n;++i) v |= u64(video.read(a+i)) << (8*i);
         } else if (a < ram.size()) {
             memcpy(&v, ram.data()+a, n);
@@ -127,7 +131,7 @@ struct Memory {
         return v;
     }
     template<class Video> void put(Video &video, u32 a, u32 n, u32 v) {
-        if (!flat && a >= 0xa0000 && a < 0xc0000) {
+        if (video_address(a)) {
             for (u32 i=0;i<n;++i) video.write(a+i, u8(v >> (8*i)));
         } else if (a < ram.size() && !(protect_rom && a >= 0xc0000 && a < 0x100000)) {
             memcpy(ram.data()+a, &v, n);

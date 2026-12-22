@@ -1,9 +1,10 @@
 #pragma once
-#include "memory.h"
+#include "vbe.h"
 #include <string>
 
 // PS 留一份完整的四平面显存. 文字, 字体和图形都是客机自己写进来的.
 struct Vga {
+    Vbe vbe;
     u8 plane[4][65536]{};
     u8 seq[8]{}, crtc[32]{}, gfx[16]{}, attr[32]{}, dac[768]{};
     u8 latch[4]{};
@@ -31,7 +32,7 @@ struct Vga {
             case 0x3c6: mask=v; break;
             case 0x3c7: rd=v*3; dac_mode=3; break;
             case 0x3c8: wr=v*3; dac_mode=0; break;
-            case 0x3c9: dac[wr]=v&63; wr=(wr+1)%768; break;
+            case 0x3c9: dac[wr]=vbe.enable&32 ? v : (v&63); wr=(wr+1)%768; break;
             case 0x3ce: g=v&15; break;
             case 0x3cf: gfx[g]=v; break;
             case 0x3b4: case 0x3d4: c=v&31; break;
@@ -76,7 +77,11 @@ struct Vga {
             default: return addr>=0xb8000 ? int(addr-0xb8000) : -1;
         }
     }
+    bool packed(u32 addr) const {
+        return addr>=Vbe::base || (vbe.active() && addr<0xb0000);
+    }
     u8 read(u32 addr) {
+        if(packed(addr)) return vbe.load(addr);
         int off=offset(addr);
         if(off<0) return 0xff;
         int map=gfx[4]&3;
@@ -90,6 +95,10 @@ struct Vga {
         return (gfx[5]&8) ? ~diff : latch[map];
     }
     void write(u32 addr,u8 value) {
+        if(packed(addr)) {
+            if(vbe.present()) { vbe.store(addr,value); ++changes; }
+            return;
+        }
         int off=offset(addr);
         if(off<0) return;
         int maps=seq[2];

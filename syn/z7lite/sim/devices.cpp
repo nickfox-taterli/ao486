@@ -2,7 +2,7 @@
 #include "input.h"
 #include "ide.h"
 #include "floppy.h"
-#include "vga.h"
+#include "pc.h"
 #include <cassert>
 #include <cstdio>
 
@@ -45,6 +45,42 @@ static void test_timer() {
     rtc.advance(1200,pic);
     rtc.index=12;
     assert(rtc.read()==0xc0 && rtc.read()==0);
+}
+
+static void test_vbe() {
+    PC pc(4);
+    auto &v=pc.video;
+    auto &m=pc.mem;
+    auto set=[&](u16 i,u16 d) { pc.out(0x1ce,2,i); pc.out(0x1cf,2,d); };
+    auto get=[&](u16 i) { pc.out(0x1ce,2,i); return pc.in(0x1cf,2); };
+    assert(get(0)==0xffff && m.get(v,Vbe::base,4)==0xffffffff);
+    v.vbe.ram.resize(Vbe::size);
+    set(0,0xb0c0);
+    assert(get(0)==0xb0c0 && get(10)==128);
+    set(4,2);
+    assert(get(1)==1600 && get(2)==1200 && get(3)==32 && get(5)==4096);
+    set(4,0); set(3,16); set(1,800); set(2,600); set(4,0x51);
+    assert(v.vbe.active() && get(7)==Vbe::size/1600);
+    set(6,1024); set(8,224); set(9,600);
+    set(6,800); set(8,225); set(9,0xffff);
+    assert(get(6)==1024 && get(8)==224 && get(9)==600);
+    // 读写分开切页. A000:0000 写的内容要能从高端物理地址读出来.
+    set(5,0x4002);
+    m.put(v,0xa0000,4,0x12345678);
+    assert(m.get(v,Vbe::base+65536,4)==0x12345678 && !m.get(v,0xa0000,4));
+    set(5,0x8002);
+    assert(m.get(v,0xa0000,4)==0x12345678);
+    set(5,255);
+    m.put(v,0xafffc,4,0x55555555);
+    assert(m.get(v,0xafffc,4)==0xffffffff);
+    set(4,0); set(4,0xc1);
+    assert(m.get(v,Vbe::base+65536,4)==0x12345678);
+    set(4,0); set(4,0x41);
+    assert(!m.get(v,Vbe::base+65536,4));
+    u64 value=0x76543210;
+    m.direct=true;
+    assert(m.cycle(v,Store|(4<<3)|Mapping|Write,0,Vbe::base+4094,value)==4);
+    assert(m.get(v,Vbe::base+4094,4)==value);
 }
 
 static void test_vga() {
@@ -141,6 +177,7 @@ int main() {
     test_floppy();
     test_input();
     test_vga();
+    test_vbe();
     test_timer();
     puts("PS devices PASS");
 }

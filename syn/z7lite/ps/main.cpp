@@ -21,7 +21,7 @@ int main(int argc,char **argv) try {
     u32 step=0;
 #endif
     std::string history;
-    bool shadow=false;
+    bool shadow=false, vbe=false;
     int ram=32, http=0;
     u64 limit=0;
     bool cache=true, writeback=false, trace=false, log=false;
@@ -32,7 +32,8 @@ int main(int argc,char **argv) try {
             return argv[i];
         };
         if(arg=="--bios") bios=next();
-        else if(arg=="--vga") vga=next();
+        else if(arg=="--vga") { vga=next(); vbe=false; }
+        else if(arg=="--vbe") { vga=next(); vbe=true; }
         else if(arg=="--linux") linux_img=next();
         else if(arg=="--fd") floppy=next();
         else if(arg=="--hdd") hdd=next();
@@ -54,7 +55,8 @@ int main(int argc,char **argv) try {
     auto guest=std::make_unique<PC>(ram);
     auto &pc=*guest;
     pc.rom(bios,0xf0000,65536);
-    pc.rom(vga,0xc0000,32768);
+    if(vbe) pc.option_rom(vga);
+    else pc.rom(vga,0xc0000,32768);
     if(floppy && linux_img) throw std::runtime_error("软盘和 Linux 启动包只能选一个");
     if(floppy) pc.fd.open(floppy);
     if(linux_img) pc.load_linux(linux_img);
