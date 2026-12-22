@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import statistics
 import subprocess
@@ -34,6 +35,9 @@ out=dict(machine=platform.machine(),sha256=hashlib.sha256(Path(disk).read_bytes(
          emulator=shutil.which('qemu-system-i386'),
          qemu=subprocess.check_output(['qemu-system-i386','--version'],text=True).splitlines()[0],
          args=args, runs=[])
+def programs():
+    return {key:hashlib.sha256(Path(shutil.which(a[0])).read_bytes()).hexdigest() for key,a in args.items()}
+out['before']=programs()
 for i in range(int(sys.argv[1])):
     for core in (['tcg','pl'] if i%2 else ['pl','tcg']):
         cmd=['taskset','-c','1']+args[core]
@@ -68,6 +72,7 @@ for i in range(int(sys.argv[1])):
                 except subprocess.TimeoutExpired:
                     child.kill()
                     child.wait()
+out["after"]=programs()
 print(json.dumps(out))
 """
 
@@ -75,9 +80,16 @@ print(json.dumps(out))
 def check(record, digest):
     if record['machine'] != 'armv7l' or record['sha256'] != digest:
         raise ValueError('板型或引导盘摘要和本地不同')
+    if 'before' in record or 'after' in record:
+        if (record['before'] != record['after'] or set(record['before'])!={'pl','tcg'} or
+                not all(re.fullmatch('[0-9a-f]{64}',h) for h in record['before'].values())):
+            raise ValueError('运行前后板上的两个程序不一致')
     runs = record['runs']
     if not runs or len(runs)%2:
         raise ValueError('没有完整的两种结果')
+    rates={r.get('hz') for r in runs if r['core']=='pl'}
+    if len(rates)!=1 or not next(iter(rates)):
+        raise ValueError('PL 频率缺失或测试中途有变化')
     data = dict(pl=[], tcg=[])
     for i, row in enumerate(runs):
         core = ('pl', 'tcg', 'tcg', 'pl')[i%4]

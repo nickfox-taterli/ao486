@@ -129,4 +129,3 @@ if __name__=='__main__':
     elif summary!=json.loads(report.read_bytes()):
         raise ValueError('汇总与原始记录不符')
     print(json.dumps(summary,indent=2))
-
