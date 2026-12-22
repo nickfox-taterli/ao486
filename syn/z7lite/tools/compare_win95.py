@@ -11,6 +11,7 @@ import statistics
 import subprocess
 
 from check_race import check, render, STAGES
+from check_mandel import check as check_mandel
 from race_board import command, D
 from run import Board, HOME
 
@@ -30,6 +31,8 @@ def options(cpu,run):
 def trial(b,cpu,run,folder):
     cfg=options(cpu,run)
     args=['python3','-u','race_board.py',cpu,'--disk',cfg.disk]
+    if run.get('mandel'):
+        args.append('--mandel')
     if cpu=='pl' and cfg.vbe_hp:
         args.append('--vbe-hp')
     if cpu=='tcg':
@@ -49,7 +52,8 @@ def trial(b,cpu,run,folder):
     raw=subprocess.check_output(b.ssh+['cat '+str(D/('race.'+ext))])
     (folder/'original.xz').write_bytes(lzma.compress(raw,preset=2))
     render(cpu,raw).save(folder/'frame.png')
-    print(folder.name,check(folder),flush=True)
+    verify_row=check_mandel if run.get('mandel') else check
+    print(folder.name,verify_row(folder),flush=True)
 
 
 def measure(a):
@@ -68,7 +72,7 @@ def measure(a):
     b.vbe_rom()
     b.stop()
     b.copy(HERE/'race_board.py')
-    run=dict(before=info(),hw=hw,disk=a.disk,vbe_hp=a.vbe_hp,a9=a.a9,tb=a.cache,repeat=a.repeat)
+    run=dict(before=info(),hw=hw,disk=a.disk,vbe_hp=a.vbe_hp,a9=a.a9,tb=a.cache,repeat=a.repeat,mandel=a.mandel)
     for cpu,name in schedule(a.repeat):
         print('开始',name,flush=True)
         trial(b,cpu,run,a.out/name)
@@ -98,6 +102,7 @@ def verify(out,raw_only=False):
     if not run['hw']['hp'] or not 1<=run['repeat']<=10:
         raise ValueError('PL 型号或测试次数不符')
     groups={'pl':[],'tcg':[]}
+    verify_row=check_mandel if run.get('mandel') else check
     jit=[]
     for cpu,name in schedule(run['repeat']):
         folder=out/name
@@ -112,15 +117,24 @@ def verify(out,raw_only=False):
         times=[(float(m[1]),m[2]) for line in raw if (m:=re.match(r'([0-9.]+) RACE (\w+)',line))]
         if times!=[(t,k) for k,t in data['times'].items()] or raw[-1]!='Win95 PASS':
             raise ValueError(f'{name} 缺少计时原文')
-        groups[cpu].append(check(folder,raw_only))
+        if run.get('mandel'):
+            from_timing=[line.split(' ',1)[1] for line in raw if re.match(r'[0-9.]+ RACE ',line)]
+            if from_timing!=[line for line in (folder/'race.log').read_text(errors='replace').splitlines()
+                            if line.startswith('RACE ')]:
+                raise ValueError(f'{name} 的两份进度原文不一致')
+        groups[cpu].append(verify_row(folder,raw_only))
         if cpu=='tcg' and data.get('jit'):
             jit.append(jit_stats(data['jit']))
     summary={}
     for cpu,rows in groups.items():
         summary[cpu]=dict(n=len(rows),
             boot_s=statistics.median(r['boot_s'] for r in rows),
-            ready_s=statistics.median(r['ready_s'] for r in rows),
-            ms={k:statistics.median(r['ms'][k] for r in rows) for k in STAGES})
+            ready_s=statistics.median(r['ready_s'] for r in rows))
+        if run.get('mandel'):
+            summary[cpu]['draw_s']=statistics.median(r['draw_s'] for r in rows)
+            summary[cpu]['rows_s']=[statistics.median(col) for col in zip(*(r['rows_s'] for r in rows),strict=True)]
+        else:
+            summary[cpu]['ms']={k:statistics.median(r['ms'][k] for r in rows) for k in STAGES}
     if jit:
         if len(jit)!=run['repeat'] or len({j['capacity'] for j in jit})!=1:
             raise ValueError('翻译缓存统计缺失或大小发生变化')
@@ -133,13 +147,16 @@ if __name__=='__main__':
     p.add_argument('--board',default=os.getenv('Z7_BOARD','root@z7lite'))
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--repeat',type=int,choices=range(1,11),default=3)
-    p.add_argument('--disk',default='race.img')
+    p.add_argument('--disk',help='默认用 race.img, 渲染用 mandel.img')
+    p.add_argument('--mandel',action='store_true',help='比较 Win95 连续渲染, 逐段核对时钟和原始画面')
     p.add_argument('--cache',type=int,choices=(0,8,16,32,64,96,128),default=128)
     p.add_argument('--a9',action='store_true',help='采用 Cortex-A9 专用版 QEMU')
     p.add_argument('--vbe-hp',action='store_true',help='PL 直接访问线性显存')
     p.add_argument('--replay',action='store_true',help='只核对已有结果')
     p.add_argument('--raw-only',action='store_true',help='离线只核对计时和原始显存, 无需 Pillow')
     opt=p.parse_args()
+    if opt.disk is None:
+        opt.disk='mandel.img' if opt.mandel else 'race.img'
     if opt.raw_only and not opt.replay:
         p.error('--raw-only 只适用于离线复核')
     if not opt.replay:
