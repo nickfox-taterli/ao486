@@ -29,6 +29,26 @@ struct Probe {
     }
     void ack() { pic.ack(); }
 };
+// 反向也走一次完整的 GP0 通道. ARM 给出原数, PL 运算, 每次都核对结果和计数.
+void ports(Service &service) {
+    auto &b=service.bus;
+    if(!service.hp || (b.read(0)&Running) || b.read(10)!=0x3031375a)
+        throw std::runtime_error("请先停止 PL 客机并装入支持实验端口的 HP0 位流");
+    b.write(10,0);
+    b.write(13,1);
+    if(b.read(11) || b.read(12) || b.read(13)!=1) throw std::runtime_error("初始化实验端口失败");
+    u32 x=0x12345678;
+    for(u32 i=0;i<1024;i++) {
+        x^=i*1777;
+        b.write(11,x);
+        x=((x<<7)|(x>>25))+0x01048610u;
+        if(b.read(11)!=x || b.read(12)!=i+1) throw std::runtime_error("PL 计算结果或计数不对");
+    }
+    b.write(10,0);
+    if(b.read(11) || b.read(12) || b.read(13)) throw std::runtime_error("实验端口清除失败");
+    printf("Z7 GP0 1024 %08x PASS\n",x);
+}
+
 int main(int argc,char **argv) try {
     if(argc < 2) return 2;
     if(std::string(argv[1])=="--info") {
@@ -36,6 +56,12 @@ int main(int argc,char **argv) try {
         u32 id=service.identify();
         printf("{\"id\":\"%08x\",\"hz\":%u,\"hp\":%d,\"run\":%d}\n", id,service.hz,
             service.hp,!!(service.bus.read(0)&Running));
+        return 0;
+    }
+    if(std::string(argv[1])=="--ports") {
+        Service service;
+        service.identify();
+        ports(service);
         return 0;
     }
     Probe pc;
@@ -57,6 +83,9 @@ int main(int argc,char **argv) try {
     if(pc.mem.cache) pass=pass && service.bus.read(9)>1000 && service.bus.read(10)>1000;
     if(pc.mem.direct) pass=pass && pc.mem.maps>0 && service.bus.read(13)>1000;
     service.halt();
+#ifdef MODEL_HP
+    ports(service);
+#endif
     puts(pass ? "Z7 x86 PASS" : "Z7 x86 FAIL");
     return pass ? 0 : 1;
 } catch(const std::exception &e) {

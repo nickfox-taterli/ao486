@@ -151,11 +151,12 @@ exit 1"""
             raise SystemExit("没有读到本次开机匹配的位流和自检程序, 请先运行 deploy")
         return json.loads(raw)
 
-    def probe(self, cache):
+    def probe(self, cache, ports=False):
         self.check()
         self.stop()
         arg = '' if cache else ' --no-cache'
-        print(self.run(f'cd {HOME} && flock -n /dev/shm/ao486/lock ./probe probe.rom{arg}'),end='')
+        test='--ports' if ports else 'probe.rom'+arg
+        print(self.run(f'cd {HOME} && flock -n /dev/shm/ao486/lock ./probe {test}'),end='')
 
     def ddr(self, ram, vbe_hp=False):
         if not 2 <= ram <= 128:
@@ -227,7 +228,9 @@ def main():
     sub.add_parser('deploy').add_argument('--hp', action='store_true', help='装入直访预留 DDR 的版本')
     for cmd in ['program','stop','info']:
         sub.add_parser(cmd)
-    sub.add_parser('probe').add_argument('--no-cache',action='store_true')
+    probe=sub.add_parser('probe').add_mutually_exclusive_group()
+    probe.add_argument('--no-cache',action='store_true')
+    probe.add_argument('--ports',action='store_true',help='暂停 PL 核, 让 ARM 通过 GP0 检查 PL 实验端口')
     ddr=sub.add_parser('ddr')
     ddr.add_argument('--ram', type=int, default=128)
     ddr.add_argument('--vbe-hp',action='store_true',help='再验证直连的 8 MiB 显存和原有内存互不影响')
@@ -252,7 +255,7 @@ def main():
     elif a.cmd in ('program','stop'):
         getattr(board,a.cmd)()
     elif a.cmd == 'probe':
-        board.probe(not a.no_cache)
+        board.probe(not a.no_cache,a.ports)
     elif a.cmd == 'ddr':
         board.ddr(a.ram,a.vbe_hp)
     else:
