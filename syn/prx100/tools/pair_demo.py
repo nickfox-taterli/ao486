@@ -17,6 +17,7 @@ import bzboot
 import check_pair
 import ide_host
 import pcctl
+import packed
 import wire
 from board import Board
 
@@ -60,6 +61,8 @@ def prx_ready(conn, args):
     log = bytearray()
     with args.com1.open("wb") as fp:
         while time.monotonic()-start < 240:
+            if args.prx_packed:
+                packed.info(conn)
             text, overflow = pcctl.read_console(conn)
             log.extend(text)
             fp.write(text)
@@ -91,7 +94,15 @@ def drive_free():
 def prx(args):
     if not args.skip_program:
         subprocess.run(["openFPGALoader", "-c", "digilent", "--ftdi-serial", args.serial,
-                        "--freq", "15000000", BUILD/"wire/prx100.bit"], check=True)
+                        "--freq", "15000000", args.bit], check=True)
+    if args.prx_packed:
+        # 除了上传和调试, 硬盘都由 PL 自己处理.
+        with Board(args.serial, 0) as conn:
+            pcctl.boot(conn, ram=args.ram, floppy=None, volume=args.volume,
+                       reuse=args.reuse, ethernet=True, verify=not args.reuse)
+            prx_ready(conn, args)
+        yield None
+        return
     if not args.prx_hdd:
         linux(args)
         yield None
@@ -232,7 +243,10 @@ def main():
     p.add_argument("--device", help="检查并保存 HDMI 画面, 交互模式同时打开 PRX100 控制台")
     p.add_argument("--ram", type=int, help="PRX100 内存 MiB, Linux 默认 64, Win95 默认 32")
     p.add_argument("--z7-ram", type=int, choices=(32,128), help="Z7 客机内存 MiB, Win95 和 GP0 默认 32")
-    p.add_argument("--prx-hdd", type=Path, help="本机上装好 PRXPAIR 的 Win95 硬盘, 写入留在内存里")
+    disk = p.add_mutually_exclusive_group()
+    disk.add_argument("--prx-hdd", type=Path, help="本机上装好 PRXPAIR 的 Win95 硬盘, 写入留在内存里")
+    disk.add_argument("--prx-packed", type=Path, help="已打包的 Win95 硬盘, 上传后不再需要供盘进程")
+    p.add_argument("--reuse", action="store_true", help="保留 PRX100 的已加载压缩盘, 跳过下载位流")
     p.add_argument("--count", type=int, default=5, help="端口测试轮数, 每轮 1024 次")
     p.add_argument("--out", type=Path, default=BUILD/"pair-check")
     p.add_argument("--trace", action="store_true", help="在 Z7 的 eth0 上记录演示流量并复核")
@@ -243,7 +257,16 @@ def main():
     mode.add_argument("--hdd", help="改从 Z7 上已配置好网页服务的系统盘启动")
     p.add_argument("--check-only", action="store_true", help="验收结束后关闭临时转发")
     a = p.parse_args()
-    if a.ram is None:
+    if a.reuse:
+        if not a.prx_packed:
+            p.error("--reuse 需要 --prx-packed")
+        a.skip_program = True
+    if a.prx_packed:
+        a.volume = packed.Volume(a.prx_packed)
+        if a.ram is not None and a.ram != a.volume.ram:
+            p.error("内存大小和压缩盘不一致")
+        a.ram = a.volume.ram
+    elif a.ram is None:
         a.ram = 32 if a.prx_hdd else 64
     if not a.board or not 1 <= a.port <= 65535 or not 3 <= a.count <= 2048 or not 16 <= a.ram <= 224:
         p.error("请设置 Z7_BOARD 或 --board, 检查端口, 轮数和内存范围")
@@ -254,17 +277,18 @@ def main():
     if not drive_free():
         p.error("PRX100 已经在供盘, 请先用 pcctl.py --client stop 结束供盘")
     a.system = None if a.keep_z7 else ("Windows 95" if a.hdd else "Linux")
-    a.local_system = "Windows 95" if a.prx_hdd else "Linux"
+    a.local_system = "Windows 95" if a.prx_hdd or a.prx_packed else "Linux"
     a.client = bool(a.prx_hdd)
     a.com1 = a.out/"prx.com1"
     if a.port in (7010,8086) or not free_port(a.port):
         p.error("联调网页端口已占用, 或与 Z7 控制台冲突")
     if a.device and not a.check_only and (a.port == 8042 or not free_port(8042)):
         p.error("PRX100 控制台需要本机 8042 端口")
-    media = [a.prx_hdd] if a.client else [bzboot.LOADER, BUILD/"wire/bzImage",
-                                        BUILD/"wire/initramfs.cpio.gz"]
+    a.bit = BUILD/("packed" if a.prx_packed else "wire")/"prx100.bit"
+    media = [a.prx_hdd or a.prx_packed] if a.local_system == "Windows 95" else [
+        bzboot.LOADER, BUILD/"wire/bzImage", BUILD/"wire/initramfs.cpio.gz"]
     if not a.skip_program:
-        media.append(BUILD/"wire/prx100.bit")
+        media.append(a.bit)
     if not a.keep_z7 and not a.hdd:
         media.append(ROOT.parent/"z7lite/build"/f"net-{a.z7_ram}.az7")
     for file in media:

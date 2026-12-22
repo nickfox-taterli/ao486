@@ -68,6 +68,21 @@ class PairTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "16383"):
             check_pair.verify(self.data, self.payload)
 
+    def test_packed(self):
+        for key in ("before", "after"):
+            self.data[key]["prx"].update(control=0x2033, packed=dict(fault=0, free=4000, inflates=10, reads=123))
+        with redirect_stdout(StringIO()):
+            check_pair.verify(self.data, self.payload)
+        for name, value in (("fault", 4), ("inflates", 0), ("free", -1)):
+            data = deepcopy(self.data)
+            data["after"]["prx"]["packed"][name] = value
+            with self.assertRaisesRegex(ValueError, "压缩盘"):
+                check_pair.verify(data, self.payload)
+        for key in ("before", "after"):
+            self.data[key]["prx"]["control"] |= 4
+        with self.assertRaisesRegex(ValueError, "压缩盘"):
+            check_pair.verify(self.data, self.payload)
+
     def test_stream(self):
         # 让序号在中间绕回零, 第二段先到. 重传必须和已收到的字节一致.
         d = Direction()

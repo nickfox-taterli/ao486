@@ -19,7 +19,10 @@ def board_state(jtag, address):
                                   timeout=15)
     mac, status = raw.split(b"\n", 1)
     control = jtag.register(0)
-    card = dict(info(jtag), hz=control >> 32, ram=(control >> 8) & 255)
+    card = dict(info(jtag), hz=control >> 32, ram=(control >> 8) & 255, control=control & 65535)
+    if control & 32:
+        from packed import counters
+        card["packed"] = counters(jtag)
     return {"prx": card, "ps": json.loads(status), "eth0": mac.decode("ascii")}
 
 
@@ -104,6 +107,16 @@ def verify(record, data, system=None, local_system=None):
             b["drops"] != a["drops"]):
         raise ValueError("Z7 客机被重启, 端口计数不符或网卡丢包")
     start, end = before["prx"], after["prx"]
+    if start.get("control") != end.get("control"):
+        raise ValueError("PRX100 开机参数有变化")
+    if start.get("control", 0) & 32:
+        for state in (start, end):
+            disk = state["packed"]
+            if (state["control"] & 4 or disk["fault"] or not disk["inflates"] or
+                    disk["reads"] < disk["inflates"] or disk["free"] < 0):
+                raise ValueError("PRX100 压缩盘没有独立工作或报告了错误")
+        print(f"PRX100 使用板上压缩盘, 已解压 {end['packed']['inflates']} 次, "
+              f"剩余可写页 {end['packed']['free']}")
     verify_memory("PRX100", start, end, local_system, rows)
     verify_memory("Z7", a, b, system, (row["peer"] for row in rows))
     # RTL 的计数只有 16 位. 发送环和中断都可能绕回零.
@@ -138,23 +151,26 @@ def drain(jtag, path):
 def acquire(args):
     with management(args) as jtag:
         before = board_state(jtag, args.board)
-        page = get(args.port,"/")
-        if "双机联调".encode() not in page:
-            raise ValueError("首页不对")
-        inputs = [0, 0xffffffff] + [secrets.randbits(32) for _ in range(args.count-2)]
-        probes = []
-        for i, seed in enumerate(inputs):
-            row = json.loads(get(args.port,f"/probe/{seed:08x}"))
-            verify_probe(row,seed,args.system or row["peer"]["system"],args.local_system or row["system"])
-            probes.append(row)
-            print(f"{i+1:4}  {seed:08x}  {row['answer']}  {row['peer']['system']}",flush=True)
-            # Linux 会逐行记录每轮结果. 每隔 64 轮取一次, 给 16 KiB 的串口队列留些空位.
-            if (i+1) % 64 == 0:
+    # 采样之后关掉管理连接. 使用板内盘时, 网页请求和传文件都不占用下载器.
+    page = get(args.port,"/")
+    if "双机联调".encode() not in page:
+        raise ValueError("首页不对")
+    inputs = [0, 0xffffffff] + [secrets.randbits(32) for _ in range(args.count-2)]
+    probes = []
+    for i, seed in enumerate(inputs):
+        row = json.loads(get(args.port,f"/probe/{seed:08x}"))
+        verify_probe(row,seed,args.system or row["peer"]["system"],args.local_system or row["system"])
+        probes.append(row)
+        print(f"{i+1:4}  {seed:08x}  {row['answer']}  {row['peer']['system']}",flush=True)
+        # Linux 会逐行记录每轮结果. 每隔 64 轮取一次, 给 16 KiB 的串口队列留些空位.
+        if args.com1 and (i+1) % 64 == 0:
+            with management(args) as jtag:
                 drain(jtag, args.com1)
-        start = time.monotonic()
-        data = get(args.port,f"/block/{inputs[-1]:08x}")
-        elapsed = time.monotonic()-start
-        time.sleep(.65)
+    start = time.monotonic()
+    data = get(args.port,f"/block/{inputs[-1]:08x}")
+    elapsed = time.monotonic()-start
+    time.sleep(.65)
+    with management(args) as jtag:
         after = board_state(jtag,args.board)
         drain(jtag, args.com1)
     record = dict(before=before,after=after,inputs=inputs,probes=probes,block_seconds=elapsed)
