@@ -134,7 +134,7 @@ if __name__=='__main__':
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--repeat',type=int,choices=range(1,11),default=3)
     p.add_argument('--disk',default='race.img')
-    p.add_argument('--cache',type=int,choices=(0,8,16,32,64,96,128),default=32)
+    p.add_argument('--cache',type=int,choices=(0,8,16,32,64,96,128),default=128)
     p.add_argument('--a9',action='store_true',help='采用 Cortex-A9 专用版 QEMU')
     p.add_argument('--vbe-hp',action='store_true',help='PL 直接访问线性显存')
     p.add_argument('--replay',action='store_true',help='只核对已有结果')

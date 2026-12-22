@@ -116,7 +116,7 @@ def main():
     p.add_argument('--board',default=os.getenv('Z7_BOARD','root@z7lite'))
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--repeat',type=int,choices=range(1,11),default=3)
-    p.add_argument('--cache',type=int,choices=(0,8,16,32,64,96,128),default=0,help='TCG 翻译缓存的 MiB 数, 0 跟随 QEMU')
+    p.add_argument('--cache',type=int,choices=(0,8,16,32,64,96,128),default=128,help='TCG 翻译缓存的 MiB 数, 0 跟随 QEMU')
     p.add_argument('--a9',action='store_true',help='选用工作目录下的 qemu-a9 版')
     p.add_argument('--replay',action='store_true')
     opt = p.parse_args()

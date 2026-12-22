@@ -96,7 +96,7 @@ def main():
     p.add_argument('--board',default=os.getenv('Z7_BOARD','root@z7lite'))
     p.add_argument('action',choices=['deploy','start','stop','log'])
     p.add_argument('--port',type=int,default=7010)
-    p.add_argument('--cache',type=int,choices=(8,16,32,64,96,128),default=32)
+    p.add_argument('--cache',type=int,choices=(8,16,32,64,96,128),default=128)
     p.add_argument('--vbe-hp',action='store_true',help='PL 的 Windows 启动项启用显存直连')
     p.add_argument('--pair',action='store_true',help='在 eth0 接入 PRX100, 管理台直接提供 /pair/ 页面')
     p.add_argument('--a9',action='store_true',help='使用工作目录里的 qemu-a9, 保留系统自带版本')
