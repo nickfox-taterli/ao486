@@ -114,10 +114,14 @@ class Runs(unittest.TestCase):
 class Reports(unittest.TestCase):
     def test_design(self):
         raw = "| Design : z7_top\n| Device : 7z010-clg400\n| Design State : Routed\n"
-        check_reports.identity(raw, "z7_top")
-        for a, b in (("Routed", "Synthesized"), ("z7_top", "prx100"), ("7z010", "7z020")):
+        check_reports.identity(raw, "z7_top", "Routed")
+        for state in ("Physopt postRoute", "Fully Routed"):
+            check_reports.identity(raw.replace("Routed", state), "z7_top", state)
+        # 同一颗芯片上布线前后有不同的报告. 拿错阶段也得拦住.
+        for a, b in (("Routed", "Synthesized"), ("Routed", "Physopt postRoute"),
+                     ("Routed", "Fully Routed"), ("z7_top", "prx100"), ("7z010", "7z020")):
             with self.subTest(item=a), self.assertRaises(ValueError):
-                check_reports.identity(raw.replace(a, b), "z7_top")
+                check_reports.identity(raw.replace(a, b), "z7_top", "Routed")
 
     def test_io(self):
         raw = ("5. checking no_input_delay (1)\n------\nusb_tx\n\n"
