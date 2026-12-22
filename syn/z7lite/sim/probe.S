@@ -101,6 +101,30 @@ hot:
     jne fail
     mov $'C',%al
     out %al,$0xe9
+    /* 连写一整段, 再用另一页逐个偏移改几个字节. 跨双字和跨行时也不能踩到左右邻居. */
+    mov $0x6400,%edi
+    mov $0x69696969,%eax
+    mov $256,%ecx
+    rep stosl
+    mov $0x7420,%edi
+3:  movl $0x24578016,(%edi)
+    cmpl $0x24578016,-0x1000(%edi)
+    jne fail
+    movw $0x1532,-0x1000(%edi)
+    cmpl $0x24571532,(%edi)
+    jne fail
+    cmpb $0x69,-1(%edi)
+    jne fail
+    cmpb $0x69,4(%edi)
+    jne fail
+    movl %eax,(%edi)
+    inc %edi
+    cmp $0x7430,%edi
+    jb 3b
+    mov $0x7400,%edi
+    mov $256,%ecx
+    repe scasl
+    jne fail
     /* IF 关着时先挂起一个 IRQ0, 随后给 8259 换基址. 旧的 08h 不能闯进来. */
     mov $0x28,%al
     out %al,$0xe8

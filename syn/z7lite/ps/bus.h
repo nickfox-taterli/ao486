@@ -17,7 +17,13 @@ struct Bus {
     u64 cycles = 0;
 #ifdef MODEL_HP
     Memory *ddr=nullptr;
-    u32 address=0, delay=0, enables=0, word=0;
+    u32 address=0, delay=0;
+    // 软件模型也要试到同拍收发. 固定七个位置, 按顺序让较晚的写等前面的应答.
+    struct Posted { u32 addr, word, enables; u64 due; } queue[8]{};
+    unsigned head=0, tail=0;
+    u64 stacked=0;
+    bool pending() const { return head!=tail; }
+    bool busy() const { return delay || pending(); }
     std::vector<u8> screen;
     void share(Memory &mem) {
         ddr=&mem;
@@ -27,29 +33,45 @@ struct Bus {
         }
     }
     // 和 PS 页表遍历共用同一份 RAM. 插入等待周期, 每拍只搬四个字节.
+    u8 *target(u32 a) {
+        if(ddr->in_slot(a)) return ddr->pixels+(a-Memory::video_slot);
+        if(ddr->guest_ram(a)>=ddr->ram.size()) throw std::runtime_error("HP0 越界");
+        return ddr->ram.data()+ddr->guest_ram(a);
+    }
     void beat() {
         dut.ddr_rsp=0;
-        if(!delay || --delay>3) return;
-        auto *ptr=ddr->in_slot(address) ? ddr->pixels+(address-Memory::video_slot) : ddr->ram.data()+ddr->guest_ram(address);
-        if(enables) {
-            for(int i=0;i<4;i++) if(enables&(1u<<i)) ptr[i]=u8(word>>(8*i));
-            dut.ddr_rsp=2ull<<32;
-            delay=0;
-        } else {
-            memcpy(&word,ptr,4);
-            dut.ddr_rsp=(u64(delay ? 1 : 3)<<32)|word;
-            address+=4;
+        if(pending()) {
+            auto &w=queue[head&7];
+            auto &last=queue[(tail-1)&7];
+            if(tail-head<7 && ((last.addr>>23)!=8) && (cycles&3))
+                dut.ddr_rsp=1ull<<35;
+            if(w.due<=cycles) {
+                auto *ptr=target(w.addr);
+                for(int i=0;i<4;i++) if(w.enables&(1u<<i)) ptr[i]=u8(w.word>>(8*i));
+                if(++head==tail) dut.ddr_rsp|=2ull<<32;
+            }
+            return;
         }
+        if(!delay || --delay>3) return;
+        u32 word;
+        memcpy(&word,target(address),4);
+        dut.ddr_rsp=(u64(delay ? 1 : 3)<<32)|word;
+        address+=4;
     }
     void issue(u64 req) {
         if(!(req>>61)) return;
         if(!ddr || delay || req>>61==3) throw std::runtime_error("HP0 重叠请求");
-        address=(req>>34)&0x07fffffc;
-        enables=(req>>62) ? 0 : req&15;
-        word=u32(req>>4);
-        if(!enables) address&=~15u;
-        if(!ddr->in_slot(address) && ddr->guest_ram(address)>=ddr->ram.size()) throw std::runtime_error("HP0 越界");
-        delay=6+(cycles&3);
+        u32 a=(req>>34)&0x07fffffc;
+        if(req>>62) {
+            if(pending()) throw std::runtime_error("写回前就读了 DDR");
+            address=a&~15u;
+            delay=6+(cycles&3);
+        } else {
+            if(!(req&15) || (pending() && !(dut.ddr_rsp>>35)))
+                throw std::runtime_error("写使能为空或写队列已满");
+            if(pending()) ++stacked;
+            queue[tail++&7]={a,u32(req>>4),u32(req&15),cycles+13+(cycles&7)};
+        }
     }
 #else
     void share(Memory &) { throw std::runtime_error("模型没启用 HP0"); }
@@ -79,8 +101,8 @@ struct Bus {
         dut.rd_reg = i;
         tick();
 #ifdef MODEL_HP
-        // 第 14 个寄存器在 z7_top 里接 HP0 的忙信号, 仿真由上面的延时计数代替.
-        if(i==14) return (dut.rd_data&~1u)|(delay!=0);
+        // 第 14 个寄存器在 z7_top 里接 HP0 的忙信号, 仿真看读计数和写队列.
+        if(i==14) return (dut.rd_data&~1u)|busy();
 #endif
         return dut.rd_data;
     }

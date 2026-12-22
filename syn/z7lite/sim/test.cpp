@@ -85,6 +85,13 @@ int main(int argc,char **argv) try {
     service.stats(pc.mem);
     bool pass=pc.text=="RPVFMCI" && pc.code==0xa048600d && service.irqs==1 && pc.mem.faults==1 &&
         pc.mem.pte(0x3ffe)==0x12345678 && pc.mem.pte(0x5000)==1 && pc.mem.pte(0x5004)==1;
+    for(int i=0x6400;i<0x6800;i+=4) pass=pass && pc.mem.pte(i)==0x69696969;
+#ifdef MODEL_HP
+    if(pc.mem.direct) {
+        fprintf(stderr,"queued=%llu\n",(unsigned long long)service.bus.stacked);
+        pass=pass && service.bus.stacked!=0;
+    }
+#endif
     if(pc.mem.cache) pass=pass && service.bus.read(9)>1000 && service.bus.read(10)>1000;
     if(pc.mem.direct) pass=pass && pc.mem.maps>0 && service.bus.read(13)>1000;
     service.halt();
