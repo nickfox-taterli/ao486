@@ -1,0 +1,121 @@
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -18,6 +18,7 @@
+  */
+
+ #include "qemu/osdep.h"
++#include "qemu/bitmap.h"
+ #include "qemu/interval-tree.h"
+ #include "qemu/qtree.h"
+ #include "exec/cputlb.h"
+@@ -187,6 +188,8 @@
+     QemuSpin lock;
+     /* list of TBs intersecting this ram page */
+     uintptr_t first_tb;
++    /* 只有代码页发生写入才分配, 持有本页的锁时使用. */
++    unsigned long *z7_code;
+ };
+
+ void page_table_config_init(void)
+@@ -668,6 +671,7 @@
+         for (i = 0; i < V_L2_SIZE; ++i) {
+             page_lock(&pd[i]);
+             pd[i].first_tb = (uintptr_t)NULL;
++            g_clear_pointer(&pd[i].z7_code, g_free);
+             page_unlock(&pd[i]);
+         }
+     } else {
+@@ -688,6 +692,65 @@
+     }
+ }
+
++/* 与下方的精确失效检查取相同的范围. TB 跨页时只标记当前物理页上的那段.
++ * 遇到两个虚拟页映到同一物理页等特殊情况, 整页走原来的路径. */
++static void z7_cover(PageDesc *p, TranslationBlock *tb, unsigned int n)
++{
++    tb_page_addr_t first = tb_page_addr0(tb);
++    tb_page_addr_t last = first + tb->size - 1;
++    tb_page_addr_t next = tb_page_addr1(tb);
++
++    assert_page_locked(p);
++    if (unlikely(!tb->size ||
++                 (next != -1 && ((first ^ next) & TARGET_PAGE_MASK) == 0))) {
++        bitmap_fill(p->z7_code, TARGET_PAGE_SIZE);
++        return;
++    }
++    if (!n) {
++        last = MIN(last, first | ~TARGET_PAGE_MASK);
++    } else {
++        first = next;
++        last = first + (last & ~TARGET_PAGE_MASK);
++    }
++    if (unlikely(last < first || ((first ^ last) & TARGET_PAGE_MASK))) {
++        bitmap_fill(p->z7_code, TARGET_PAGE_SIZE);
++        return;
++    }
++    bitmap_set(p->z7_code, first & ~TARGET_PAGE_MASK, last - first + 1);
++}
++
++/* A9 单线程下, Win95 经常写到和代码同页的数据. 只跳过完全没碰到代码的写.
++ * 新加的 TB 当场补进位图, 移除时整张丢掉, 下次写再从链表重建. */
++static bool z7_data_only(ram_addr_t addr, unsigned size)
++{
++    unsigned off = addr & ~TARGET_PAGE_MASK;
++    PageDesc *p;
++    bool skip = false;
++
++    if (qemu_tcg_mttcg_enabled() || !size || size > TARGET_PAGE_SIZE - off) {
++        return false;
++    }
++    p = page_find(addr >> TARGET_PAGE_BITS);
++    if (!p) {
++        return false;
++    }
++    page_lock(p);
++    if (p->first_tb) {
++        if (!p->z7_code) {
++            TranslationBlock *tb;
++            PageForEachNext n;
++
++            p->z7_code = bitmap_new(TARGET_PAGE_SIZE);
++            PAGE_FOR_EACH_TB(unused, unused, p, tb, n) {
++                z7_cover(p, tb, n);
++            }
++        }
++        skip = find_next_bit(p->z7_code, off + size, off) >= off + size;
++    }
++    page_unlock(p);
++    return skip;
++}
++
+ /*
+  * Add the tb in the target page and protect it if necessary.
+  * Called with @p->lock held.
+@@ -701,6 +764,9 @@
+     tb->page_next[n] = p->first_tb;
+     page_already_protected = p->first_tb != 0;
+     p->first_tb = (uintptr_t)tb | n;
++    if (p->z7_code) {
++        z7_cover(p, tb, n);
++    }
+
+     /*
+      * If some code is already present, then the pages are already
+@@ -737,6 +803,7 @@
+     PAGE_FOR_EACH_TB(unused, unused, pd, tb1, n1) {
+         if (tb1 == tb) {
+             *pprev = tb1->page_next[n1];
++            g_clear_pointer(&pd->z7_code, g_free);
+             return;
+         }
+         pprev = &tb1->page_next[n1];
+@@ -1229,6 +1296,9 @@
+ {
+     struct page_collection *pages;
+
++    if (z7_data_only(ram_addr, size)) {
++        return;
++    }
+     pages = page_collection_lock(ram_addr, ram_addr + size - 1);
+     tb_invalidate_phys_page_fast__locked(pages, ram_addr, size, retaddr);
+     page_collection_unlock(pages);

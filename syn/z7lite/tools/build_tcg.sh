@@ -55,6 +55,10 @@ fi
 if ! grep -q 'z7io.c' hw/net/meson.build; then
     patch -p1 --batch <"$root/tools/z7io.patch"
 fi
+# 同一页里既有代码又有数据时, 不必每写一次数据就走完整的译码块失效流程.
+if ! grep -q z7_data_only accel/tcg/tb-maint.c; then
+    patch -p1 --batch <"$root/tools/tcg-code.patch"
+fi
 for name in z7io.h z7io.c; do
     cmp -s "$root/tools/$name" "hw/net/$name" || cp "$root/tools/$name" "hw/net/"
 done
