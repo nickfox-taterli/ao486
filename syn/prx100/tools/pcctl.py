@@ -11,7 +11,7 @@ import ide_host
 import wire
 from board import Board
 from inputs import keyboard, mouse, text_keys
-from firmware import BIOS, VGABIOS, FLOPPY, FD_BASE, EMPTY_CHS, scratch_disk, setup
+from firmware import BIOS, VGABIOS, FLOPPY, FD_BASE, geometry, scratch_disk, setup
 
 
 def status(board):
@@ -46,20 +46,6 @@ def status(board):
           f"帧 {video >> 32 & 0xffffffff}  丢帧 {video >> 64 & 0xffff}  "
           f"溢出 {video >> 80 & 0xffff}  HDMI 帧 {video >> 96 & 0xffff}  "
           f"缺行 {video >> 112}", flush=True)
-
-
-def geometry(path, chs=None):
-    if path is None:
-        return EMPTY_CHS
-    size = path.stat().st_size
-    if size == 0 or size % 512:
-        raise ValueError("原始硬盘镜像须按 512 字节对齐")
-    # 最后一个柱面允许补零. 老系统的 CHS 要和分区时一致, 可以显式给出.
-    if chs is None:
-        chs = ((size + 516095) // 516096, 16, 63)
-    if math.prod(chs) * 512 < size:
-        raise ValueError("指定的 CHS 装不下整张硬盘镜像")
-    return chs
 
 
 def upload(board, path, address, verify, cleared=False):

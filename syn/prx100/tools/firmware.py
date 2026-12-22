@@ -3,6 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 import struct
+import math
 
 ROOT = Path(__file__).resolve().parents[3]
 BIOS = ROOT / "sd/bios/bochs_legacy"
@@ -11,6 +12,20 @@ FLOPPY = ROOT / "sd/fd_1_44m/fdboot.img"
 FD_BASE = 0x0f600000
 MAILBOX = 0x0f7e0000
 EMPTY_CHS = (16, 16, 63)
+
+
+def geometry(path, chs=None):
+    if path is None:
+        return EMPTY_CHS
+    size = path.stat().st_size
+    if size == 0 or size % 512:
+        raise ValueError("原始硬盘镜像须按 512 字节对齐")
+    # 最后一个柱面允许补零. 老系统的 CHS 要和分区时一致, 可以显式给出.
+    if chs is None:
+        chs = ((size + 516095) // 516096, 16, 63)
+    if math.prod(chs) * 512 < size:
+        raise ValueError("指定的 CHS 装不下整张硬盘镜像")
+    return chs
 
 
 def scratch_disk():
