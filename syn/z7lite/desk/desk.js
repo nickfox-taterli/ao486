@@ -96,6 +96,9 @@ function update(s){
   text('state',s.run?'运行中':s.id?'已停止':'就绪');
   text('clock',clock(s.uptime||0));
   $('led').className=s.run?'on':'idle';
+  const windows=['windows','test','www','resume'].includes(s.profile?.mode);
+  $('startMenu').hidden=!windows;
+  $('chord').hidden=windows;
   $('guest').hidden=!(s.run&&s.profile?.web&&s.pl?.http);
   $('pair').hidden=$('guest').hidden||!s.pair;
   if(!s.run){
