@@ -247,3 +247,4 @@ audit: bit
 	python3 tools/check_reports.py build --divider $(PC_DIV)
 
 include net.mk
+include pack.mk
