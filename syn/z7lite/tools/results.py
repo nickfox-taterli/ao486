@@ -3,6 +3,7 @@
 import argparse
 import base64
 import json
+import re
 from pathlib import Path
 import statistics
 import sys
@@ -17,6 +18,38 @@ def read(path):
 
 def photo(path,caption):
     return [caption,base64.b64encode(path.read_bytes()).decode('ascii')]
+
+
+def prx_summary(tests,hz):
+    import check_runs
+    def number(log,key):
+        m=re.search(key,log)
+        if not m:
+            raise ValueError(f'PRX100 缺少记录 {key}')
+        return m[1]
+    rows=[]
+    for name,label in (('plain','基础版'),('wire','联网版'),('packed','压缩盘')):
+        d=tests/name
+        dos=(d/'dos.log').read_text()
+        linux=(d/'linux.log').read_text()
+        win=(d/'diag95/before-stop.log').read_text()
+        app=(d/'diag95/PRXHOST.TXT').read_text()
+        ram=32 if name=='packed' else 224
+        dropped=[]
+        for log,mb in ((dos,32),(linux,224),(win,ram)):
+            if (int(number(log,r'内存 (\d+) MiB'))!=mb or int(number(log,r'CPU (\d+) Hz'))!=hz):
+                raise ValueError(f'{name} 实板配置不符')
+            dropped.append(int(number(log,r'VGA [^\n]*丢帧 (\d+)  溢出 0  HDMI 帧 \d+  缺行 0\b')))
+        ddr=check_runs.prx_ddr_time((d/'DDR-256.log').read_text())
+        login=float(number(linux,r'到用户态报告用时 ([\d.]+) s'))
+        file=float(number(linux,r'含键盘输入用时 ([\d.]+) s'))
+        size=int(number(app,r'RAM\s+(\d+) KiB'))
+        if not 0<ram*1024-size<2048 or 'Result   PASS' not in app:
+            raise ValueError(f'{name} 的 Win95 内存或回执不符')
+        rows.append([label,ddr,login,file,ram,size,dropped])
+    return dict(rows=rows,hz=hz,pictures=[
+        photo(tests/'packed/dos/dos.png','FreeDOS 写回 IDE 盘'),
+        photo(tests/'packed/linux/linux.png','Linux 操作与文件校验')])
 
 
 def hardware(root):
@@ -40,7 +73,10 @@ def hardware(root):
         runs=read(root/'tests/compare'/(key+'.json'))['runs']
         rep.append([title,*[statistics.median(r['elapsed_ns'] for r in runs if r['single']==v)/1e9
                             for v in (True,False)]])
-    return dict(boards=boards,soak=soak,pictures=pictures,rep=rep)
+    if not boards[0][1]==boards[1][1]==boards[2][1]:
+        raise ValueError('PRX100 三版时钟不同')
+    return dict(boards=boards,soak=soak,pictures=pictures,rep=rep,
+                prx=prx_summary(root/'tests',int(boards[0][1]*1e6)))
 
 
 def explore(folder):

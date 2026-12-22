@@ -133,6 +133,12 @@ dialog button{color:#182e39;padding:3px 14px}
 <p id="snap"></p><details><summary>逐次查看 Windows 95 冷启动和完整测试用时</summary><div class="scroll" id="trial"></div></details>
 </section>
 <section>
+<h2>PRX100 的三套位流</h2>
+<p id="bootChecks"></p><div class="scroll" id="prxRuns"></div>
+<p>Windows 95 在基础版和联网版用主机按需供盘, 压缩盘版把 1 GiB 硬盘放进 DDR. 三版都在关机后读回 FAT 分区, 检查 16,384 个双字和调试口报告. 下方是压缩盘版的 HDMI 采集.</p>
+<div class="gallery" id="bootPics"></div>
+</section>
+<section>
 <h2>PRX100 与 Z7-Lite 联网</h2><p id="counts"></p>
 <div class="gallery" id="boards"></div>
 <details><summary>展开系统组合和板间交换次数</summary><div class="scroll" id="pairs"></div></details>
@@ -319,7 +325,11 @@ const count=data.pairs.reduce((n,r)=>n+r[6],0);
 el('counts').textContent=data.pairs.length+' 组双机实测共 '+fmt(count)+' 轮, 每轮 1024 次端口交换. 以下是两块板独立运行 Windows 95 自检的画面.';
 table('pairs',['PRX100','PRX 内存','介质','Z7-Lite','Z7 内存','Z7 处理器','轮数','端口交换'],
       data.pairs.map(([a,m,k,b,n,u,r])=>[a,m+' MiB',k,b,n+' MiB',u,fmt(r),fmt(r*1024)]));
-const {boards,rep,soak,pictures}=data.hardware;
+const {boards,rep,soak,pictures,prx}=data.hardware;
+el('bootChecks').textContent='三版的 486 均为 '+(prx.hz/1e6)+' MHz. DDR 逐字写读 256 MiB. 分别给 FreeDOS 和 Linux 分配 32 和 224 MiB. Linux 从启动计到用户态报告, 文件测试含键盘输入. 这里各取一次实测, 九份停机前记录的 HDMI 缺行数都为 0. VGA 丢帧数按 DOS / Linux / Win95 列出.';
+table('prxRuns',['配置','DDR 写读','Linux 启动','8 MiB 写入校验','Win95 配置','系统报告','VGA 丢帧'],
+  prx.rows.map(([name,ddr,boot,file,ram,seen,drops])=>[name,ddr.toFixed(1)+' s',boot.toFixed(2)+' s',file.toFixed(2)+' s',ram+' MiB',fmt(seen)+' KiB',drops.join(' / ')]));
+gallery('bootPics',prx.pictures);
 gallery('soakPics',pictures);
 el('soak').textContent='32 MiB 内存, 1 GiB 硬盘. 网线装盘和校验用时 '+seconds(soak.load)+'. Win95 桌面静置 '+fmt(Math.floor(soak.seconds))+' 秒, VGA 帧数增加 '+fmt(soak.frames)+', 丢帧从 '+soak.drops[0]+' 到 '+soak.drops[1]+', 关机后累计 '+soak.drops[2]+'. 各采样点 HDMI 缺行均为 0. 正常关机后导出 '+fmt(soak.used)+' 个修改页, 从 FAT32 读到一个空格和 '+soak.text.trim()+'. 复用 DDR 里的盘重新开机, 再次看到相同的数字.';
 table('hardware',['设计','MHz','LUT','Slice','BRAM','建立 (ns)','保持 (ns)','DRC 警告'],

@@ -6,7 +6,7 @@ import re
 import statistics
 
 
-def prx_memory(log):
+def prx_ddr_time(log):
     if "DDR3 回读通过, 26 个地址探针, 3 x 64 KiB" not in log:
         raise ValueError("缺少短读写和地址线检查")
     rows = re.findall(r"^已(写入|校验) (\d+) MiB, 用时 ([\d.]+) s$", log, re.M)
@@ -16,7 +16,11 @@ def prx_memory(log):
     times = [0.] + [float(sec) for _, _, sec in rows]
     if not all(x < y for x, y in zip(times, times[1:])):
         raise ValueError("内存测试累计用时异常")
-    return f"PRX100 DDR3 256 MiB, 累计 {times[-1]} s"
+    return times[-1]
+
+
+def prx_memory(log):
+    return f"PRX100 DDR3 256 MiB, 累计 {prx_ddr_time(log)} s"
 
 
 def z7_memory(log, video=False, watch=None):
