@@ -46,7 +46,26 @@ reg signed [widthp-1:0] out_1;
 assign out = out_1;
 
 wire signed [widthp-1:0] mult_out;
+`ifdef AO486_HP
+generate if(widtha==33 && widthb==33 && widthp==66) begin: split
+    // 两边各拆成无符号的低 17 位和带符号的高 16 位.
+    // 中间两项在第 17 位对齐. 保留进位和符号, 方便 7 系列直接用 DSP 的级联加法.
+    wire signed [17:0] al = {1'b0,a_reg[16:0]};
+    wire signed [17:0] bl = {1'b0,b_reg[16:0]};
+    wire signed [15:0] ah = a_reg[32:17];
+    wire signed [15:0] bh = b_reg[32:17];
+    (* use_dsp="yes" *) wire signed [47:0] ll,hl,lh,hh;
+    assign ll = al*bl;
+    assign hl = ah*bl+(ll>>>17);
+    assign lh = al*bh+hl;
+    assign hh = ah*bh+(lh>>>17);
+    assign mult_out = {hh[31:0],lh[16:0],ll[16:0]};
+end else begin: plain
+    assign mult_out = a_reg * b_reg;
+end endgenerate
+`else
 assign mult_out = a_reg * b_reg;
+`endif
 
 always @ (posedge clk)
 begin

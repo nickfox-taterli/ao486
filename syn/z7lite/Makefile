@@ -114,7 +114,7 @@ build/memory: sim/memory.cpp ps/memory.h
 test-host:
 	PYTHONPATH=tools python3 -B sim/test_host.py
 
-test: lint test-host sim-rows sim-mandel sim-ide sim-pio sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
+test: lint test-host sim-mult sim-rows sim-mandel sim-ide sim-pio sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
 
 .PHONY: runtime
 runtime: build/pio-arm build/pio.rom build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img build/ddr-arm build/ddr.rom
@@ -340,3 +340,9 @@ test-desk:
 .PHONY: tcg-a9
 tcg-a9:
 	bash tools/build_tcg.sh
+
+.PHONY: sim-mult
+sim-mult: sim/mult.v ../../rtl/common/simple_mult.v
+	mkdir -p build
+	iverilog -g2012 -s mult_test -DAO486_HP -o build/mult.vvp $^
+	vvp build/mult.vvp
