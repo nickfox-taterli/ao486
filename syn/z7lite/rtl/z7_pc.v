@@ -14,7 +14,11 @@ module z7_pc #(parameter DIVIDER=27) (
     wire [127:0] trace;
     wire [31:0] reply;
 `ifdef AO486_HP
-    wire video_dirty;
+    wire [31:0] ps_answer, ps_count;
+    wire video_dirty, ps_ready;
+    z7_io ports(.clk(clk), .rst_n(rst_n), .run(run),
+        .wr_en(wr_en), .wr_reg(wr_reg), .wr_data(wr_data),
+        .answer(ps_answer), .count(ps_count), .ready(ps_ready));
     vbe_watch screen(.clk(clk), .run(run), .clear(wr_en && wr_reg==14),
         .req(ddr_req), .rsp(ddr_rsp), .dirty(video_dirty));
 `endif
@@ -52,6 +56,11 @@ module z7_pc #(parameter DIVIDER=27) (
         7: rd_data = trace[127:96];
 `ifdef AO486_HP
         8: rd_data = 32'h5a374104;
+        // PL 核复位时才允许 PS 用这个接口. 10 号寄存器的标记也用来区分旧位流.
+        10: rd_data = run ? reply : 32'h3031375a;
+        11: rd_data = run ? reply : ps_answer;
+        12: rd_data = run ? reply : ps_count;
+        13: rd_data = run ? reply : {31'd0,ps_ready};
         // 最低位由顶层接 HP0 忙信号. CPU 停下时保留旧版寄存器的读法.
         14: rd_data = run ? {16'h5642,14'd0,video_dirty,1'b0} : 0;
         15: rd_data = 1000000000/DIVIDER;
