@@ -67,7 +67,14 @@ low:
     xor %ebx,%ebx
     mov $0x100000,%edx
     fill_check 4
-    hlt
+    /* 第四轮通过后, 看 ARM 是否还要测 8 MiB 线性显存. */
+    inl $0xe8,%eax
+    test %eax,%eax
+    jz 5f
+    mov $0xe0000000,%ebx
+    lea (%ebx,%eax),%edx
+    fill_check 6
+5:  hlt
 .balign 4
 end:
 .org 0xfff0

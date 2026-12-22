@@ -113,13 +113,14 @@ class Board:
         arg = '' if cache else ' --no-cache'
         print(self.run(f'cd {HOME} && flock -n /dev/shm/ao486/lock ./probe probe.rom{arg}'),end='')
 
-    def ddr(self, ram):
+    def ddr(self, ram, vbe_hp=False):
         if not 2 <= ram <= 128:
             raise SystemExit('直访测试范围是 2 到 128 MiB')
         if not self.check()['hp']:
             raise SystemExit('DDR 全地址测试需要先装入 HP0 位流')
         self.stop()
-        subprocess.run(self.ssh+[f'cd {HOME} && flock -n /dev/shm/ao486/lock taskset -c 1 ./ddr ddr.rom {ram}'], check=True)
+        option=' --vbe-hp' if vbe_hp else ''
+        subprocess.run(self.ssh+[f'cd {HOME} && flock -n /dev/shm/ao486/lock taskset -c 1 ./ddr ddr.rom {ram}{option}'], check=True)
 
     def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=0, history=None, port=None, vbe=False):
         if not 4 <= ram <= 224 or not 0 <= ticks <= 128:
@@ -182,7 +183,9 @@ def main():
     for cmd in ['program','stop','info']:
         sub.add_parser(cmd)
     sub.add_parser('probe').add_argument('--no-cache',action='store_true')
-    sub.add_parser('ddr').add_argument('--ram', type=int, default=128)
+    ddr=sub.add_parser('ddr')
+    ddr.add_argument('--ram', type=int, default=128)
+    ddr.add_argument('--vbe-hp',action='store_true',help='再验证直连的 8 MiB 显存和原有内存互不影响')
     for cmd in ['dos','linux','net','disk']:
         m = sub.add_parser(cmd)
         if cmd in ('net','disk'):
@@ -205,7 +208,7 @@ def main():
     elif a.cmd == 'probe':
         board.probe(not a.no_cache)
     elif a.cmd == 'ddr':
-        board.ddr(a.ram)
+        board.ddr(a.ram,a.vbe_hp)
     else:
         print(board.start(a.cmd,a.ram,a.hdd,a.writeback,not a.no_cache,a.ticks,a.history,
                           getattr(a,'port',None),a.vbe),end='')
