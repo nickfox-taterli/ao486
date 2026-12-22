@@ -489,6 +489,23 @@ class HostTest(unittest.TestCase):
         self.assertEqual(data, [0xe0, 0x14, 0x1c, 0x109, 0x103, 0x106,
                                 0xf0, 0x1c, 0xe0, 0xf0, 0x14, 0x108, 0x100, 0x100])
 
+    @patch("capture.time.sleep")
+    @patch("capture.subprocess.run")
+    def test_busy_uvc(self, run, wait):
+        busy = Mock(returncode=240, stderr=b"Device or resource busy")
+        run.side_effect = [busy, Mock(returncode=0)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"shot.png"
+            Image.new("RGB", (4, 3)).save(path)
+            self.assertEqual(capture.capture("/dev/video0", path, 15).size, (4, 3))
+        wait.assert_called_once_with(.3)
+        run.side_effect = [busy]*6
+        with self.assertRaisesRegex(IOError, "busy"):
+            capture.capture("/dev/video0", path, 15)
+        run.side_effect = [Mock(returncode=1, stderr=b"no device")]
+        with self.assertRaisesRegex(IOError, "no device"):
+            capture.capture("/dev/video0", path, 15)
+
     @patch("capture.capture")
     def test_hdmi(self, grab):
         dev = Mock()

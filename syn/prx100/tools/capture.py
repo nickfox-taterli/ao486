@@ -2,17 +2,26 @@
 
 import argparse
 import subprocess
+import time
 from pathlib import Path
 
 from PIL import Image, ImageStat
 
 
 def capture(device, path, skip):
-    subprocess.run([
+    command = [
         "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "v4l2",
         "-input_format", "yuyv422", "-video_size", "1280x720", "-framerate", "30",
         "-i", device, "-vf", f"select=gte(n\\,{skip})", "-frames:v", "1", str(path)
-    ], check=True, timeout=15)
+    ]
+    # 手动截图恰好撞上验收时, 等另一帧采完. 无信号或别的错误照常报出来.
+    for attempt in range(6):
+        result = subprocess.run(command, stderr=subprocess.PIPE, timeout=15)
+        if not result.returncode:
+            break
+        if attempt == 5 or b'Device or resource busy' not in result.stderr:
+            raise IOError(result.stderr.decode(errors="replace").strip() or "采集卡取帧失败")
+        time.sleep(.3)
     with Image.open(path) as image:
         return image.convert("RGB")
 
