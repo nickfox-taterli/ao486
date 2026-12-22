@@ -14,9 +14,9 @@ module hp_cache(
 );
     localparam FETCH=3'd1, LOAD=3'd2, STORE=3'd3;
     localparam IDLE=3'd0, XLAT=3'd1, ASK=3'd2, TAG=3'd3, READ=3'd4,
-               COMPLETE=3'd6, PASS=3'd7;
+               PAIR=3'd5, COMPLETE=3'd6, PASS=3'd7;
     reg [2:0] state;
-    reg enabled, draining;
+    reg enabled, draining, second;
     wire control = host_wr_en && host_wr_reg==7;
     wire mapped = host_wr_en && host_wr_reg==8 && mapping;
     wire invalidate = host_wr_en && host_wr_reg==9;
@@ -24,10 +24,12 @@ module hp_cache(
     wire store = op==STORE;
     wire [3:0] left = store ? 4'd4 - {2'd0,address[1:0]} : 4'd8 - {1'b0,address[2:0]};
     wire unaligned = (size==2 && address[0]) || (size==4 && |address[1:0]);
-    // 读最多 8 字节, 写最多 4 字节. 跨界和可能触发 #AC 的访问交回 PS.
-    wire eligible = fetch || ((op==LOAD || store) && size<=left &&
+    // 常见的 16 位和 32 位访问只要还在同一行就能拆开做. 跨行和可能触发 #AC 的仍交给 PS.
+    wire fits = (size==2 && !(&address[3:0])) || (size==4 && !(&address[3:2]));
+    wire split = !fetch && size>left && fits;
+    wire eligible = fetch || ((op==LOAD || store) && (size<=left || fits) &&
                                 !(user_access && align_check && unaligned));
-    assign length = size<left ? size : left;
+    assign length = fetch && size>left ? left : size;
     assign visible = !draining && (state==ASK || state==PASS);
     assign mapping = !draining && state==ASK;
 
@@ -79,7 +81,8 @@ module hp_cache(
     wire early_hit = early_valid && early_q==ti && tlb_match;
     wire [14:0] next_ppn = mapped ? host_wr_data[14:0] : tq[14:0];
     reg [14:0] ppn;
-    wire [24:0] word_addr = {ppn,address[11:2]};
+    wire [1:0] slot = address[3:2] + {1'd0,second};
+    wire [24:0] word_addr = {ppn,address[11:4],slot};
 
     // 取指大多没换页. 空闲时先用上次代码页的低五位读一行, 实际页号和偏移都对上才收.
     reg [4:0] code_hint;
@@ -93,7 +96,10 @@ module hp_cache(
     end
 
     // 每行 4 个双字. 虚拟地址只提供页内偏移, 比较和替换都用同一个物理行号.
-    wire [13:0] ri = op==0 ? {code_hint,early_offset} : {next_ppn[4:0],address[11:3]};
+    wire upper = address[3] || (split && (state==TAG || state==COMPLETE));
+    // PS 刚填的页号在 TAG 时还没从页表读回来. 补读和第二次写沿用刚锁存的页号.
+    wire [4:0] row = state==TAG || state==COMPLETE ? ppn[4:0] : next_ppn[4:0];
+    wire [13:0] ri = op==0 ? {code_hint,early_offset} : {row,address[11:4],upper};
     wire [12:0] line = word_addr[14:2];
     wire [25:0] tag = {depoch,ppn[14:5]};
     (* ram_style="block" *) reg [25:0] tags [0:8191];
@@ -110,14 +116,18 @@ module hp_cache(
             tags[tag_w] <= clearing || invalidate ? 26'd0 : tag;
     end
 
-    wire [4:0] shift = {address[1:0],3'd0};
-    wire [31:0] data = payload << shift;
-    wire [3:0] mask = (size==1 ? 4'h1 : size==2 ? 4'h3 : 4'hf) << address[1:0];
+    // 把溢出的字节绕回低位. 两次写都用同一份数据, 只换地址和字节使能.
+    wire [63:0] rotated = {payload,payload} >> {2'd0-address[1:0],3'd0};
+    wire [31:0] data = rotated[31:0];
+    wire [7:0] masks = (size==1 ? 8'h1 : size==2 ? 8'h3 : 8'hf) << address[1:0];
+    wire [3:0] mask = second ? masks[7:4] : masks[3:0];
     wire issue_read = state==TAG && !draining && !store && !hit;
     wire issue_write = state==TAG && (!draining || ddr_rsp[35]) && store;
     // 主控有一套地址和数据寄存器, 发出一笔后可以等 B 通道慢慢回.
     // 这期间放行命中读和主控能接下的写. 向 PS 申请页号得等, 因为可能刚写了页表.
     always @(posedge clk) begin
+        if(!rst_n || host_finish || done) second <= 0;
+        else if(issue_write) second <= 1;
         if(!rst_n) draining <= 0;
         else if(issue_write) draining <= 1;
         else if(last) draining <= 0;
@@ -138,18 +148,22 @@ module hp_cache(
         for(i=0;i<8;i=i+1) begin
             if(enables[i]) words[di][i*8+:8] <= updated[(i%4)*8+:8];
         end
+        // 跨 8 字节边界时先记住前半行的末 4 字节, 下一拍拼上后半行开头.
+        if(state==TAG && split && hit && !store) saved[63:32] <= word_q[63:32];
         if(fill && beat[1]==word_addr[1]) begin
             if(beat[0]) saved[63:32] <= ddr_rsp[31:0];
             else saved[31:0] <= ddr_rsp[31:0];
         end
     end
-    wire [63:0] shifted = (state==COMPLETE ? saved : word_q) >> {address[2:0],3'd0};
+    wire [63:0] source = state==PAIR ? {word_q[31:0],saved[63:32]} :
+                         state==COMPLETE ? saved : word_q;
+    wire [63:0] shifted = source >> {address[2] && state!=PAIR,address[1:0],3'd0};
     genvar j;
     generate for(j=0;j<8;j=j+1) begin: bytes
         assign answer[j*8+:8] = length>j ? shifted[j*8+:8] : 8'd0;
     end endgenerate
-    assign done = fast_fetch || (state==TAG && hit && !store) || state==COMPLETE ||
-                  issue_write || (mapped && killed);
+    assign done = fast_fetch || (((state==TAG && hit && !store) || state==COMPLETE) && !split) ||
+                  state==PAIR || (issue_write && (!split || second)) || (mapped && killed);
 
     always @(posedge clk) begin
         if(!rst_n) begin
@@ -171,12 +185,14 @@ module hp_cache(
                 XLAT: state <= tlb_match ? TAG : ASK;
                 ASK: if(mapped) state <= TAG;
                 TAG: if(issue_read) state <= READ;
+                     else if(hit && !store && split) state <= PAIR;
                 READ: if(last) state <= COMPLETE;
+                COMPLETE: state <= PAIR;
                 default: ;
             endcase
             if(state==IDLE || state==XLAT || mapped) ppn <= next_ppn;
             if(fast_fetch) ihits <= ihits + 1'b1;
-            else if(state==TAG && (done || issue_read)) begin
+            else if(state==TAG && (issue_write || (!store && hit) || issue_read)) begin
                 beat <= 0;
                 if(store) stores <= stores + 1'b1;
                 else if(fetch && hit) ihits <= ihits + 1'b1;

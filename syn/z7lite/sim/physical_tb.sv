@@ -52,7 +52,7 @@ module physical_tb;
         // 同一个虚拟页读过不等于可以写. 重新申请, 然后检查字节使能.
         payload=32'hffffaa55;
         access_mem(3,32'h40000206,2,1);
-        check(ddr_req[62:61]==1 && ddr_req[35:4]==32'haa550000 && ddr_req[3:0]==12);
+        check(ddr_req[62:61]==1 && ddr_req[35:20]==16'haa55 && ddr_req[3:0]==12);
         check(done); step(); op=0;
         // 故意压住 B 应答. 已经在缓存里的代码能马上读到新内容.
         access_mem(1,32'h40000204,8,0); expect_read(32'haa553211,4);
@@ -76,7 +76,10 @@ module physical_tb;
         write_gp(9,32'h02123206);
         access_mem(2,32'h20000204,4,0); fill_line(); expect_read(32'h76543211,4);
         check(ihits==5 && dhits==6 && ifills==1 && dfills==1 && stores==1);
-        op=2; size=4; address=32'h20000206; step();
+        access_mem(2,32'h20000206,4,0); check(!done); step(); expect_read(32'h32127654,4);
+        access_mem(2,32'h20000207,2,0); check(!done); step(); expect_read(16'h1276,2);
+        access_mem(2,32'h20000215,4,0); fill_line(); check(!done); step(); expect_read(32'h12765432,4);
+        op=2; size=4; address=32'h2000020d; step();
         check(visible && !mapping);
         host_finish=1; step(); op=0; host_finish=0;
         align_check=1; op=2; size=2; address=32'h20000205; step();
@@ -100,7 +103,7 @@ module physical_tb;
         repeat(4) begin check(!done && ddr_req[62:61]==0); step(); end
         ddr_rsp={3'b010,32'd0}; step(); ddr_rsp=0;
         fill_line(); expect_read(32'h76543210,4);
-        check(stores==3 && dfills==2);
+        check(stores==3 && dfills==3);
         // 主控给了名额, 一拍内收旧应答并交出新写. 再连写一笔, 命中读可用, 交给 PS 的访问仍得等.
         payload=32'h80abcdef;
         access_mem(3,32'h80000228,4,0); check(done && ddr_req[61]); step();
@@ -156,6 +159,27 @@ module physical_tb;
         host_finish=1; step(); op=0; host_finish=0; user_access=1;
         step(); op=2; purge=1; step(); purge=0; check(!done); step(); check(mapping);
         host_finish=1; step(); op=0; host_finish=0;
+        // 切到新的页表槽, 让 PS 回一页已经驻留的缓存. 两次写中间故意把队列堵住.
+        early_index=9'h1ff; payload=32'h89abcdef;
+        access_mem(3,32'h80002237,4,1);
+        check(ddr_req[61] && ddr_req[60:36]=={15'h2123,10'h08d} &&
+              ddr_req[35:28]==8'hef && ddr_req[3:0]==8 && !done); step();
+        repeat(5) begin check(!done && !visible && ddr_req[62:61]==0); step(); end
+        ddr_rsp={4'b1000,32'd0}; #1;
+        check(ddr_req[61] && ddr_req[60:36]=={15'h2123,10'h08e} &&
+              ddr_req[27:4]==24'h89abcd && ddr_req[3:0]==7 && done); step(); ddr_rsp=0;
+        access_mem(2,32'h80002237,4,0); check(!done); step(); expect_read(32'h89abcdef,4);
+        access_mem(2,32'h80002234,4,0); expect_read(32'hef543211,4);
+        access_mem(2,32'h80002238,4,0); expect_read(32'h7689abcd,4);
+        check(stores==8);
+        ddr_rsp={4'b0010,32'd0}; step(); ddr_rsp=0;
+        // 再换到不同的页表槽. 第一次查表就要能拼出正确的两个半行.
+        access_mem(2,32'h80003237,4,1); check(!done); step(); expect_read(32'h89abcdef,4);
+        op=3; size=2; address=32'h80003fff; step();
+        check(visible && !mapping && !ddr_req[61]);
+        host_finish=1; step(); op=0; host_finish=0;
+        align_check=1; op=3; size=4; address=32'h80003237; step();
+        check(visible && !mapping && !ddr_req[61]);
         $display("PTE + cache PASS");
         $finish;
     end
