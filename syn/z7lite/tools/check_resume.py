@@ -84,6 +84,22 @@ def interact(c,out,name):
     return opened
 
 
+def settle(c):
+    # 任务栏刚出来时, 驱动和启动组还在占用 A9. 等它连着几秒空下来再操作.
+    since=time.monotonic()
+    quiet=since
+    while True:
+        s=c.ask('status')
+        t=time.monotonic()
+        if not s['run'] or s['id']!=c.id:
+            raise ValueError('等桌面时换了客机')
+        if s['board']['load'][1]>=60:
+            quiet=t
+        if t-quiet>=3 or t-since>=35:
+            return round(t-since,3)
+        time.sleep(.6)
+
+
 def test(a):
     c=Desk(a.desk)
     d=a.out
@@ -95,8 +111,9 @@ def test(a):
         if not s['run'] or not s['profile'].get('canSave'):
             raise ValueError('请先用支持快照的 TCG 启动 Windows 95')
         c.desktop(timeout=420)
-        time.sleep(2)
+        record['settle_s']=settle(c)
         interact(c,d,'cold')
+        record['close_s']=settle(c)
         t=time.monotonic()
         s=c.ask('snapshot',id=c.id)
         if s['run'] or s['id']!=c.id:
