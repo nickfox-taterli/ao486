@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+import check_packed_runs
 import check_reports
 import check_runs
 import pair_trace
@@ -32,7 +33,7 @@ def sums(root):
             raise ValueError(f"校验和不同, {name}")
         seen.add(file)
     needed = (PRX/"build/prx100.bit", PRX/"build/wire/prx100.bit", PRX/"build/wire-probe/probe.bit",
-              Z7/"build/hp/hp.bin.swap", Z7/"build/pc/pc.bin.swap")
+              PRX/"build/packed/prx100.bit", Z7/"build/hp/hp.bin.swap", Z7/"build/pc/pc.bin.swap")
     if not seen.issuperset(needed):
         raise ValueError("清单里没有全部位流")
     print(f"SHA-256 核对了 {len(seen)} 个文件")
@@ -55,21 +56,23 @@ def bitstreams():
             raise ValueError(f"{board} 的 Linux 部署文件和 Vivado 位流不同")
     for file, design, device in ((PRX/"build/prx100.bit", b"prx100", b"7a100tfgg676"),
                                  (PRX/"build/wire/prx100.bit", b"prx100", b"7a100tfgg676"),
+                                 (PRX/"build/packed/prx100.bit", b"prx100", b"7a100tfgg676"),
                                  (PRX/"build/wire-probe/probe.bit", b"prx_wire_probe", b"7a100tfgg676"),
                                  (Z7/"build/hp/hp.bit", b"z7_top", b"7z010clg400"),
                                  (Z7/"build/pc/pc.bit", b"z7_top", b"7z010clg400")):
         head = file.read_bytes()[:1024]
         if design+b";" not in head or device not in head or bytes.fromhex("aa995566") not in head:
             raise ValueError(f"{file.name} 的设计名, 器件或同步字不对")
-    print("五份位流的文件头和两份 ARM 部署文件通过")
+    print("六份位流的文件头和两份 ARM 部署文件通过")
 
 
 def clocks():
     frequencies = {}
-    for name, design in (("plain", "prx100"), ("wire", "prx100"), ("probe", "prx_wire_probe"),
+    for name, design in (("plain", "prx100"), ("wire", "prx100"), ("packed", "prx100"),
+                         ("probe", "prx_wire_probe"),
                          ("hp", "z7_top"), ("pc", "z7_top")):
         rpt = check_reports.check(ROOT/"reports"/name)
-        if (rpt["design"] != design or ("mdc_pc_raw_ns" in rpt) != (name in ("wire", "probe"))):
+        if (rpt["design"] != design or ("mdc_pc_raw_ns" in rpt) != (name in ("wire", "packed", "probe"))):
             raise ValueError(f"{name} 位流和时序报告不符")
         frequencies[name] = int(1e9/rpt["period_ns"])
         print(f"{name} {frequencies[name]} Hz, 建立 {rpt['setup_ns']} ns, 保持 {rpt['hold_ns']} ns, "
@@ -103,6 +106,11 @@ def runs(hz):
         os_checks(path, hz[name])
         print(name, check_runs.prx_memory((path/"DDR-256.log").read_text()))
     print("wire", check_runs.frames((TESTS/"wire/packets-long.log").read_text(), 1000, 512, 128))
+    packed = TESTS/"packed"
+    os_checks(packed, hz["packed"])
+    if hashlib.sha256((PRX/"build/packed/prx100.bit").read_bytes()).hexdigest() != (packed/"bit.sha256").read_text().split()[0]:
+        raise ValueError("压缩盘实际使用的位流和包里的位流不一致")
+    check_packed_runs.check(packed, hz["packed"])
     hp = TESTS/f"z7hp{int(1e9/hz['hp'])}"
     if json.loads((hp/"info.json").read_bytes())["hz"] != hz["hp"]:
         raise ValueError("HP0 的 ARM 时钟读数与报告不符")
@@ -114,7 +122,8 @@ def runs(hz):
                  "linux.log": ["COM1 接收和发送通过", "tmpfs 8 MiB 文件写入和校验通过",
                                "主机单独读回 FAT 文件通过"]})
     print(check_runs.z7_memory((hp/"ddr128.log").read_text()))
-    for board, folder in ((PRX, TESTS/"diag95"), (PRX, TESTS/"plain/diag95"), (Z7, hp/"diag95")):
+    for board, folder in ((PRX, TESTS/"diag95"), (PRX, TESTS/"plain/diag95"),
+                          (PRX, packed/"diag95"), (PRX, packed/"restart"), (Z7, hp/"diag95")):
         prefix = "PRX" if board == PRX else "Z7"
         if not (folder/(prefix+"HOST.TXT")).is_file():
             raise ValueError(f"缺少现场报告, {folder}")
