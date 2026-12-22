@@ -8,8 +8,15 @@
 
 // 和 Win95 用同一份收发代码, 把客机 IN 和 OUT 接到 ARM 实际使用的设备模型.
 static EscapeRow device;
-static unsigned read_port(unsigned short port) { return device.in(port); }
-static void write_port(unsigned short port,unsigned v) { device.out(port,v); }
+static unsigned read_port(unsigned short port) {
+    unsigned v=device.in(port);
+    device.prepare();
+    return v;
+}
+static void write_port(unsigned short port,unsigned v) {
+    device.out(port,v);
+    device.prepare();
+}
 static int lstrcmpA(const char *a,const char *b) { return std::strcmp(a,b); }
 #include "../guest/coop.h"
 

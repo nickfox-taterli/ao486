@@ -334,6 +334,8 @@ static void test_rows() {
     PC pc(8);
     assert(pc.in(0x4870,4)==0x41395257 && pc.in(0x4878,4)==UINT32_MAX);
     pc.out(0x4870,4,0);
+    pc.draw.prepare();
+    assert(!pc.draw.due && !pc.in(0x487c,4));
     pc.out(0x487c,4,0);
     assert(pc.in(0x4878,4)==UINT32_MAX);
     for(int i=-1;i<384;i++) {
@@ -343,8 +345,15 @@ static void test_rows() {
         pc.out(0x4870,4,uint16_t(base)|(u32(uint16_t(imag))<<16));
         for(unsigned j=0;j<640;j++) {
             if(j==1) pc.out(0x4870,4,1);
+            assert(pc.draw.due);
+            if(j%3) {
+                pc.draw.prepare();
+                pc.draw.prepare();
+                assert(!pc.draw.due && pc.in(0x487c,4)==unsigned(i+1)*640+j);
+            }
             assert(pc.in(0x4878,4)==((j<<22)|sample(int16_t(base+int(j)*stride),imag)));
         }
+        assert(!pc.draw.due);
         assert(pc.in(0x4874,4)==unsigned(i+2));
         assert(pc.in(0x487c,4)==unsigned(i+2)*640 && pc.in(0x4878,4)==UINT32_MAX);
     }

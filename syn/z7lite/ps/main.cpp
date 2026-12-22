@@ -95,6 +95,8 @@ int main(int argc,char **argv) try {
             else pc.advance(pc.pit.due(std::chrono::duration_cast<std::chrono::microseconds>(clock::now()-zero).count()));
         }
         service.step(pc);
+        // 上一个 IN 已经答复. 趁 486 检查列号和着色时, A9 先算一个像素.
+        if(__builtin_expect(pc.draw.due,0)) pc.draw.prepare();
         if(!(i&2047)) {
             if(pc.nic.link) {
                 pc.nic.link->poll();
