@@ -46,6 +46,10 @@ int main(int argc,char **argv) try {
     service.reset(pc.mem,argc<3 || std::string(argv[2])!="--no-cache");
     for(int i=0;!pc.code && i<500000;++i) service.step(pc);
     fprintf(stderr," code=%08x\n",pc.code);
+#ifdef MODEL
+    // 包括复位和 PS 回包在内的实际时钟数. 轮询一次可能走过多个周期.
+    fprintf(stderr,"cycles=%llu\n",(unsigned long long)service.bus.cycles);
+#endif
     service.trace();
     service.stats(pc.mem);
     bool pass=pc.text=="RPVFMCI" && pc.code==0xa048600d && service.irqs==1 && pc.mem.faults==1 &&
