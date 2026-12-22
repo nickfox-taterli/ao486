@@ -23,7 +23,6 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 2. 点击画面后直接敲键盘. 捕获鼠标后按 Esc 释放. 手机上可以用触摸和输入文本, 文本按美式键盘逐键发送, 每次最多 512 个字符. 需要组合键时用屏幕下方的按钮.
 3. 切换前先保存需要带走的资料. 停止和切换会丢弃本次盘上的改动. 用原尺寸截图保留画面. 要写回原始盘, 在关掉控制台后另用 `tools/run.py disk --writeback`, 具体见 [Win95 自检](README.md#验证正常关机后的数据).
 4. 选择 486 基准测试, Windows 95 性能测试或分形渲染, 等实板对测显示完整成绩后, 点切换核心. 两边分别从头跑, 管理台保留每项最近一次通过校验的结果. 重启管理台清空成绩. 这些是当前操作的单次结果. 分形每画完 16 行就更新进度, 最终要核对窗口里 245760 个像素的 RGB 才能计分. 在结束前别把窗口移出屏幕或盖住. 同一核心分别跑过纯 CPU 和协同渲染后, 还能对照绘图耗时和速度比.
-
 5. 在协同渲染的首图验收完成后, 左键点图内某处放大, 右键退回上一级. 按回车以中心放大, 四个方向键每次平移四分之一屏. 数字 1, 2, 3 跳到三个细节, Home 回到全图. 最多放大 22 倍, 到顶后点击仍可移动中心. 每次重画都让 Win95 程序发起新计算, 不会改写首次对测的成绩.
 
 | 启动项后缀 | 内存 | 客机文件和条件 |
@@ -31,6 +30,7 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 | `dos` | 32 MiB | `dos.img` 和 `scratch.img` |
 | `bench` | 32 MiB | `compare.img`, 从硬盘启动, 用 8254 计时 |
 | `linux` | 128 MiB | PL 读 `linux-128.az7`, PS 读同版 `bzImage` 和 `initramfs.cpio.gz` |
+| `lab` | 128 MiB | PL 读 `lab-128.az7`, PS 用同版 `bzImage` 和 `lab.cpio.gz`, 每次新建收件盘 |
 | `net` | 128 MiB | PL 读 `net-128.az7`, PS 从 `net/` 读内核和初始文件系统. 两边都用 ISA NE2000 |
 | `windows` | 128 MiB | `win95.img`, 可用 `--disk` 换成板上其他盘名 |
 | `test` | 128 MiB | `race.img`, 启动组自动运行真彩色和 CPU 测试 |
@@ -40,6 +40,16 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 | `resume` | 128 MiB | 仅 PS 档, 要先保存桌面 |
 
 启动项编号由 `pl-` 或 `tcg-` 加表里的后缀组成. 例如 `tcg-net` 和 `pl-www`. 接 PRX100 时给部署命令加 `--pair`, 该选项在 eth0 临时添加 `192.0.2.70` 和到 `192.0.2.86` 的点对点路由. 启动任一网页客机后, 按 [双机联调](../prx100/LAN.md) 启动另一块板. 访问 [双机页](http://192.168.31.79:7010/pair/), 请求先交给 PRX100 的客机, 它再调用 Z7 的客机.
+
+## 让 486 自己编译 C
+
+选 `Linux C 工作台`, 或在部署命令里加 `--start pl-lab` 或 `--start tcg-lab`. 不需要 Windows 盘. 等工作台显示就绪, 点编译运行或按 Ctrl + Enter. 示例是 [11 皇后](desk/examples/queens.c), 输出首个棋盘和 2680 个解的总数. 把 `#define N 11` 改成 `#define N 8` 再交一次, 会得到 92 个解. 在编辑器上方切换核心会保留文本. 两边成功运行的源码摘要, 长度和输出一致时, 网页会列出最近一次的编译加运行时间. 刷新页面前可以下载 `main.c`.
+
+Go 收下最多 8192 字节的单个 UTF-8 文件, 写到本次会话独享的 IDE 盘. 第 64 扇区最后写入序号, 长度和 FNV-1a 校验值. 486 每 250 ms 检查一次, 在客机里执行 `tcc -static -o program main.c`, 成功才运行新程序. 命令行里也可以手动敲 `tcc -static /queens.c -o /tmp/q && /tmp/q`. 网页提交的程序从空设备读标准输入, 输出和错误取前 4096 字节送回串口, 同时显示在客机屏幕上. 编译和运行各设 120 秒闹钟, 单文件写入上限 4 MiB.
+
+工作台没有配置客机网卡. 连接管理台的人可以在客机内以 root 身份运行自己提交的代码. 这些计时和大小限制只方便调试, 请只在可信局域网上用. 程序卡住时可重启本次客机.
+
+运行包已经带上编译器和静态库. 从源码做启动包时先 `make linux`, 再 `make lab`. [构建脚本](tools/build_lab.sh) 校验 [Debian 版 TinyCC](https://packages.debian.org/trixie/tcc) 源包, 给 486 另编一套不带 PIE 的 musl 1.2.5. 语法和扩展可查 [TinyCC 手册](https://bellard.org/tcc/tcc-doc.html).
 
 ## 准备系统和运行程序
 
@@ -58,7 +68,7 @@ PS 档在 armhf Debian 13 上使用 `seabios`, `qemu-system-data`, `qemu-utils` 
 在源码树中还需按 [构建步骤](README.md#从源码构建) 准备 HP0, 运行时和两套 Linux, 再执行如下命令. 管理台用 Go 1.22 或更新版的标准库, 不依赖 npm. 交叉构建 QEMU 用 Debian 13 的 armhf GCC, binutils, dpkg-source, pkg-config, Meson, Ninja 和 Python 3, 需要对应版本的 Debian QEMU 源包或 deb-src 索引.
 
 ```sh
-make desk test-desk build/compare.img build/smc.img build/burst.img build/move.img win95-compare win95-test win95-net
+make lab desk test-desk build/compare.img build/smc.img build/burst.img build/move.img win95-compare win95-test win95-net
 make tcg-a9
 ```
 

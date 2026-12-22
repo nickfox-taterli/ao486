@@ -14,6 +14,7 @@
 - 给 `tools/check_burst.py --a9 --compare` 加 `--memory` 可单独开关 MOVS 和 STOS 的页内合并. 实模式和保护模式先检查正反方向, 地址回绕, 同一物理页的两个映射, 自修改代码和缺页重试, 再做 16 轮 4 MiB 清零和 4 MiB 复制. 用时包括前面的检查. 两个版本使用同一份自举盘.
 - `compare_desktop.py` 从收到的 BGRX 更新重建画面, 用任务栏, 开始菜单区域和鼠标附近的像素判断操作完成. 计时包含百兆网往返, 桌面合成和主机解析. 浏览器自己的显示器刷新没有计入. 先让桌面运行 18 秒, 首次开菜单单列. `check_resume.py` 会在同一个已打开和关闭过菜单的快照上重复恢复, 每次都要求整帧并再次操作菜单.
 - Linux 文件测试由管理台发键盘命令, 用串口等到 `cksum` 和结束标记. `dd` 向内存文件系统写 8 MiB 零再读回校验. `--logs` 另外生成 576 行固定的访问日志, 先核验长度和校验和, 再计时运行 BusyBox 的 `awk`. 结果应有 512 条成功记录, 共 262144 字节, 另有 64 条 404. 两次都从送回车开始, 包括命令启动和串口回传. 联网测试从 Go 接收启动命令开始, 到客机报告 HTTP 已经监听. 每轮同时核对输入值, 端口的运算结果和计数器. PL 的端口服务由 A9 算, TCG 的 `z7-io` 把同样的运算交给 PL. 两边再分别生成一块 64 KiB 数据, 主机按字核对.
+- [C 工作台](DESK.md#让-486-自己编译-c) 每边开机三次. 每次先编译运行 11 皇后四遍, 分开统计第一次和后面三次. 编译链接与执行由客机在 fork 前和 waitpid 后读取单调时钟, 总计在单次内相加后才取中位数. 端到端从主机提交到看到完整的 COM1 回执, 包括收件盘轮询和网络. 另外故意交一份错程序, 确认没有执行上次的文件, 再改成 8 皇后, 检查棋盘, 解数, 递归次数和回执序号.
 - `tools/compare.py` 对每个核心做七次冷启动, 每次跑五轮. 五轮合计只计从串口 `GO` 到 `BENCH PASS`, 固件到 `GO` 单列. 每次写入后逆序核验, 连续读后核对累加和. 32 MiB 的裸机程序不启动操作系统.
 
 ## 重新跑
@@ -40,6 +41,7 @@ python3 tools/desk.py start --a9 --vbe-hp --cache 128 --start pl-dos
 python3 tools/check_desk.py --desk "$web" --mode dos bench test --identify --out "$d/console"
 python3 tools/check_desk.py --desk "$web" --mode mandel coop --views --identify --out "$d/render"
 python3 tools/check_desk.py --desk "$web" --mode linux --repeat 3 --logs --identify --out "$d/linux"
+python3 tools/check_lab.py --desk "$web" --repeat 3 --identify --out "$d/lab"
 python3 tools/compare_desktop.py --desk "$web" --repeat 3 --samples 6 --identify --out "$d/desktop"
 python3 tools/compare_net.py --desk "$web" --repeat 3 --count 256 --identify --out "$d/net"
 python3 tools/desk.py start --a9 --vbe-hp --cache 128 --start tcg-windows
@@ -57,4 +59,4 @@ python3 -BS syn/prx100/tools/check_release.py
 python3 -B syn/prx100/tools/check_release.py --images
 ```
 
-从源码复查一组单独的对照时, 把运行命令里的测试参数换成 `--replay --out 结果目录`. `check_desk.py` 用 `--replay 结果目录` 并保持原来的 `--mode` 和 `--repeat`. `check_smc.py` 和 `check_burst.py --a9 --compare` 都可加 `--replay 记录文件`. `check_resume.py` 支持 `--replay 结果目录`.
+从源码复查一组单独的对照时, 把运行命令里的测试参数换成 `--replay --out 结果目录`. `check_lab.py` 用 `--replay 结果目录 --identify`. `check_desk.py` 用 `--replay 结果目录` 并保持原来的 `--mode` 和 `--repeat`. `check_smc.py` 和 `check_burst.py --a9 --compare` 都可加 `--replay 记录文件`. `check_resume.py` 支持 `--replay 结果目录`.
