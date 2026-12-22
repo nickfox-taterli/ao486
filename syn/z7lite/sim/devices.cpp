@@ -3,6 +3,7 @@
 #include "ide.h"
 #include "floppy.h"
 #include "pc.h"
+#include "rows.h"
 #include "shared.h"
 #include <cassert>
 #include <cstdio>
@@ -320,7 +321,28 @@ static void test_ide() {
     unlink(path);
 }
 
+static void test_rows() {
+    PC pc(8);
+    assert(pc.in(0x4870,4)==0x41395257 && pc.in(0x4878,4)==UINT32_MAX);
+    pc.out(0x4870,4,0);
+    pc.out(0x487c,4,0);
+    assert(pc.in(0x4878,4)==UINT32_MAX);
+    for(int i=-1;i<384;i++) {
+        int base=i<0 ? 32767 : -9589, imag=i<0 ? -32768 : 22*i-4213;
+        int stride=i<0 ? -1097 : 22;
+        pc.out(0x4874,4,uint16_t(stride));
+        pc.out(0x4870,4,uint16_t(base)|(u32(uint16_t(imag))<<16));
+        for(unsigned j=0;j<640;j++) {
+            if(j==1) pc.out(0x4870,4,1);
+            assert(pc.in(0x4878,4)==((j<<22)|sample(int16_t(base+int(j)*stride),imag)));
+        }
+        assert(pc.in(0x4874,4)==unsigned(i+2));
+        assert(pc.in(0x487c,4)==unsigned(i+2)*640 && pc.in(0x4878,4)==UINT32_MAX);
+    }
+}
+
 int main() {
+    test_rows();
     test_ide();
     test_floppy();
     test_input();

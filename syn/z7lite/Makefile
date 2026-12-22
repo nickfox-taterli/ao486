@@ -43,7 +43,7 @@ sim-test: build/sim-test build/probe.rom
 sim-devices: build/devices
 	build/devices
 
-build/devices: sim/devices.cpp $(wildcard ps/*.h)
+build/devices: sim/devices.cpp sim/rows.h $(wildcard ps/*.h)
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) $< -o $@
 

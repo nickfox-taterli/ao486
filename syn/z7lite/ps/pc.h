@@ -4,6 +4,7 @@
 #include "input.h"
 #include "ne2000.h"
 #include "vga.h"
+#include "row.h"
 #include <chrono>
 
 struct PC {
@@ -17,6 +18,7 @@ struct PC {
     Floppy fd;
     Ide hd;
     Ne2000 nic;
+    EscapeRow draw;
     bool io_log=false, http_ready=false;
     u8 port92=2;
     u32 loopback=0, exchanges=0;
@@ -128,6 +130,7 @@ struct PC {
         u32 v=0;
         if(dispi(port,n)) v=video.vbe.read(port);
         else if((port&0xfff0)==0x4860 && n==4) v=link(port);
+        else if((port&0xfff0)==0x4870 && n==4) v=draw.in(port);
         else if(nic.link && (port&0xffe0)==0x300) {
             v=nic.read(port-0x300,n);
             nic.sync(pic);
@@ -149,6 +152,8 @@ struct PC {
                 if(!was_active && fb.active() && !(fb.enable&128)) mem.flush=true;
             }
             if(port!=0x1ce && video.vbe.index!=5) ++video.changes;
+        } else if((port&0xfff0)==0x4870 && n==4) {
+            draw.out(port,v);
         } else if(port==0x4860 && n==4) {
             // 两个系统都在 listen 成功后写 HTTP, 读端仍然返回板卡标识.
             http_ready=v==0x48545450;
