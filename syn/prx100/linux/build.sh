@@ -58,6 +58,10 @@ ln -sfn /usr/include/linux /usr/include/asm-generic /usr/include/"$(gcc -print-m
 (
     cd busybox-1.37.0
     configure_busybox
+    # 只有核对双板发布包时才固定这行. 旧版 BusyBox 把本地时区也写进了程序.
+    if [[ ${AO486_RELEASE:-} == 1 ]]; then
+        sed -i 's/^#define AUTOCONF_TIMESTAMP .*/#define AUTOCONF_TIMESTAMP "2026-12-22 00:03:16 CST"/' include/autoconf.h
+    fi
     rm -f busybox_unstripped busybox
     make -j"$jobs" CC="$prefix/bin/musl-gcc" LD="ld -m elf_i386"
 )
