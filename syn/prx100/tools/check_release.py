@@ -188,6 +188,20 @@ def performance(hz,images):
         if identity[board]!=hashlib.sha256((Z7/"build"/path).read_bytes()).hexdigest():
             raise ValueError(f"网络对照使用的 {board} 和包里的文件不同")
     tb=win["tb"]
+    desk=data("desktop/plan.json")
+    common=("ao486","probe","qemu-a9/bin/qemu-system-i386","pc.bin.swap","desk-arm","vgabios-vbe.bin")
+    if (desk["before"]!=desk["after"] or any(desk["before"][k]!=identity[k] for k in common) or
+        set(desk["cores"])!={"pl","tcg"} or desk["samples"]<3 or desk["repeat"]<2):
+        raise ValueError("桌面和网页对照环境不同, 或缺少重复操作")
+    for i in range(desk["repeat"]):
+        for cpu in ("pl","tcg"):
+            row=data(f"desktop/{i+1}-{cpu}/run.json")
+            for side in ("before","after"):
+                state=row[side]
+                if (state["profile"]["disk"] not in desk["before"] or
+                    (cpu=="tcg" and state["cache"]!=tb) or
+                    (cpu=="pl" and state["pl"]["hz"]!=hz["hp"])):
+                    raise ValueError("桌面系统盘, 翻译缓存或 PL 时钟不符")
     if (f"tcg,thread=single,tb-size={tb}" not in bench["args"]["tcg"] or
         net["cache_mib"]!=tb or len(bench["runs"])<10 or win["repeat"]<3):
         raise ValueError("翻译缓存或对照轮数不符")
@@ -201,6 +215,8 @@ def performance(hz,images):
     for cpu in ("pl","tcg"):
         b=data("bench/summary.json")[cpu]
         w=data("win95/summary.json")[cpu]
+        if cpu=="tcg" and len(w["jit"])!=win["repeat"]:
+            raise ValueError("没有每次启动后的翻译块统计")
         if any(net[cpu+"-"+mode]["n"]<96 for mode in ("net","www")):
             raise ValueError("Linux 或 Win95 网页样本不足")
         print(f"{cpu} 实板基准 {b['wall_s']:.3f} s, Win95 启动 {w['boot_s']:.3f} s, "
