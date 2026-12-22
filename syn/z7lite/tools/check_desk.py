@@ -15,6 +15,8 @@ ENGINES=('pl','tcg')
 MODES=('linux','dos','bench','test')
 CHECK='2532515601 8388608 /tmp/ram'
 TOKEN='Z7-Input-486'
+LOG_CHECK='1746574646 17600 /tmp/web'
+LOG_RESULT='512 262144 64'
 
 
 def image(d):
@@ -46,7 +48,26 @@ def await_serial(d,marker,limit):
     raise TimeoutError(f"等待 {marker} 超时, 收到 {s['serial'][-250:]}")
 
 
-def exercise(d,engine,mode,out):
+def shell(d,cmd,marker):
+    # 命令发完才开始计时. 键盘输入速度不该算进应用耗时.
+    text(d,cmd)
+    t=time.monotonic()
+    text(d,'\n')
+    await_serial(d,marker,600)
+    return round(time.monotonic()-t,6)
+
+
+def logs(d):
+    # 两种状态共 576 行. 输入文件先单独校验, 再让 486 执行同一段 awk.
+    text(d,"yes '192.0.2.86 GET /guest/ 200 512' | head -n 512 >/tmp/web; "
+           "yes '192.0.2.70 GET /old 404 23' | head -n 64 >>/tmp/web; "
+           "cksum /tmp/web >&3\n")
+    await_serial(d,LOG_CHECK,60)
+    cmd="cat /proc/uptime >&3; awk '$4==200{n++;b+=$5} $4==404{e++} END{print n,b,e}' /tmp/web >&3; "
+    return shell(d,cmd+"cat /proc/uptime >&3; echo PARSED >&3",'PARSED')
+
+
+def exercise(d,engine,mode,out,with_logs=False):
     name=engine+'-'+mode
     start=time.monotonic()
     s=d.ask('boot',id=d.id,profile=name)
@@ -81,11 +102,9 @@ def exercise(d,engine,mode,out):
         await_serial(d,TOKEN,20)
         cmd='cat /proc/uptime >&3; dd if=/dev/zero of=/tmp/ram bs=4096 count=2048; '
         cmd+='cksum /tmp/ram >&3; cat /proc/uptime >&3; echo DONE >&3'
-        text(d,cmd)
-        t=time.monotonic()
-        text(d,'\n')
-        await_serial(d,'DONE',600)
-        meta['elapsed_s']=round(time.monotonic()-t,6)
+        meta['elapsed_s']=shell(d,cmd,'DONE')
+        if with_logs:
+            meta['logs_s']=logs(d)
         text(d,'echo '+TOKEN+'; ls -l /tmp/ram\n')
     elif mode=='dos':
         text(d,'echo '+TOKEN+'>C:\\Z7TEST.TXT\n')
@@ -100,10 +119,10 @@ def exercise(d,engine,mode,out):
     meta['status']=s
     (out/'session.json').write_text(json.dumps(meta,indent=2,ensure_ascii=False)+'\n')
     image(d).save(out/'result.png')
-    return verify(out)
+    return verify(out,with_logs)
 
 
-def verify(out):
+def verify(out,with_logs=False):
     meta=json.loads((out/'session.json').read_bytes())
     engine,mode=meta['name'].split('-')
     s=meta['status']
@@ -129,6 +148,15 @@ def verify(out):
         if not 0<elapsed<600 or abs(guest-elapsed)>max(.7,elapsed*.15):
             raise ValueError(f'ARM 客机和主机计时不一致, {guest} 和 {elapsed}')
         meta['guest_s']=round(guest,3)
+        if with_logs or 'logs_s' in meta:
+            m=re.search(r'(?m)^DONE\n'+re.escape(LOG_CHECK)+'\n'+clock+'\n'+LOG_RESULT+'\n'+clock+'\nPARSED$',serial)
+            if not m:
+                raise ValueError('缺少日志文件校验或 awk 统计结果')
+            wall=meta['logs_s']
+            guest=float(m[2])-float(m[1])
+            if not 0<wall<600 or abs(guest-wall)>max(.7,wall*.15):
+                raise ValueError(f'处理日志时客机和主机计时不一致, {guest} 和 {wall}')
+            meta['logs_guest_s']=round(guest,3)
     elif mode=='dos':
         if TOKEN not in serial.splitlines():
             raise ValueError('DOS 磁盘上的文件没从 COM1 读回来')
@@ -175,6 +203,7 @@ def main():
     group.add_argument('--out',type=Path,help='在线检查, 会重新启动客机')
     group.add_argument('--replay',type=Path,help='离线核对已有结果')
     p.add_argument('--mode',nargs='+',choices=MODES,default=MODES[:3])
+    p.add_argument('--logs',action='store_true',help='Linux 多测一轮 BusyBox awk 日志统计')
     p.add_argument('--cpu',nargs='+',choices=ENGINES,default=ENGINES)
     p.add_argument('--repeat',type=int,choices=range(1,11),default=1)
     a=p.parse_args()
@@ -187,13 +216,13 @@ def main():
                 if d:
                     folder.mkdir(exist_ok=True,parents=True)
                     try:
-                        row=exercise(d,cpu,mode,folder)
+                        row=exercise(d,cpu,mode,folder,a.logs)
                     except Exception:
                         (folder/'error.json').write_text(json.dumps(d.ask('status'),indent=2))
                         image(d).save(folder/'error.png')
                         raise
                 else:
-                    row=verify(folder)
+                    row=verify(folder,a.logs)
                 print(row,'PASS',flush=True)
                 rows.append(row)
     for name in sorted({r['name'] for r in rows}):
