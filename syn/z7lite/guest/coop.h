@@ -25,6 +25,16 @@ static int connect_unit(const char *vendor) {
     return !read_port(0x4874) && !read_port(0x487c);
 }
 
+// 设备算完一行, TCG 客机可以连续收完再上色. 真 486 还走边收边算的那条路.
+static void read_line(unsigned *p) {
+#ifdef Z7_MOCK_PORTS
+    for(unsigned x=0;x<WIDTH;x++) p[x]=read_port(0x4878);
+#else
+    unsigned n=WIDTH;
+    __asm__ volatile("cld; rep insl" : "+D"(p),"+c"(n) : "d"(0x4878) : "memory","cc");
+#endif
+}
+
 static int row_pixels(unsigned *dst,unsigned row,unsigned *steps,int real,int imag) {
     unsigned start=(unsigned short)real | ((unsigned)imag<<16);
     write_port(0x4870,start);
@@ -33,8 +43,10 @@ static int row_pixels(unsigned *dst,unsigned row,unsigned *steps,int real,int im
         if((status&0x7fffffff)!=row*WIDTH || i>=1000000) return 0;
         if(!(status>>31)) break;
     }
+    int batch=unit[0]=='P';
+    if(batch) read_line(dst);
     for(unsigned x=0;x<WIDTH;x++) {
-        unsigned word=read_port(0x4878);
+        unsigned word=batch ? dst[x] : read_port(0x4878);
         unsigned n=(word>>12)&1023, q=word&4095;
         if((word>>22)!=x || !n || n>LIMIT || (n==LIMIT ? q!=0 : q<256)) return 0;
         *steps+=n;
