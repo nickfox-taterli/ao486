@@ -151,7 +151,8 @@ class Control(unittest.TestCase):
         b = Board('unused')
         b.run = Mock(return_value='{"hp":1}')
         b.stop = Mock()
-        for mode,args in [('disk',{}),('disk',{'port':65536}),('dos',{'ram':129})]:
+        for mode,args in [('disk',{}),('disk',{'port':65536}),('dos',{'ram':129}),
+                          ('dos',{'vbe_hp':True,'cache':False})]:
             with self.subTest(mode=mode,args=args), self.assertRaises(SystemExit):
                 b.start(mode,**args)
         b.stop.assert_not_called()

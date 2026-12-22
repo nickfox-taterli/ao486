@@ -19,9 +19,12 @@ def install(board,a9):
     if not files[0].is_file():
         raise SystemExit('请先执行 make desk')
     # 解压运行包时优先用包里现成的文件. 在源码树里也能单独换新版 PS 程序.
-    for name in ['ao486','vgabios-vbe.bin','compare.img','linux-128.az7','net-128.az7',
+    board.vbe_rom(required=False)
+    for name in ['ao486','compare.img','linux-128.az7','net-128.az7',
                  'initramfs.cpio.gz','linux/bzImage']:
         path=BUILD/name
+        if name=='ao486' and not path.is_file():
+            path=BUILD/'board'/name
         if name=='linux/bzImage':
             path=BUILD.parents[1]/'prx100/build/linux/bzImage'
         if path.is_file():

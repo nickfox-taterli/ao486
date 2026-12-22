@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """通过 SSH 给 Z7-Lite 换位流, 跑自检或启动 x86 客机."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,9 @@ import time
 
 BUILD = Path(__file__).resolve().parents[1]/'build'
 HOME = '/opt/ao486'
+VBE_SHA='812a1ba3b1f5867089d90da22cff3253926cfe915f7c7cf58e267969cb512e47'
+VBE_ROM='vgabios-vbe.bin'
+
 # 只认上次从本目录启动的服务. 板上重启后 PID 文件随内存盘一起消失.
 HALT = f"""set -e
 test -d {HOME} || exit 0
@@ -78,6 +82,25 @@ class Board:
             args.append('--ignore-existing')
         subprocess.run(args+list(paths)+[self.target+':'+HOME+'/'+name], check=True)
 
+    def vbe_rom(self,required=True):
+        # 发行包不带这份 ROM. 两边的 Debian 都能提供它, 用同一份指纹核对.
+        local=BUILD/VBE_ROM
+        if local.is_file() and hashlib.sha256(local.read_bytes()).hexdigest()==VBE_SHA:
+            self.copy(local)
+            return True
+        cmd=f"""cd {HOME} || exit 1
+for f in {VBE_ROM} /usr/share/seabios/vgabios-isavga.bin; do
+    if test -r "$f" && echo "{VBE_SHA}  $f" | sha256sum --status -c; then
+        test "$f" = {VBE_ROM} || cp "$f" {VBE_ROM} || exit 1
+        exit 0
+    fi
+done
+exit 1"""
+        ok=self.run(cmd,False) is not None
+        if not ok and required:
+            raise SystemExit("请先在主机执行 make vbe-rom 或在板上安装匹配的 seabios")
+        return ok
+
     def stop_desk(self):
         self.run(HALT)
 
@@ -143,19 +166,20 @@ class Board:
         option=' --vbe-hp' if vbe_hp else ''
         subprocess.run(self.ssh+[f'cd {HOME} && flock -n /dev/shm/ao486/lock taskset -c 1 ./ddr ddr.rom {ram}{option}'], check=True)
 
-    def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=0, history=None, port=None, vbe=False):
+    def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=0, history=None, port=None, vbe=False, vbe_hp=False):
         if not 4 <= ram <= 224 or not 0 <= ticks <= 128:
             raise SystemExit("内存范围是 4 到 224 MiB, 定时器步长为 0 到 128")
         hw = self.check()
         if hw['hp'] and cache and ram>128:
             raise SystemExit('HP0 预留区只有 128 MiB, 更大的客机可加 --no-cache 走 ARM')
         command = ['./ao486', '--ram', str(ram), '--ticks', str(ticks)]
-        if vbe:
-            rom = BUILD/'vgabios-vbe.bin'
-            if not rom.is_file():
-                raise SystemExit("请先执行 make vbe-rom 准备带 VBE 的显卡 BIOS")
-            self.copy(rom)
-            command += ['--vbe',rom.name]
+        if vbe_hp and (not hw['hp'] or not cache):
+            raise SystemExit("显存直连需要 HP0 位流和缓存")
+        if vbe or vbe_hp:
+            self.vbe_rom()
+            command += ['--vbe',VBE_ROM]
+            if vbe_hp:
+                command.append('--vbe-hp')
         if mode=='net' and port is None:
             port = 8086
         if port is not None:
@@ -217,6 +241,7 @@ def main():
         m.add_argument('--history',help='板上保留分页访存日志的路径前缀')
         m.add_argument('--writeback',action='store_true')
         m.add_argument('--no-cache',action='store_true')
+        m.add_argument('--vbe-hp',action='store_true',help='启用 VBE 并通过 HP0 直连 8 MiB 显存')
         m.add_argument('--vbe',action='store_true',help='使用扩展显卡 BIOS 和 8 MiB 显存')
     a = p.parse_args()
     board = Board(a.board)
@@ -232,7 +257,7 @@ def main():
         board.ddr(a.ram,a.vbe_hp)
     else:
         print(board.start(a.cmd,a.ram,a.hdd,a.writeback,not a.no_cache,a.ticks,a.history,
-                          getattr(a,'port',None),a.vbe),end='')
+                          getattr(a,'port',None),a.vbe,a.vbe_hp),end='')
 
 
 if __name__ == '__main__':
