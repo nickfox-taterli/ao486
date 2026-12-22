@@ -61,6 +61,8 @@ def files(modes,disk=None):
         names.append('scratch.img')
     if 'linux' in modes:
         names+=['bzImage','initramfs.cpio.gz','linux-128.az7']
+    if 'lab' in modes:
+        names+=['bzImage','lab.cpio.gz','lab-128.az7']
     if 'dos' in modes:
         names.append('dos.img')
     if 'bench' in modes:

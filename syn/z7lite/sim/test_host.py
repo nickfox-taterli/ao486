@@ -23,6 +23,18 @@ def block(seed):
 
 
 class Reports(unittest.TestCase):
+    def test_lab(self):
+        from check_lab import check_board,fnv,samples
+        text=''.join('.'*x+'Q'+'.'*(7-x)+'\n' for x in (0,4,7,5,2,6,1,3))
+        text+='N=8   answers=92   nodes=2057\n'
+        check_board(text,8)
+        for wrong in (text.replace('2057','2058'),text.replace('....Q...\n','Q.......\n',1),
+                      text.replace('Q.......\n','.Q......\n',1),text.replace('Q','.',1)):
+            with self.assertRaises(ValueError):
+                check_board(wrong,8)
+        self.assertEqual(fnv(samples()[0][0]),'da586b22')
+        self.assertEqual(fnv(samples()[-1][0]),'1b86a3f6')
+
     def test_view_receipt(self):
         from check_views import receipt,views
         r=views()[0]
