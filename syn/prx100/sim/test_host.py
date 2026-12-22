@@ -2,7 +2,7 @@
 
 from contextlib import redirect_stdout
 from datetime import datetime
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 import struct
 import tempfile
@@ -26,6 +26,24 @@ import wire
 
 
 class HDMI(unittest.TestCase):
+    def test_preview(self):
+        origin = "http://127.0.0.1:8049"
+        for method, path, caller, allow in (
+                ("GET", "/preview?t=5", origin, True), ("GET", "/preview", origin+"0", False),
+                ("GET", "/live", origin, False), ("POST", "/input", origin, False),
+                ("GET", "/preview", None, False)):
+            req = object.__new__(view.Viewer)
+            req.command, req.path = method, path
+            req.request_version = "HTTP/1.1"
+            req.wfile = BytesIO()
+            req.server = Mock(preview=origin)
+            req.headers = {"Origin": caller}
+            req.end_headers()
+            data = req.wfile.getvalue()
+            with self.subTest(path=path, origin=caller):
+                self.assertEqual(b"Access-Control-Allow-Origin" in data, allow)
+                self.assertEqual(b"same-origin" in data, not allow)
+
     def test_multipart(self):
         jpeg = b"\xff\xd8test\r\n\r\n\xff\xd9"
         frame = b"--ffmpeg\r\nContent-type: image/jpeg\r\nContent-length: %d\r\n\r\n" % len(jpeg)

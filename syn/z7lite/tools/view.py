@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
 from pathlib import Path
+import signal
 import threading
 import zlib
 
@@ -92,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == '/status':
                 with view.lock:
                     data = view.connect().ask(b'status')
-            elif self.path == '/frame':
+            elif self.path.partition('?')[0] == '/frame':
                 mime = 'image/png'
                 with view.lock:
                     data, tag = view.frame()
@@ -124,6 +125,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.default_int_handler)
     p = argparse.ArgumentParser(description=__doc__)
     options(p)
     p.add_argument('--port', default=7010, type=int)
@@ -140,5 +143,13 @@ if __name__ == '__main__':
         pass
     finally:
         server.server_close()
-        if server.view.link:
-            server.view.link.close()
+        view = server.view
+        with view.lock:
+            if view.link:
+                try:
+                    if (view.keys or view.buttons) and view.link.proc.poll() is None:
+                        view.input([('reset',)])
+                except (OSError, EOFError):
+                    pass
+                finally:
+                    view.link.close()

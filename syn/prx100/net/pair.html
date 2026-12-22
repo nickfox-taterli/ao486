@@ -41,6 +41,16 @@ button{flex:none;background:var(--green);color:white;border:0;border-radius:8px;
 button:hover{background:#0a4835}
 button:focus-visible{outline:3px solid #e3a627;outline-offset:3px}
 button:disabled{opacity:.55;cursor:progress}
+details{border-bottom:1px solid var(--edge);padding:14px 0}
+summary{cursor:pointer;color:var(--green);font-weight:600}
+.screens{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:12px 0 6px}
+.screens a{min-width:0;text-decoration:none;font:600 15px/2 var(--mono)}
+.screens a:hover{text-decoration:underline}
+.screens img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#0c1615;color:#e4f3e7;border-radius:6px}
+#artix{object-fit:cover}
+.screens span{float:right;color:var(--muted);font:13px/30px system-ui,sans-serif}
+.screens .bad{color:#a53218}
+@media(max-width:630px){.screens{grid-template-columns:1fr;gap:8px}}
 footer{padding-top:16px;flex-wrap:wrap}
 nav{display:flex;gap:18px;flex-wrap:wrap}
 a{color:var(--green);text-underline-offset:3px}
@@ -79,6 +89,16 @@ a{color:var(--green);text-underline-offset:3px}
 <button id=probe>再算一轮</button></section>
 <section><div><h2>数据传输</h2><p id=file aria-live=polite>Z7-Lite 生成数据, PRX100 逐字检查并变换, 浏览器再次核对.</p></div>
 <button id=block>校验 64 KiB</button></section>
+<details id=preview hidden>
+<summary>同时看两台桌面</summary>
+<div class=screens>
+<a href="http://127.0.0.1:8042/" target=_blank rel=noopener><span id=artixLabel>HDMI</span>PRX100 ↗
+<img id=artix crossorigin=anonymous alt="正在读取 HDMI 画面" data-source="http://127.0.0.1:8042/preview"></a>
+<a href="http://127.0.0.1:7010/" target=_blank rel=noopener><span id=zynqLabel>VGA</span>Z7-Lite ↗
+<img id=zynq alt="正在读取 VGA 画面" data-source="http://127.0.0.1:7010/frame"></a>
+</div>
+<p>点画面打开键鼠控制台. 收起预览或切换到其他标签页会暂停刷新.</p>
+</details>
 <footer><span>页面由 PRX100 上的 486 客机提供</span><nav>
 <a hidden id=hdmi href="http://127.0.0.1:8042/" target=_blank rel=noopener>PRX100 控制台 ↗</a>
 <a href="http://127.0.0.1:7010/" target=_blank rel=noopener>Z7-Lite 控制台 ↗</a>
@@ -86,7 +106,27 @@ a{color:var(--green);text-underline-offset:3px}
 </main>
 <script>
 const el = id => document.getElementById(id);
-el('hdmi').hidden = location.hash !== '#hdmi';
+const preview=el('preview');
+preview.hidden=el('hdmi').hidden=location.hash!=='#hdmi';
+for (const [id,name] of [['artix','HDMI'],['zynq','VGA']]) {
+    const img=el(id),label=el(id+'Label');
+    let timer,loading=false;
+    function refresh(){
+        clearTimeout(timer);
+        if (preview.hidden||!preview.open||document.hidden||loading) return;
+        loading=true;
+        img.src=img.dataset.source+'?t='+Date.now();
+    }
+    function done(ok){
+        loading=false;
+        show(label.id,ok?name+' · '+new Date().toTimeString().slice(0,8):'暂时无画面',ok?'':'bad');
+        timer=setTimeout(refresh,ok?650:2500);
+    }
+    img.onload=()=>done(true);
+    img.onerror=()=>done(false);
+    preview.addEventListener('toggle',refresh);
+    document.addEventListener('visibilitychange',refresh);
+}
 const hex = x => (x>>>0).toString(16).padStart(8,'0');
 function compare(x) {
     for (let i=0;i<1024;++i) {

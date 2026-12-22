@@ -217,7 +217,8 @@ def viewer(args):
         else:
             print("7010 已占用, 沿用当前的 Z7 控制台", flush=True)
         if args.device:
-            cmd = [sys.executable, "-u", ROOT/"tools/view.py", "--device", args.device]
+            cmd = [sys.executable, "-u", ROOT/"tools/view.py", "--device", args.device,
+                   "--preview-port", str(args.port)]
             cmd.extend(["--client"] if args.client else ["--serial", args.serial])
             stack.enter_context(serve_viewer(cmd, 8042))
         yield

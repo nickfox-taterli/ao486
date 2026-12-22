@@ -3,6 +3,7 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import signal
 from pathlib import Path
 from contextlib import closing
 from threading import Lock
@@ -58,8 +59,14 @@ class Viewer(BaseHTTPRequestHandler):
         pass
 
     def end_headers(self):
-        # 仅允许本机同站的联调页显示预览. 键鼠仍要求同源.
-        self.send_header("Cross-Origin-Resource-Policy", "same-site" if self.path == "/preview" else "same-origin")
+        # 两个本地端口也算跨源. 只给本次联调页预览图片, 键鼠仍要求同源.
+        preview = getattr(self.server, "preview", None)
+        allowed = (self.command == "GET" and self.path.partition("?")[0] == "/preview" and
+                   preview and self.headers.get("Origin") == preview)
+        if allowed:
+            self.send_header("Access-Control-Allow-Origin", preview)
+            self.send_header("Vary", "Origin")
+        self.send_header("Cross-Origin-Resource-Policy", "cross-origin" if allowed else "same-origin")
         super().end_headers()
 
     def reply(self, data, mime):
@@ -68,6 +75,8 @@ class Viewer(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Length", str(len(data)))
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
 
@@ -76,11 +85,12 @@ class Viewer(BaseHTTPRequestHandler):
             self.reply(Path(__file__).with_suffix(".html").read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/live":
             self.video()
-        elif self.path == "/preview":
+        elif self.path.partition("?")[0] == "/preview":
             try:
                 image = self.server.video.read()
             except (TimeoutError, EOFError):
                 return self.send_error(503)
+            self.close_connection = True
             self.reply(image, "image/jpeg")
         elif self.path == "/status":
             with self.server.input.lock:
@@ -138,9 +148,12 @@ class Viewer(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.default_int_handler)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8042)
     parser.add_argument("--device", default="/dev/video0")
+    parser.add_argument("--preview-port", type=int, help="允许这个本机联调端口读取预览图")
     parser.add_argument("--serial")
     parser.add_argument("--divisor", type=int, default=0)
     parser.add_argument("--client", action="store_true", help="通过正在供盘的进程操作")
@@ -149,6 +162,8 @@ if __name__ == "__main__":
     link = Client(args.socket) if args.client else Board(args.serial, args.divisor)
     with link as board, closing(Video(args.device)) as video, \
             ThreadingHTTPServer(("127.0.0.1", args.port), Viewer) as server:
+        if args.preview_port:
+            server.preview = f"http://127.0.0.1:{args.preview_port}"
         server.video = video
         server.input = Controls(board)
         print(f"请打开 http://127.0.0.1:{server.server_port}/ , Ctrl+C 结束", flush=True)
