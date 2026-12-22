@@ -114,7 +114,7 @@ build/memory: sim/memory.cpp ps/memory.h
 test-host:
 	PYTHONPATH=tools python3 -B sim/test_host.py
 
-test: lint test-host sim-mandel sim-ide sim-pio sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
+test: lint test-host sim-rows sim-mandel sim-ide sim-pio sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
 
 .PHONY: runtime
 runtime: build/pio-arm build/pio.rom build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img build/ddr-arm build/ddr.rom
@@ -308,6 +308,14 @@ build/race.exe build/mandel.exe: build/%.exe: guest/%.c
 	! objdump -d $@ | grep -E '\b(endbr32|cmov[a-z]+|cmpxchg8b|sysenter|xmm[0-9]+)\b'
 
 build/mandel.exe: guest/mandel.h
+
+.PHONY: sim-rows
+sim-rows: build/rows/Vescape_row
+	build/rows/Vescape_row
+
+build/rows/Vescape_row: rtl/escape_row.v sim/rows.cpp sim/rows.h
+	mkdir -p build/rows
+	verilator --cc --exe --build -j 2 --Mdir build/rows --language 1364-2005 --top-module escape_row $(filter-out %.h,$^)
 
 .PHONY: sim-mandel
 sim-mandel: build/mandel-host
