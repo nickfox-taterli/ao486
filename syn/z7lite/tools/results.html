@@ -47,7 +47,20 @@ dialog::backdrop{background:#081a22dc}
 dialog img{display:block;max-width:94vw;max-height:82vh}
 dialog form{display:flex;justify-content:space-between;align-items:center;padding:7px 0 0;gap:14px}
 dialog button{color:#182e39;padding:3px 14px}
+#curve{width:100%;height:255px;display:block;cursor:crosshair;touch-action:pan-y}
+#curve text{fill:var(--sub);font:12px system-ui}
+#stage{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#stage h2{margin-right:auto}
+#stage button{font-size:14px;padding:6px 12px}
+#stage button[aria-pressed=true]{background:#173d42;color:white}
+#position{display:block;width:calc(100% - 41px);margin:4px 7px 15px 34px;accent-color:#174b56;cursor:ew-resize}
+#guide{display:flex;justify-content:space-between;gap:8px 18px;align-items:baseline;flex-wrap:wrap}
+#guide label{margin-right:auto;font-weight:600}
+#overtake{margin:0;color:var(--fg)}
+#reads{padding:14px 16px;background:#f1f6f7;border-radius:9px;margin-top:12px}
+#stepResult{margin-bottom:0}
 @media(max-width:670px){
+  #stage h2{width:100%}#guide label{width:100%}#curve{height:220px}#reads{padding:11px 13px}
   .row{grid-template-columns:1fr 74px 74px;column-gap:8px;row-gap:8px;font-size:13px}
   .tracks{grid-column:1 / -1;grid-row:2}.heading .tracks{display:none}i{height:5px}
   nav{gap:5px}nav button{font-size:13px;padding:6px 9px}
@@ -66,6 +79,18 @@ dialog button{color:#182e39;padding:3px 14px}
 <div id="chart"></div>
 <small>时间越短越快. 除 P99 和单次画面外均为中位数. 点击截图查看原图.</small>
 <div class="gallery" id="guest"></div>
+</section>
+<section>
+<div id="stage"><h2>Windows 95 连续渲染</h2>
+<button id="cold" aria-pressed="true">从开机算</button><button id="draw" aria-pressed="false">仅绘图</button></div>
+<p id="work"></p>
+<p id="overtake"></p>
+<div id="reads"><div id="guide"><label for="position" id="selection"></label>
+<b id="plotPL" class="pl"></b><b id="plotPS" class="ps"></b></div><p id="stepResult" aria-live="polite"></p></div>
+<svg id="curve" role="img" aria-label="完成相同行数的累计时间, 单位为秒"></svg>
+<input type="range" min="0" max="384" value="384" step="16" id="position">
+<small>点图或拖动滑块, 每次移动 16 行. 折线连接实际采样点. 零行对应程序发出绘图开始标记.</small>
+<div class="gallery" id="drawing"></div>
 </section>
 <section>
 <h2>开机与恢复</h2>
@@ -143,6 +168,66 @@ function table(where,heads,rows){
   }
   el(where).append(t);
 }
+const progress=data.progress,curve=el('curve'),slider=el('position');
+el('work').textContent='两种核心各冷启动 '+progress.n+' 次, 在同一张 Win95 盘上用定点运算绘制 640 × 384 的 Mandelbrot 集. 每个采样点取中位数. 已核对所有像素和 '+fmt(progress.steps.at(-1))+' 次迭代.';
+gallery('drawing',progress.pictures);
+let basis='cold';
+function shape(type,attrs,label){
+  const node=document.createElementNS('http://www.w3.org/2000/svg',type);
+  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+  if(label!==undefined)node.textContent=label;
+  curve.append(node);
+}
+function plot(){
+  const a=progress.pl[basis],b=progress.tcg[basis],k=slider.valueAsNumber/16;
+  const w=curve.clientWidth,h=curve.clientHeight;
+  if(!w||!h)return;
+  const cap=Math.max(...a,...b);
+  const unit=Math.pow(10,Math.floor(Math.log10(cap/4)));
+  const tick=Math.ceil(cap/4/unit)*unit;
+  const x=i=>42+i*(w-58)/24,y=t=>h-28-(h-47)*t/(4*tick);
+  curve.replaceChildren();
+  for(let i=0;i<=4;i++){
+    const level=y(i*tick);
+    shape('line',{x1:42,x2:w-16,y1:level,y2:level,stroke:'#dae5e7'});
+    shape('text',{x:34,y:level+4,'text-anchor':'end'},Number((i*tick).toFixed(3))+' s');
+  }
+  for(let i=0;i<=24;i+=w<520?6:3){
+    shape('text',{x:x(i),y:h-6,'text-anchor':'middle'},i*16);
+  }
+  shape('line',{x1:x(k),x2:x(k),y1:12,y2:h-22,stroke:'#445960','stroke-dasharray':'4 4'});
+  for(const [values,color] of [[b,'var(--ps)'],[a,'var(--pl)']]){
+    shape('polyline',{fill:'none',stroke:color,'stroke-width':2.5,'stroke-linejoin':'round',
+      points:values.map((v,i)=>x(i)+','+y(v)).join(' ')});
+    values.forEach((v,i)=>shape('circle',{cx:x(i),cy:y(v),r:i===k?5:2.6,fill:color,
+      stroke:i===k?'white':'none','stroke-width':1.5}));
+  }
+  el('selection').textContent=k*16+' / 384 行 · '+fmt(k?progress.steps[k-1]:0)+' 次迭代';
+  slider.setAttribute('aria-valuetext',k*16+' 行');
+  el('plotPL').textContent='PL '+seconds(a[k]);
+  el('plotPS').textContent='PS '+seconds(b[k]);
+  const diff=a[k]-b[k];
+  el('stepResult').textContent=Math.abs(diff)<.0005?'两边用时相同.':(diff>0?'PS':'PL')+' 在这一进度快 '+seconds(Math.abs(diff))+'.';
+  const cross=a.findIndex((v,i)=>i>0&&(v-b[i])*(a[i-1]-b[i-1])<0);
+  const lead=i=>a[i]<b[i]?'PL':'PS';
+  el('overtake').textContent=cross>0?'画完 '+(cross-1)*16+' 行时 '+lead(cross-1)+' 还在前面, 画完 '+cross*16+' 行时 '+lead(cross)+' 已经领先.':
+    '按当前计时方式, '+lead(24)+' 在全部绘图采样点都更快.';
+}
+function change(key){
+  basis=key;
+  for(const b of ['draw','cold'])el(b).setAttribute('aria-pressed',String(key===b));
+  plot();
+}
+el('cold').onclick=()=>change('cold');
+el('draw').onclick=()=>change('draw');
+slider.oninput=plot;
+curve.onclick=e=>{
+  const x=e.clientX-curve.getBoundingClientRect().left;
+  slider.value=16*Math.round(24*(x-42)/(curve.clientWidth-58));
+  plot();
+};
+new ResizeObserver(plot).observe(curve);
+plot();
 el('snap').textContent='PS 端另测了 '+data.snap_n+' 次已保存的桌面. 从请求恢复到收到整帧的中位数为 '+seconds(data.snapshot.frame_s)+', 到确认开始菜单打开为 '+seconds(data.snapshot.menu_s)+'. 恢复时间单独统计.';
 table('trial',['轮次','PL 进入','PS 进入','PL 完成','PS 完成'],data.trial.pl.map(([a,b],i)=>{
   const [x,y]=data.trial.tcg[i];return [i+1,...[a,x,b,y].map(seconds)];

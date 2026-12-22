@@ -23,6 +23,7 @@ def collect(root):
     d=tests/'compare'
     bench=read(d/'bench/summary.json')
     win=read(d/'win95/summary.json')
+    drawing=read(d/'mandel/summary.json')
     desktop=read(d/'desktop/summary.json')
     resume=read(d/'resume/resume.json')
     net=read(d/'net/summary.json')
@@ -32,6 +33,18 @@ def collect(root):
     linux={c:[read(p) for p in sorted((d/'linux').glob(f'{c}-linux-*/session.json'))] for c in CORES}
     if not all(linux.values()) or not all(boot.values()):
         raise ValueError('缺少 Linux 或 Windows 两侧的记录')
+    # 每个点都是同一进度下的实测中位数. 纯绘图先在各轮内减掉启动时间, 再取中位数.
+    progress={}
+    for cpu in CORES:
+        series=[]
+        for i in range(1,drawing[cpu]['n']+1):
+            t=read(d/f'mandel/{cpu}-{i}/race.json')['times']
+            series.append([0]+[t[f'ROW{row}']-t['DRAW'] for row in range(16,385,16)])
+        progress[cpu]=dict(cold=drawing[cpu]['rows_s'],draw=[statistics.median(col) for col in zip(*series,strict=True)])
+    progress['pictures']=[photo(d/f'mandel/{c}-1/frame.png',title)
+                          for c,title in zip(CORES,('PL 完成画面','PS 完成画面'))]
+    progress['n']=drawing['pl']['n']
+    progress['steps']=read(Path(__file__).resolve().parents[1]/'desk/mandel.json')['steps']
     pairs=[]
     for path in sorted((tests/'pairs').glob('*/pair.json')):
         obj=read(path)
@@ -54,14 +67,14 @@ def collect(root):
               ('ALU','整数运算 2097152 轮'),('MEMORY','1 MiB 写入与逆序校验'),
               ('DISK','512 KiB 落盘与读回'),('RGB','绘制并核对 RGB'))],
           [photo(d/f'win95/{c}-1/frame.png',title) for c,title in zip(CORES,('PL 上的 ao486','PS 上的 TCG'))])
-    group('远程桌面',f"每边启动 {plan['repeat']} 次, 每次做 {plan['samples']} 组键鼠操作. 由网线另一端从发出输入量到增量画面满足条件. 首次展开单列, 其他行取后续操作.",
+    group('远程桌面',f"每边启动 {plan['repeat']} 次, 每次做 {plan['samples']} 组键鼠操作. 在网线另一端计时, 从发出输入到增量画面显示结果. 首次展开单列, 其他行取后续操作.",
           [row(label,unit,lambda c:desktop[c][k]) for k,label,unit in (
               ('boot_s','冷启动到任务栏','s'),('first_open_ms','首次打开开始菜单','ms'),
               ('open_ms','再次打开','ms'),('close_ms','收起菜单','ms'),('move_ms','移动鼠标','ms'))],
           [photo(d/f'desktop/1-{c}/1-open.png',title) for c,title in zip(CORES,('PL 画面经 HP0 和 Go 传回','PS 画面经 RFB 和 Go 传回'))])
-    group('Linux',f"每边 {len(linux['pl'])} 次开机. 同版 i486 内核和初始文件系统. tmpfs 测试从按下回车到串口确认写完且校验成功.",
+    group('Linux',f"每边 {len(linux['pl'])} 次开机. 同版 i486 内核和初始文件系统. 文件写入 tmpfs 并核对 cksum. 用 awk 统计同一份 576 行访问日志. 两项都从按下回车计到串口回报.",
           [row(label,'s',lambda c:statistics.median(r[k] for r in linux[c])) for k,label in (
-              ('report_s','开机到串口报到'),('elapsed_s','8 MiB 写入与校验'))],
+              ('report_s','开机到串口报到'),('elapsed_s','8 MiB 写入与校验'),('logs_s','awk 处理访问日志'))],
           [photo(d/f'linux/{c}-linux-1/result.png',title) for c,title in zip(CORES,('PL 客机','PS 客机'))])
     group('裸机基准',f"每边 {len(raw)//2} 次, 每次跑 5 轮. 从同一张引导盘启动, 32 MiB. 总时间由 A9 测量, 分项由 i8254 计时.",
           [row('进入测试程序','s',lambda c:bench[c]['boot_s']),
@@ -81,7 +94,7 @@ def collect(root):
     return dict(hz=net['hz'],cache=net['cache_mib'],groups=groups,pairs=pairs,photos=photos,
                 trial={c:[[x['START'],x['PASS']] for x in boot[c]] for c in CORES},
                 snapshot={k:statistics.median(x[k] for x in resume['runs']) for k in ('frame_s','menu_s')},
-                snap_n=len(resume['runs']),desktop=desktop,disk=read(d/'win95/run.json')['before']['hashes']['disk'],
+                snap_n=len(resume['runs']),desktop=desktop,progress=progress,disk=read(d/'win95/run.json')['before']['hashes']['disk'],
                 commit=(root/'reports/source.txt').read_text().splitlines()[0])
 
 
