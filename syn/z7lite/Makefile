@@ -16,7 +16,7 @@ DEFS := --language 1364-2005 --top-module z7_pc -I$(CORE) -DAO486_SPLIT -DAO486_
 .PHONY: lint
 lint:
 	verilator --lint-only $(DEFS) $(CPU_RTL)
-	verilator --lint-only $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v
+	verilator --lint-only $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v rtl/vbe_watch.v
 
 build/model/Vz7_pc__ALL.a: $(CPU_RTL) $(wildcard $(CORE)/autogen/*.v)
 	mkdir -p build/model
@@ -142,6 +142,8 @@ sim-hp:
 	mkdir -p build
 	iverilog -g2012 -s hp_tb -o build/hp.vvp rtl/hp_master.v sim/hp_tb.sv
 	vvp build/hp.vvp
+	iverilog -g2012 -s vbe_watch_tb -o build/vbe.vvp rtl/vbe_watch.v sim/vbe_watch_tb.sv
+	vvp build/vbe.vvp
 
 .PHONY: sim-physical
 sim-physical:
@@ -150,9 +152,9 @@ sim-physical:
 	vvp build/physical.vvp
 
 HP_DEFS = $(CXXFLAGS) -DMODEL -DMODEL_HP -Ibuild/hp-model -isystem $(VINC) -pthread
-build/hp-model/Vz7_pc__ALL.a: $(CPU_RTL) rtl/hp_cache.v $(wildcard $(CORE)/autogen/*.v)
+build/hp-model/Vz7_pc__ALL.a: $(CPU_RTL) rtl/hp_cache.v rtl/vbe_watch.v $(wildcard $(CORE)/autogen/*.v)
 	mkdir -p build/hp-model
-	verilator --cc --build -j 2 --Mdir build/hp-model $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v
+	verilator --cc --build -j 2 --Mdir build/hp-model $(DEFS) -DAO486_HP $(CPU_RTL) rtl/hp_cache.v rtl/vbe_watch.v
 
 build/sim-direct: sim/test.cpp build/hp-model/Vz7_pc__ALL.a $(wildcard ps/*.h)
 	$(CXX) $(HP_DEFS) $(filter-out %.h,$^) build/hp-model/libverilated.a -o $@

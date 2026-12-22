@@ -123,7 +123,7 @@ module z7_top #(
 `endif
              .wr_en(wr_en), .wr_reg(wr_reg), .wr_data(wr_data));
 `ifdef AO486_HP
-    assign rd_data = rd_reg==14 ? {31'd0,active} : reply;
+    assign rd_data = rd_reg==14 ? {reply[31:1],active} : reply;
 `else
     assign rd_data = reply;
 `endif

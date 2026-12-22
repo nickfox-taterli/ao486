@@ -72,7 +72,7 @@ struct Bus {
         tick();
 #ifdef MODEL_HP
         // 第 14 个寄存器在 z7_top 里接 HP0 的忙信号, 仿真由上面的延时计数代替.
-        if(i==14) return delay!=0;
+        if(i==14) return (dut.rd_data&~1u)|(delay!=0);
 #endif
         return dut.rd_data;
     }
@@ -117,7 +117,7 @@ struct Service {
         bus.write(0,0);
         live=false;
         for(int i=0;i<8;++i) bus.read(0);
-        if(hp) for(int i=0;bus.read(14);++i)
+        if(hp) for(int i=0;bus.read(14)&1;++i)
             if(i==5000) throw std::runtime_error("等 HP0 排空超时");
     }
     ~Service() { if(live) bus.write(0,0); }
