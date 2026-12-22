@@ -34,7 +34,7 @@ def sums(root):
         if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
             raise ValueError(f"校验和不同, {name}")
         seen.add(file)
-    needed = (PRX/"build/prx100.bit", PRX/"build/wire/prx100.bit", PRX/"build/wire-probe/probe.bit",
+    needed = (ROOT/"results.html", PRX/"build/prx100.bit", PRX/"build/wire/prx100.bit", PRX/"build/wire-probe/probe.bit",
               PRX/"build/packed/prx100.bit", Z7/"build/hp/hp.bin.swap", Z7/"build/pc/pc.bin.swap",
               Z7/"build/desk-arm", Z7/"build/board/ao486", Z7/"build/qemu-a9/qemu-system-i386",
               Z7/"build/board/pio", Z7/"build/board/pio.rom", Z7/"build/compare.img", Z7/"build/smc.img")
@@ -283,4 +283,9 @@ if __name__ == "__main__":
     media()
     performance(hz,args.images)
     pairs(hz)
-    print("双机包离线复核通过")
+    with tempfile.TemporaryDirectory() as tmp:
+        page = Path(tmp)/"results.html"
+        tool(Z7/"tools/results.py","--out",page)
+        if page.read_bytes()!=(ROOT/"results.html").read_bytes():
+            raise ValueError("离线对照页与实测数据不符")
+    print("离线对照页与逐轮记录一致, 双机包复核通过")
