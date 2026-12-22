@@ -44,13 +44,22 @@ def progress(lines,vendor,report):
     return x,y,ticks
 
 
-def check(folder,raw_only=False):
+def verify_unit(raw,cpu,coop):
+    evidence=[s for s in raw.splitlines() if s.startswith('COOP ')]
+    source={'pl':'A9','tcg':'PL'}[cpu]
+    if evidence!=([f'COOP {source} 384 245760'] if coop else []):
+        raise ValueError('渲染模式, 协同计算来源或点数不符')
+
+
+def check(folder,raw_only=False,coop=False):
     data=json.loads((folder/'race.json').read_bytes())
     cpu,t=data['cpu'],data['times']
     vendor={'pl':'GeniuneAO486','tcg':'GenuineIntel'}[cpu]
     if list(t)!=DRAW_MARKS or not 0<t['START']<t['DRAW']<t['ROW384']<=t['PASS']<480:
         raise ValueError('渲染进度不全或时间顺序不符')
-    lines=[s for s in (folder/'race.log').read_text(errors='replace').splitlines() if s.startswith('RACE ')]
+    raw=(folder/'race.log').read_text(errors='replace')
+    verify_unit(raw,cpu,coop)
+    lines=[s for s in raw.splitlines() if s.startswith('RACE ')]
     x,y,ticks=progress(lines,vendor,data['report'])
     if cpu=='pl':
         st=data['status']
@@ -82,6 +91,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('folder',type=Path,nargs='+')
     p.add_argument('--raw-only',action='store_true')
+    p.add_argument('--coop',action='store_true')
     a=p.parse_args()
     for folder in a.folder:
-        print(folder,json.dumps(check(folder,a.raw_only)))
+        print(folder,json.dumps(check(folder,a.raw_only,a.coop)))

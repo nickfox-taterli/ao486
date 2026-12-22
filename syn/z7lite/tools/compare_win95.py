@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """同一块 Z7 上轮流启动同一份 Win95 盘, 用 E9, ARM 时钟和原始显存核对结果."""
 import argparse
+from functools import partial
 import json
 import lzma
 import os
@@ -25,14 +26,14 @@ def schedule(n):
 
 
 def options(cpu,run):
-    return argparse.Namespace(cpu=cpu,disk=run['disk'],ram=128,a9=run['a9'],tb=run['tb'],vbe_hp=run['vbe_hp'])
+    return argparse.Namespace(cpu=cpu,disk=run['disk'],ram=128,a9=run['a9'],tb=run['tb'],vbe_hp=run['vbe_hp'],coop=run.get('coop',False))
 
 
 def trial(b,cpu,run,folder):
     cfg=options(cpu,run)
     args=['python3','-u','race_board.py',cpu,'--disk',cfg.disk]
     if run.get('mandel'):
-        args.append('--mandel')
+        args.append('--coop' if cfg.coop else '--mandel')
     if cpu=='pl' and cfg.vbe_hp:
         args.append('--vbe-hp')
     if cpu=='tcg':
@@ -52,13 +53,17 @@ def trial(b,cpu,run,folder):
     raw=subprocess.check_output(b.ssh+['cat '+str(D/('race.'+ext))])
     (folder/'original.xz').write_bytes(lzma.compress(raw,preset=2))
     render(cpu,raw).save(folder/'frame.png')
-    verify_row=check_mandel if run.get('mandel') else check
+    verify_row=partial(check_mandel,coop=run.get('coop',False)) if run.get('mandel') else check
     print(folder.name,verify_row(folder),flush=True)
 
 
 def measure(a):
     b=Board(a.board)
+    if a.coop:
+        b.stop()
     hw=b.check()
+    if a.coop and not (a.a9 and hw.get('rows')):
+        raise SystemExit('协同渲染需要 --a9 和带行计算的 HP0 位流')
     if not hw['hp']:
         raise SystemExit('需要 HP0 位流')
     if not re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*',a.disk):
@@ -72,7 +77,7 @@ def measure(a):
     b.vbe_rom()
     b.stop()
     b.copy(HERE/'race_board.py')
-    run=dict(before=info(),hw=hw,disk=a.disk,vbe_hp=a.vbe_hp,a9=a.a9,tb=a.cache,repeat=a.repeat,mandel=a.mandel)
+    run=dict(before=info(),hw=hw,disk=a.disk,vbe_hp=a.vbe_hp,a9=a.a9,tb=a.cache,repeat=a.repeat,mandel=a.mandel,coop=a.coop)
     for cpu,name in schedule(a.repeat):
         print('开始',name,flush=True)
         trial(b,cpu,run,a.out/name)
@@ -101,8 +106,10 @@ def verify(out,raw_only=False):
         raise ValueError('缺少程序或磁盘摘要')
     if not run['hw']['hp'] or not 1<=run['repeat']<=10:
         raise ValueError('PL 型号或测试次数不符')
+    if run.get('coop') and not (run['mandel'] and run['a9'] and run['hw'].get('rows')):
+        raise ValueError('协同计算所需的位流和程序不符')
     groups={'pl':[],'tcg':[]}
-    verify_row=check_mandel if run.get('mandel') else check
+    verify_row=partial(check_mandel,coop=run.get('coop',False)) if run.get('mandel') else check
     jit=[]
     for cpu,name in schedule(run['repeat']):
         folder=out/name
@@ -118,9 +125,9 @@ def verify(out,raw_only=False):
         if times!=[(t,k) for k,t in data['times'].items()] or raw[-1]!='Win95 PASS':
             raise ValueError(f'{name} 缺少计时原文')
         if run.get('mandel'):
-            from_timing=[line.split(' ',1)[1] for line in raw if re.match(r'[0-9.]+ RACE ',line)]
+            from_timing=[line.split(' ',1)[1] for line in raw if re.match(r'[0-9.]+ (RACE|COOP) ',line)]
             if from_timing!=[line for line in (folder/'race.log').read_text(errors='replace').splitlines()
-                            if line.startswith('RACE ')]:
+                            if line.startswith(('RACE ','COOP '))]:
                 raise ValueError(f'{name} 的两份进度原文不一致')
         groups[cpu].append(verify_row(folder,raw_only))
         if cpu=='tcg' and data.get('jit'):
@@ -148,15 +155,18 @@ if __name__=='__main__':
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--repeat',type=int,choices=range(1,11),default=3)
     p.add_argument('--disk',help='默认用 race.img, 渲染用 mandel.img')
-    p.add_argument('--mandel',action='store_true',help='比较 Win95 连续渲染, 逐段核对时钟和原始画面')
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument('--coop',action='store_true',help='渲染时让另一侧算迭代, 两边都启动 coop.img')
+    mode.add_argument('--mandel',action='store_true',help='比较 Win95 连续渲染, 逐段核对时钟和原始画面')
     p.add_argument('--cache',type=int,choices=(0,8,16,32,64,96,128),default=128)
     p.add_argument('--a9',action='store_true',help='采用 Cortex-A9 专用版 QEMU')
     p.add_argument('--vbe-hp',action='store_true',help='PL 直接访问线性显存')
     p.add_argument('--replay',action='store_true',help='只核对已有结果')
     p.add_argument('--raw-only',action='store_true',help='离线只核对计时和原始显存, 无需 Pillow')
     opt=p.parse_args()
+    opt.mandel=opt.mandel or opt.coop
     if opt.disk is None:
-        opt.disk='mandel.img' if opt.mandel else 'race.img'
+        opt.disk='coop.img' if opt.coop else 'mandel.img' if opt.mandel else 'race.img'
     if opt.raw_only and not opt.replay:
         p.error('--raw-only 只适用于离线复核')
     if not opt.replay:

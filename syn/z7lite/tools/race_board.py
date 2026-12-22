@@ -46,12 +46,13 @@ def command(args):
                 '--vbe','vgabios-vbe.bin','--http',PORT]+(['--vbe-hp'] if args.vbe_hp else [])
     tcg='tcg,thread=single'+(f',tb-size={args.tb}' if args.tb else '')
     exe='./qemu-a9/bin/qemu-system-i386' if args.a9 else 'qemu-system-i386'
+    assist=['-device',f'z7-io,rows=on,stats={D}/race.meters'] if getattr(args,'coop',False) else []
     return [exe,'-M','isapc','-accel',tcg,'-cpu','486,-fpu',
             '-m',str(args.ram),'-display','none','-monitor','none','-serial','none',
             '-qmp',f'unix:{D}/timing.qmp,server=on,wait=off','-no-reboot',
             '-vga','none','-device','isa-vga,vgamem_mb=8','-debugcon','stdio',
             '-netdev',f'user,id=n,restrict=on,hostfwd=tcp:127.0.0.1:{PORT}-10.0.2.15:80',
-            '-device','ne2k_isa,iobase=0x300,irq=10,netdev=n,mac=02:48:60:70:10:01',
+            *assist,'-device','ne2k_isa,iobase=0x300,irq=10,netdev=n,mac=02:48:60:70:10:01',
             '-boot','c','-drive','file='+args.disk+',if=ide,format=raw,snapshot=on']
 
 
@@ -61,6 +62,8 @@ def run(args):
     print(cmd, flush=True)
     monitor=D/'timing.qmp'
     monitor.unlink(missing_ok=True)
+    if args.coop:
+        (D/'race.meters').unlink(missing_ok=True)
     start=time.monotonic()
     marks=DRAW_MARKS if args.mandel else MARKS
     times={}
@@ -84,7 +87,7 @@ def run(args):
                 pending+=chunk
                 while b'\n' in pending:
                     line, pending = pending.split(b'\n',1)
-                    if b'RACE ' not in line:
+                    if b'RACE ' not in line and not line.startswith(b'COOP '):
                         continue
                     msg=line.decode(errors='replace').strip()
                     print(t,msg,flush=True)
@@ -130,9 +133,14 @@ if __name__=='__main__':
     parser.add_argument('--vbe-hp',action='store_true',help='让 PL 直接访问 8 MiB 线性显存')
     parser.add_argument('--a9',action='store_true',help='使用单独构建的 A9 版 QEMU')
     parser.add_argument('--mandel',action='store_true',help='按渲染行号记录进度')
+    parser.add_argument('--coop',action='store_true',help='由另一侧处理每行定点迭代')
     parser.add_argument('--tb',type=int,choices=(0,8,16,32,64,96,128),default=0,
                         help='TCG 翻译缓存的 MiB 数, 0 采用默认值')
     args=parser.parse_args()
+    if args.coop:
+        args.mandel=True
+        if args.cpu=='tcg' and not args.a9:
+            parser.error('协同渲染需要 --a9')
     if args.cpu=='tcg' and args.vbe_hp:
         parser.error('只有 PL 能使用 HP0')
     if args.cpu=='pl' and (args.a9 or args.tb):

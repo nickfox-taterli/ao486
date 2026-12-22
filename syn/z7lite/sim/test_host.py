@@ -48,6 +48,24 @@ class Reports(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_pixels(bytes(1024*768*3),x,y)
 
+    def test_unit(self):
+        from check_mandel import verify_unit
+        from compare_win95 import options
+        from race_board import command
+        run=dict(disk='coop.img',a9=True,tb=128,vbe_hp=True,coop=True)
+        for cpu,unit in [('pl','A9'),('tcg','PL')]:
+            line=f'COOP {unit} 384 245760\r\n'
+            verify_unit(line,cpu,True)
+            verify_unit('',cpu,False)
+            for bad in ('',line+line,line.replace(unit,'GPU'),line.replace('245760','245759')):
+                with self.assertRaises(ValueError):
+                    verify_unit(bad,cpu,True)
+            with self.assertRaises(ValueError):
+                verify_unit(line,cpu,False)
+            self.assertEqual('z7-io,rows=on' in ' '.join(command(options(cpu,run))),cpu=='tcg')
+        run['coop']=False
+        self.assertNotIn('z7-io',' '.join(command(options('tcg',run))))
+
     def test_console_files(self):
         names=compare_net.files(['dos','test','bench','linux','mandel'])
         self.assertEqual(len(set(names)),len(names))
