@@ -38,7 +38,8 @@ def sums(root):
               PRX/"build/packed/prx100.bit", Z7/"build/hp/hp.bin.swap", Z7/"build/pc/pc.bin.swap",
               Z7/"build/desk-arm", Z7/"build/board/ao486", Z7/"build/qemu-a9/qemu-system-i386",
               Z7/"build/board/pio", Z7/"build/board/pio.rom", Z7/"build/compare.img", Z7/"build/smc.img",
-              Z7/"build/race.exe", Z7/"build/mandel.exe", Z7/"desk/mandel.json")
+              Z7/"build/race.exe", Z7/"build/mandel.exe", Z7/"build/coop.exe", Z7/"build/burst.img",
+              Z7/"desk/mandel.json")
     if not seen.issuperset(needed):
         raise ValueError("清单里缺少位流, 启动文件或测试程序")
     print(f"SHA-256 核对了 {len(seen)} 个文件")
@@ -118,7 +119,7 @@ def runs(hz):
     check_packed_runs.check(packed, hz["packed"])
     hp = TESTS/"hp"
     info = json.loads((hp/"info.json").read_bytes())
-    if not (info["ports"] and info["hp"] and info["ide_buffer"] and info["hz"]==hz["hp"]):
+    if not (info["ports"] and info["hp"] and info["ide_buffer"] and info["rows"] and info["hz"]==hz["hp"]):
         raise ValueError("HP0 的 ARM 时钟读数与报告不符")
     if hashlib.sha256((Z7/"build/hp/hp.bin.swap").read_bytes()).hexdigest() != (hp/"bit.sha256").read_text().split()[0]:
         raise ValueError("HP0 实际部署的位流与双机包不同")
@@ -130,7 +131,7 @@ def runs(hz):
     print(check_runs.z7_memory((hp/"ddr128.log").read_text()))
     print(check_runs.z7_memory((hp/"video128.log").read_text(), True, True))
     print(check_runs.z7_pio((hp/"pio.log").read_text(), hz["hp"], 3))
-    markers(hp, {"ports.log": ["Z7 GP0 1024 d65a8e06 PASS"]})
+    markers(hp, {"ports.log": ["Z7 GP0 1024 d65a8e06 PASS"], "rows.log": ["Z7 GP0 640x384 41523655 PASS"]})
     for board, folder in ((PRX, TESTS/"diag95"), (PRX, TESTS/"plain/diag95"),
                           (PRX, packed/"diag95"), (PRX, packed/"restart"), (Z7, hp/"diag95")):
         prefix = "PRX" if board == PRX else "Z7"
@@ -177,15 +178,23 @@ def performance(hz,images):
     bench=data("bench/runs.json")
     win=data("win95/run.json")
     drawing=data("mandel/run.json")
+    coop=data("coop/run.json")
+    burst=data("burst.json")
     net=data("net/summary.json")
     smc=data("smc.json")
     if (bench["before"]!=hashes or any(win["before"]["hashes"][k]!=v for k,v in hashes.items()) or
         smc["binary"]!=hashes["tcg"] or not smc["a9"] or not win["a9"] or not win["vbe_hp"]):
         raise ValueError("板上运行的程序和发布程序不同")
-    if (not drawing.get("mandel") or win.get("mandel") or drawing["repeat"]<3 or
-        any(drawing[k]!=win[k] for k in ("a9","vbe_hp","tb")) or drawing["hw"]["hz"]!=hz["hp"] or
-        any(drawing["before"]["hashes"][k]!=v for k,v in hashes.items())):
-        raise ValueError("Win95 分形与分项测试的程序, 硬件参数或轮数不对")
+    if (win.get("mandel") or drawing.get("coop") or not coop.get("coop") or
+        len({r["before"]["hashes"]["disk"] for r in (win,drawing,coop)})!=3):
+        raise ValueError("Win95 分项, 独立和协同渲染没有分开")
+    for run in (drawing,coop):
+        if (not run.get("mandel") or run["repeat"]<3 or
+            any(run[k]!=win[k] for k in ("a9","vbe_hp","tb")) or run["hw"]["hz"]!=hz["hp"] or
+            any(run["before"]["hashes"][k]!=v for k,v in hashes.items())):
+            raise ValueError("Win95 分形与分项测试的程序, 硬件参数或轮数不对")
+    if burst["before"]["binary"]!=hashes["tcg"]:
+        raise ValueError("实板 IDE 测试使用的程序与发布程序不同")
     identity=data("net/run.json")["before"]
     files={"ao486":"board/ao486","probe":"board/probe","qemu-a9/bin/qemu-system-i386":programs["tcg"],
            "pc.bin.swap":"hp/hp.bin.swap","desk-arm":"desk-arm","net/bzImage":"net/bzImage",
@@ -217,10 +226,11 @@ def performance(hz,images):
         "compare.img":Z7/"build/compare.img"}.items()}
     media_hashes["race.img"]=win["before"]["hashes"]["disk"]
     media_hashes["mandel.img"]=drawing["before"]["hashes"]["disk"]
+    media_hashes["coop.img"]=coop["before"]["hashes"]["disk"]
     media_hashes["scratch.img"]=data("linux/plan.json")["before"]["scratch.img"]
     expected={**identity,**media_hashes}
     for group,modes,repeat in (("console",["dos","bench","test"],1),
-                               ("render",["mandel"],1),("linux",["linux"],3)):
+                               ("render",["mandel","coop"],1),("linux",["linux"],3)):
         plan=data(f"{group}/plan.json")
         if (plan["before"]!=plan["after"] or
                 any(expected[k]!=value for k,value in plan["before"].items())):
@@ -246,25 +256,30 @@ def performance(hz,images):
         any(r["hz"]!=hz["hp"] for r in bench["runs"] if r["core"]=="pl")):
         raise ValueError("PL 对照使用的时钟与布线结果不符")
     tool(Z7/"tools/check_smc.py","--replay",root/"smc.json")
-    for name,script in (("bench","compare"),("win95","compare_win95"),("mandel","compare_win95"),("net","compare_net")):
-        opts=["--raw-only"] if name in ("win95","mandel") else []
+    print(tool(Z7/"tools/check_burst.py","--a9","--compare","--replay",root/"burst.json")[-1])
+    for name,script in (("bench","compare"),("win95","compare_win95"),("mandel","compare_win95"),
+                        ("coop","compare_win95"),("net","compare_net")):
+        opts=["--raw-only"] if name in ("win95","mandel","coop") else []
         tool(Z7/"tools"/(script+".py"),"--replay","--out",root/name,*opts)
     for cpu in ("pl","tcg"):
         b=data("bench/summary.json")[cpu]
         w=data("win95/summary.json")[cpu]
         draw=data("mandel/summary.json")[cpu]
-        if cpu=="tcg" and (len(w["jit"])!=win["repeat"] or len(draw["jit"])!=drawing["repeat"]):
+        mix=data("coop/summary.json")[cpu]
+        if cpu=="tcg" and any(len(x["jit"])!=r["repeat"] for x,r in ((w,win),(draw,drawing),(mix,coop))):
             raise ValueError("没有每次启动后的翻译块统计")
         if any(net[cpu+"-"+mode]["n"]<96 for mode in ("net","www")):
             raise ValueError("Linux 或 Win95 网页样本不足")
         print(f"{cpu} 实板基准 {b['wall_s']:.3f} s, Win95 启动 {w['boot_s']:.3f} s, "
-              f"含测试 {w['ready_s']:.3f} s, 另测渲染 {draw['draw_s']:.3f} s, 从开机到画完 {draw['ready_s']:.3f} s")
+              f"含测试 {w['ready_s']:.3f} s, 另测渲染 {draw['draw_s']:.3f} s, 从开机到画完 {draw['ready_s']:.3f} s, "
+              f"协同 {mix['draw_s']:.3f} s, 从开机到画完 {mix['ready_s']:.3f} s")
     if images:
         for script,args in (
             ("compare_win95",["--replay","--out",root/"win95"]),
             ("compare_desktop",["--replay","--out",root/"desktop"]),
             ("check_resume",["--replay",root/"resume"]),
             ("compare_win95",["--replay","--out",root/"mandel"]),
+            ("compare_win95",["--replay","--out",root/"coop"]),
         ):
             subprocess.run([sys.executable,"-B",Z7/"tools"/(script+".py"),*args],check=True)
         print("管理台交互, 切核跑分, 显存截图和桌面恢复通过")
