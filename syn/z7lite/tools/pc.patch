@@ -1,0 +1,12 @@
+--- a/target/i386/cpu.c
++++ b/target/i386/cpu.c
+@@ -8137,4 +8137,7 @@
+ #if defined(CONFIG_TCG) && !defined(CONFIG_USER_ONLY)
+-    /* Use pc-relative instructions in system-mode */
+-    tcg_cflags_set(cs, CF_PCREL);
++    /* 这台 486 按虚拟地址记翻译块. 这样失效时能直接定位跳转表里的一项.
++     * 设 Z7_PCREL 就沿用可以跨地址复用同一块代码的模式. */
++    if (getenv("Z7_PCREL")) {
++        tcg_cflags_set(cs, CF_PCREL);
++    }
+ #endif
