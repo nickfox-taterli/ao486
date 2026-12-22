@@ -114,7 +114,7 @@ build/memory: sim/memory.cpp ps/memory.h
 test-host:
 	PYTHONPATH=tools python3 -B sim/test_host.py
 
-test: lint test-host sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
+test: lint test-host sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
 
 .PHONY: runtime
 runtime: build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img build/ddr-arm build/ddr.rom
@@ -136,6 +136,14 @@ build/dos.img: build/Z7BENCH.COM ../prx100/tools/autoboot.py ../../sd/fd_1_44m/f
 	cp $< build/dosbench.tmp
 	TZ=UTC touch -t 200609030010 build/dosbench.tmp
 	TZ=UTC mcopy -m -i $@ build/dosbench.tmp ::Z7BENCH.COM
+
+.PHONY: sim-fetch
+sim-fetch:
+	mkdir -p build
+	iverilog -g2012 -s fetch_tb -I$(CORE) -o build/fetch.vvp $(CORE)/memory/prefetch.v rtl/hot_cache.v rtl/split_memory.v sim/fetch_tb.sv
+	vvp build/fetch.vvp
+	iverilog -g2012 -s fetch_tb -I$(CORE) -DAO486_HP -o build/fetch-hp.vvp $(CORE)/memory/prefetch.v rtl/hp_cache.v rtl/split_memory.v sim/fetch_tb.sv
+	vvp build/fetch-hp.vvp
 
 .PHONY: sim-hp
 sim-hp:

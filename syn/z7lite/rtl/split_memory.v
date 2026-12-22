@@ -243,7 +243,8 @@ module split_memory(
                 op <= INP;
                 address <= {16'd0,io_read_address};
                 size <= {1'b0,io_read_length};
-            end else if(prefetchfifo_accept_empty && !pr_reset && room != 0) begin
+            // 译码器这拍能拿完上一组字节, 下一组就能出发. 数据请求, 跳转和段末仍然优先.
+            end else if((prefetchfifo_accept_empty || prefetchfifo_accept_do) && !pr_reset && room != 0) begin
                 op <= FETCH;
 `ifndef AO486_HP
                 if(can_probe) probe <= 1;
