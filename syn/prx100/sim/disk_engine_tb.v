@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-module disk_engine_tb;
+module disk_engine_tb #(parameter LINE_BITS = 24);
     reg clk = 0, rst_n = 0;
     always #5 clk = !clk;
     reg remote_disk = 0, host_ack = 0;
@@ -14,16 +14,16 @@ module disk_engine_tb;
     reg [31:0] from_hd;
     reg [7:0] from_fd;
     wire valid;
-    wire [23:0] line;
+    wire [LINE_BITS-1:0] line;
     wire [15:0] be;
     wire [127:0] wdata, rdata;
     reg done = 0;
     reg [127:0] mem[0:511];
     assign rdata = mem[line[8:0]];
-    disk_engine dut(.*);
+    disk_engine #(.LINE_BITS(LINE_BITS)) dut(.*);
 
     integer pos, replies, j;
-    reg [23:0] start;
+    reg [LINE_BITS-1:0] start;
     // 不同地址高位, 每组都跑到最后一行, 防止 16 扇区的长度回卷.
     always @(posedge clk) begin
         done <= valid && !done && $urandom_range(0, 2) == 0;
@@ -43,7 +43,8 @@ module disk_engine_tb;
         reg [31:0] lba;
         integer sectors;
         begin
-            lba = hd ? 'h20000 : 'h7b000;
+            // 宽地址版在 1 GiB 边界前 8 个扇区开始, 检查高位正确进位.
+            lba = hd ? (LINE_BITS == 28 ? 'h1ffff8 : 'h20000) : 'h7b000;
             start = streamed ? 'hf7e000 : lba << 5;
             sectors = hd ? 16 : 1;
             @(negedge clk);

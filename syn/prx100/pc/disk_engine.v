@@ -1,6 +1,8 @@
 // 原 IDE 和软驱都按 SD 控制器的协议发请求. 这里把扇区换算成 DDR 行地址.
 // 容不下的大硬盘也能用, 每次让主机在交换区里放好至多 16 个扇区.
-module disk_engine (
+module disk_engine #(
+    parameter integer LINE_BITS = 24
+) (
     input wire clk, rst_n,
     input wire remote_disk, host_ack,
     output wire [127:0] status,
@@ -17,7 +19,7 @@ module disk_engine (
     input wire [7:0] from_fd,
 
     output wire valid,
-    output reg [23:0] line,
+    output reg [LINE_BITS-1:0] line,
     output wire [15:0] be,
     output wire [127:0] wdata,
     input wire done,
@@ -25,7 +27,7 @@ module disk_engine (
 );
     localparam IDLE = 0, GRANT = 1, PARAMS = 2, HOST_READ = 3,
                FETCH = 4, SEND = 5, DRAIN = 6, LATCH = 7, STORE = 8, HOST_WRITE = 9;
-    localparam [23:0] MAILBOX = 24'hf7e000;
+    localparam [LINE_BITS-1:0] MAILBOX = {{(LINE_BITS-24){1'b0}}, 24'hf7e000};
     reg [3:0] state;
     reg hdd, writing;
     reg [31:0] sector;
@@ -77,7 +79,7 @@ module disk_engine (
                     2: sectors <= param_in[4:0];
                     3: begin
                         remaining <= {sectors, 5'd0};
-                        line <= stream ? MAILBOX : {sector[18:0], 5'd0};
+                        line <= stream ? MAILBOX : {sector[LINE_BITS-6:0], 5'd0};
                         offset <= 0;
                         writing <= param_in[0];
                         if (param_in[0]) begin

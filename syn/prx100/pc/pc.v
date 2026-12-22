@@ -186,13 +186,37 @@ module pc #(
     wire [23:0] disk_line, dma_line;
     wire [15:0] disk_be, dma_be;
     wire [127:0] disk_data, dma_data, disk_status;
+`ifdef PRX_PACKED
+    // 未启用压缩盘时硬盘和软驱都照旧. 复用 IDE 给出的整行读写, 保留完整的 4 GiB 地址.
+    wire virtual_valid, virtual_done;
+    wire [27:0] virtual_line;
+    wire [15:0] virtual_be;
+    wire [127:0] virtual_data, virtual_reply, pack_info, pack_stats;
+    packed_disk volume (
+        .clk(clk), .rst_n(rst_n), .enable(control[5] && disk_status[5]),
+        .config_wr(reg_wr && addr == 14 && !running), .config_data(wdata[67:0]), .ram_mib(ram_mib),
+        .info(pack_info), .stats(pack_stats),
+        .req(virtual_valid), .vline(virtual_line), .vbe(virtual_be), .vdata(virtual_data),
+        .ack(virtual_done), .result(virtual_reply),
+        .valid(disk_valid), .line(disk_line), .be(disk_be), .wdata(disk_data),
+        .done(disk_done), .rdata(mem_rdata)
+    );
+    storage #(.LINE_BITS(28)) drives (
+`else
     storage drives (
+`endif
         .clk(clk), .rst_n(rst_n), .port(port), .rd(rd), .wr(wr), .wdata(out_byte), .rdata(storage_q),
         .ide_rd(ide_rd), .ide_wr(ide_wr), .mask(mask), .word_out(word_out), .ide_data(ide_data),
         .irq6(irq6), .irq14(irq14), .mgmt_addr(addr[11:0]), .mgmt_data(wdata[31:0]), .mgmt_wr(reg_wr),
         .remote_disk(remote_disk), .host_ack(reg_wr && addr == 3), .status(disk_status),
+`ifdef PRX_PACKED
+        .valid(virtual_valid), .line(virtual_line), .be(virtual_be), .data(virtual_data),
+        .done(virtual_done), .ram_data(virtual_reply),
+`else
         .valid(disk_valid), .line(disk_line), .be(disk_be), .data(disk_data),
-        .done(disk_done), .ram_data(mem_rdata), .dma_valid(dma_valid), .dma_line(dma_line),
+        .done(disk_done), .ram_data(mem_rdata),
+`endif
+        .dma_valid(dma_valid), .dma_line(dma_line),
         .dma_be(dma_be), .dma_data(dma_data), .dma_done(dma_done)
     );
 
@@ -304,6 +328,10 @@ module pc #(
             11: host_data = net_phy;
             12: host_data = net_stats;
             13: host_data = net_debug;
+`endif
+`ifdef PRX_PACKED
+            14: host_data = pack_info;
+            15: host_data = pack_stats;
 `endif
             default: host_data = 0;
         endcase

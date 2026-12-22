@@ -1,5 +1,7 @@
 // 保留原 IDE, 软驱和 8237. 三者在 PC 时钟域工作, 只有整行读写才过 DDR 桥.
-module storage (
+module storage #(
+    parameter integer LINE_BITS = 24
+) (
     input wire clk, rst_n,
     input wire [15:0] port,
     input wire rd, wr,
@@ -18,7 +20,7 @@ module storage (
     output wire [127:0] status,
 
     output wire valid,
-    output wire [23:0] line,
+    output wire [LINE_BITS-1:0] line,
     output wire [15:0] be,
     output wire [127:0] data,
     input wire done,
@@ -72,7 +74,7 @@ module storage (
         .mgmt_write(mgmt_wr && mgmt_addr[11:8] == 2)
     );
 
-    disk_engine backend (
+    disk_engine #(.LINE_BITS(LINE_BITS)) backend (
         .clk(clk), .rst_n(rst_n), .remote_disk(remote_disk), .host_ack(host_ack), .status(status),
         .hd_lock(hd_lock), .fd_lock(fd_lock), .hd_wait(hd_wait), .fd_wait(fd_wait),
         .hd_grant(hd_grant), .fd_grant(fd_grant), .hd_wr(hd_wr), .fd_wr(fd_wr),

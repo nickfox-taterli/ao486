@@ -10,9 +10,14 @@ set_property SCOPED_TO_CELLS {computer/cpu} [get_files ao486.dcp]
 read_xdc $here/board.xdc
 set out .
 set defines {AO486_PS2_BYTES AO486_VIDEO}
-set wired [expr {[lindex $argv 0] eq "wire"}]
+set target [lindex $argv 0]
+set wired [expr {$target in {wire packed}}]
+if {$target eq "packed"} {
+    read_verilog [glob $here/pack/*.v]
+    lappend defines PRX_PACKED
+}
 if {$wired} {
-    set out wire
+    set out $target
     file mkdir $out
     read_verilog [glob $here/net/*.v]
     read_xdc $here/net/rgmii.xdc
