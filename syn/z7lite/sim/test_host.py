@@ -23,6 +23,29 @@ def block(seed):
 
 
 class Reports(unittest.TestCase):
+    def test_desktop_rects(self):
+        from compare_desktop import update
+        # 首帧必须覆盖整屏. 增量在旧图上改两块, 颜色按 BGRX 读.
+        def r(x,w,data):
+            return struct.pack('<4H',x,0,w,1)+data
+        head=struct.pack('<IHH',1,3,1)
+        row=r(0,3,b'\x00\x20\x00\x00'*3)
+        img,n=update(None,0,head+row)
+        red=r(0,1,b'\x00\x00\xff\x00')
+        blue=r(2,1,b'\xff\x00\x00\x00')
+        for bad in (b'',head,head+red,head+row[:-1]):
+            with self.assertRaises(ValueError):
+                update(None,0,bad)
+        with self.assertRaises(ValueError):
+            update(img,n,head+row)
+        head=struct.pack('<IHH',2,3,1)
+        for bad in (head+red[:-1],head+red+b'x',head+r(3,1,bytes(4))):
+            with self.assertRaises(ValueError):
+                update(img.copy(),n,bad)
+        screen,n=update(img,n,head+blue+red)
+        self.assertEqual(n,2)
+        self.assertEqual(list(screen.getdata()),[(255,0,0),(0,32,0),(0,0,255)])
+
     def test_vbe(self):
         from frame import render
         rgb = [(255,0,0), (0,255,0), (0,0,255)]
