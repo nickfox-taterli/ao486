@@ -4,6 +4,7 @@ module physical_tb;
     always #5 clk=~clk;
     bit [2:0] op;
     bit [3:0] size;
+    bit [8:0] early_index=9'h1ff;
     bit [31:0] address,payload;
     bit paging=1,user_access,writable,wp=1,align_check,purge,killed,host_finish;
     bit host_wr_en;
@@ -100,6 +101,28 @@ module physical_tb;
         ddr_rsp={3'b010,32'd0}; step(); ddr_rsp=0;
         fill_line(); expect_read(32'h76543210,4);
         check(stores==3 && dfills==2);
+        // 真正发出请求的第一拍就能读到命中行. 换低九位索引时, 高位相同也不能错用.
+        early_index=0; op=0; step();
+        op=2; size=4; address=32'h80000230; step();
+        expect_read(32'h76543210,4);
+        early_index=0; step();
+        op=2; address=32'h80001230; step();
+        check(!done && !visible); step(); check(visible && mapping);
+        write_gp(8,32'h2124); check(ddr_req[60:46]==15'h2124 && ddr_req[62]);
+        step();
+        for(integer i=0;i<4;i++) begin
+            ddr_rsp={1'b0,i==3,1'b1,32'h10203040+i}; step(); ddr_rsp=0;
+        end
+        expect_read(32'h10203040,4);
+        // 提前读取的页仍须遵守用户权限, 写权限和撤销映射.
+        early_index=1; step();
+        op=3; writable=1; step();
+        check(!done && !ddr_req[61]); step(); check(mapping);
+        host_finish=1; step(); op=0; host_finish=0; writable=0;
+        step(); user_access=0; op=2; step(); check(!done); step(); check(mapping);
+        host_finish=1; step(); op=0; host_finish=0; user_access=1;
+        step(); op=2; purge=1; step(); purge=0; check(!done); step(); check(mapping);
+        host_finish=1; step(); op=0; host_finish=0;
         $display("PTE + cache PASS");
         $finish;
     end

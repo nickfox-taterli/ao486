@@ -3,6 +3,7 @@
 module hp_cache(
     input clk, input rst_n,
     input [2:0] op, input [3:0] size, input [31:0] address, payload,
+    input [8:0] early_index,
     input paging, user_access, writable, wp, align_check,
     input purge, killed, host_finish,
     input host_wr_en, input [3:0] host_wr_reg, input [31:0] host_wr_data,
@@ -56,19 +57,26 @@ module hp_cache(
     wire [33:0] key = {tepoch,paging,user_access,wp,address[31:21]};
     (* ram_style="block" *) reg [49:0] tlb [0:511];
     reg [49:0] tq;
+    reg [8:0] early_q;
+    reg early_valid;
     reg put_page;
     reg [8:0] page_slot;
     reg [49:0] page_value;
     // 流水线会异步复位. 先把取消信号采到寄存器里, 再让它影响 BRAM 的写使能.
     // 本次访问直接用 PS 的回包, 下一笔读到页号前这里已经写完了.
     always @(posedge clk) begin
-        tq <= tlb[ti];
+        // 总线空闲时先读下一笔可能用到的表项. 写表同拍的读数不用, 包括清表和映射替换.
+        tq <= tlb[op==0 ? early_index : ti];
+        early_q <= early_index;
+        early_valid <= rst_n && op==0 && !clearing && !put_page;
         put_page <= rst_n && (clearing || (mapped && !killed && !reset_tlb));
         page_slot <= clearing ? index[8:0] : ti;
         page_value <= clearing ? 50'd0 : {key,writable,host_wr_data[14:0]};
         if(put_page) tlb[page_slot] <= page_value;
     end
     wire tlb_match = !clearing && !reset_tlb && tq[49:16]==key && (!writable || tq[15]);
+    // 仍用锁存后的地址和本次访问权限作判断. 只要有一项没对上就照原来再读一次.
+    wire early_hit = early_valid && early_q==ti && tlb_match;
     wire [14:0] next_ppn = mapped ? host_wr_data[14:0] : tq[14:0];
     reg [14:0] ppn;
     wire [24:0] word_addr = {ppn,address[11:2]};
@@ -144,7 +152,7 @@ module hp_cache(
             else case(state)
                 IDLE: if(op!=0) begin
                     if(!enabled || !eligible) state <= PASS;
-                    else if(!clearing) state <= XLAT;
+                    else if(!clearing) state <= early_hit ? TAG : XLAT;
                 end
                 XLAT: state <= tlb_match ? TAG : ASK;
                 ASK: if(mapped) state <= TAG;
@@ -152,7 +160,7 @@ module hp_cache(
                 READ: if(last) state <= COMPLETE;
                 default: ;
             endcase
-            if(state==XLAT || mapped) ppn <= next_ppn;
+            if(state==IDLE || state==XLAT || mapped) ppn <= next_ppn;
             if(state==TAG && (done || issue_read)) begin
                 beat <= 0;
                 if(store) stores <= stores + 1'b1;
