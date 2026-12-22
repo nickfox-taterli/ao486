@@ -2,6 +2,7 @@
 """离线复查双机包. 只用 Python 标准库, 不打开 USB 或 SSH, 不用 Windows 硬盘."""
 
 from contextlib import redirect_stdout
+import argparse
 import array
 import hashlib
 import io
@@ -33,7 +34,9 @@ def sums(root):
             raise ValueError(f"校验和不同, {name}")
         seen.add(file)
     needed = (PRX/"build/prx100.bit", PRX/"build/wire/prx100.bit", PRX/"build/wire-probe/probe.bit",
-              PRX/"build/packed/prx100.bit", Z7/"build/hp/hp.bin.swap", Z7/"build/pc/pc.bin.swap")
+              PRX/"build/packed/prx100.bit", Z7/"build/hp/hp.bin.swap", Z7/"build/pc/pc.bin.swap",
+              Z7/"build/desk-arm", Z7/"build/board/ao486", Z7/"build/qemu-a9/qemu-system-i386",
+              Z7/"build/board/pio", Z7/"build/board/pio.rom", Z7/"build/compare.img", Z7/"build/smc.img")
     if not seen.issuperset(needed):
         raise ValueError("清单里没有全部位流")
     print(f"SHA-256 核对了 {len(seen)} 个文件")
@@ -111,8 +114,9 @@ def runs(hz):
     if hashlib.sha256((PRX/"build/packed/prx100.bit").read_bytes()).hexdigest() != (packed/"bit.sha256").read_text().split()[0]:
         raise ValueError("压缩盘实际使用的位流和包里的位流不一致")
     check_packed_runs.check(packed, hz["packed"])
-    hp = TESTS/f"z7hp{int(1e9/hz['hp'])}"
-    if json.loads((hp/"info.json").read_bytes())["hz"] != hz["hp"]:
+    hp = TESTS/"hp"
+    info = json.loads((hp/"info.json").read_bytes())
+    if not (info["ports"] and info["hp"] and info["ide_buffer"] and info["hz"]==hz["hp"]):
         raise ValueError("HP0 的 ARM 时钟读数与报告不符")
     if hashlib.sha256((Z7/"build/hp/hp.bin.swap").read_bytes()).hexdigest() != (hp/"bit.sha256").read_text().split()[0]:
         raise ValueError("HP0 实际部署的位流与双机包不同")
@@ -122,6 +126,9 @@ def runs(hz):
                  "linux.log": ["COM1 接收和发送通过", "tmpfs 8 MiB 文件写入和校验通过",
                                "主机单独读回 FAT 文件通过"]})
     print(check_runs.z7_memory((hp/"ddr128.log").read_text()))
+    print(check_runs.z7_memory((hp/"video128.log").read_text(), True, True))
+    print(check_runs.z7_pio((hp/"pio.log").read_text(), hz["hp"], 3))
+    markers(hp, {"ports.log": ["Z7 GP0 1024 d65a8e06 PASS"]})
     for board, folder in ((PRX, TESTS/"diag95"), (PRX, TESTS/"plain/diag95"),
                           (PRX, packed/"diag95"), (PRX, packed/"restart"), (Z7, hp/"diag95")):
         prefix = "PRX" if board == PRX else "Z7"
@@ -129,7 +136,7 @@ def runs(hz):
             raise ValueError(f"缺少现场报告, {folder}")
         result = tool(board/"tools/check_win95.py", folder)
         print(folder.relative_to(TESTS), result[-1])
-    for file in sorted(TESTS.glob("z7hp*/**/network.json")):
+    for file in sorted(hp.glob("**/network.json")):
         result = tool(Z7/"tools/check_net.py", "--replay", file.parent)
         print(file.parent.relative_to(TESTS), result[0])
     benches = sorted((TESTS/"bench").glob("*/record.json"))
@@ -138,6 +145,50 @@ def runs(hz):
     for file in benches:
         result = tool(PRX/"tools/bench.py", "replay", "--out", file.parent)
         print(file.parent.name, result[0])
+
+
+def performance(hz,images):
+    # 只认本次交付的两个程序. 两个对照组还要用同一版 QEMU 和相同的翻译缓存.
+    root=TESTS/"compare"
+    programs={"pl":"board/ao486", "tcg":"qemu-a9/qemu-system-i386"}
+    hashes={k:hashlib.sha256((Z7/"build"/v).read_bytes()).hexdigest() for k,v in programs.items()}
+    def data(name):
+        return json.loads((root/name).read_bytes())
+    bench=data("bench/runs.json")
+    win=data("win95/run.json")
+    net=data("net/summary.json")
+    smc=data("smc.json")
+    if (bench["before"]!=hashes or any(win["before"]["hashes"][k]!=v for k,v in hashes.items()) or
+        smc["binary"]!=hashes["tcg"] or not smc["a9"] or not win["a9"] or not win["vbe_hp"]):
+        raise ValueError("板上运行的程序和发布程序不同")
+    tb=win["tb"]
+    if (f"tcg,thread=single,tb-size={tb}" not in bench["args"]["tcg"] or
+        net["cache_mib"]!=tb or len(bench["runs"])<10 or win["repeat"]<3):
+        raise ValueError("翻译缓存或对照轮数不符")
+    if (net["hz"]!=hz["hp"] or win["hw"]["hz"]!=hz["hp"] or
+        any(r["hz"]!=hz["hp"] for r in bench["runs"] if r["core"]=="pl")):
+        raise ValueError("PL 对照使用的时钟与布线结果不符")
+    tool(Z7/"tools/check_smc.py","--replay",root/"smc.json")
+    for name,script in (("bench","compare"),("win95","compare_win95"),("net","compare_net")):
+        opts=["--raw-only"] if name=="win95" else []
+        tool(Z7/"tools"/(script+".py"),"--replay","--out",root/name,*opts)
+    for cpu in ("pl","tcg"):
+        b=data("bench/summary.json")[cpu]
+        w=data("win95/summary.json")[cpu]
+        if any(net[cpu+"-"+mode]["n"]<96 for mode in ("net","www")):
+            raise ValueError("Linux 或 Win95 网页样本不足")
+        print(f"{cpu} 实板基准 {b['wall_s']:.3f} s, Win95 启动 {w['boot_s']:.3f} s, "
+              f"含测试 {w['ready_s']:.3f} s, 真彩色和联网复核通过")
+    if images:
+        for script,args in (
+            ("compare_win95",["--replay","--out",root/"win95"]),
+            ("compare_desktop",["--replay","--out",root/"desktop"]),
+            ("check_resume",["--replay",root/"resume"]),
+            ("check_desk",["--replay",root/"console","--mode","dos","bench","test"]),
+            ("check_desk",["--replay",root/"linux","--mode","linux","--repeat","3"]),
+        ):
+            subprocess.run([sys.executable,"-B",Z7/"tools"/(script+".py"),*args],check=True)
+        print("管理台交互, 切核跑分, 显存截图和桌面恢复通过")
 
 
 def pairs(hz):
@@ -178,11 +229,15 @@ def pairs(hz):
 
 
 if __name__ == "__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--images",action="store_true",help="同时用 Pillow 和 NumPy 检查 PNG, 键鼠交互和快照")
+    args=parser.parse_args()
     if not (ROOT/"SHA256SUMS").is_file():
         raise SystemExit("请在解压的双机包中运行, 源码目录不含实板测试记录")
     sums(ROOT)
     bitstreams()
     hz = clocks()
     runs(hz)
+    performance(hz,args.images)
     pairs(hz)
     print("双机包离线复核通过")
