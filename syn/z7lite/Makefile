@@ -114,7 +114,7 @@ build/memory: sim/memory.cpp ps/memory.h
 test-host:
 	PYTHONPATH=tools python3 -B sim/test_host.py
 
-test: lint test-host sim-ide sim-pio sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
+test: lint test-host sim-mandel sim-ide sim-pio sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
 
 .PHONY: runtime
 runtime: build/pio-arm build/pio.rom build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img build/ddr-arm build/ddr.rom
@@ -297,14 +297,24 @@ vbe-rom:
 	cp "$(VBE_ROM)" build/vgabios-vbe.bin
 
 .PHONY: win95-compare
-win95-compare: build/race.exe
-build/race.exe: guest/race.c
+win95-compare: build/race.exe build/mandel.exe
+build/race.exe build/mandel.exe: build/%.exe: guest/%.c
 	mkdir -p build
 	$(MINGW_CC) -march=i486 -msoft-float -Wall -Wextra -Werror -Os -ffreestanding -fno-stack-protector \
 		-nostdlib -mwindows -Wl,-e,_start,--major-subsystem-version,4,--minor-subsystem-version,0 \
 		-Wl,--major-os-version,4,--minor-os-version,0,--disable-dynamicbase,--disable-nxcompat \
 		-Wl,--no-insert-timestamp -s -o $@ $< -lkernel32 -luser32 -lgdi32
 	! objdump -d $@ | grep -E '\b(endbr32|cmov[a-z]+|cmpxchg8b|sysenter|xmm[0-9]+)\b'
+
+build/mandel.exe: guest/mandel.h
+
+.PHONY: sim-mandel
+sim-mandel: build/mandel-host
+	python3 -B sim/mandel.py ./build/mandel-host
+
+build/mandel-host: sim/mandel.c guest/mandel.h
+	mkdir -p build
+	$(CC) -std=c99 -Iguest -O2 -Wall -Wextra -Werror -o $@ $<
 
 .PHONY: desk test-desk
 desk: build/desk-arm
