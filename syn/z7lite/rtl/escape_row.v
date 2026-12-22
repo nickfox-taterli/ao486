@@ -1,56 +1,73 @@
 // 把一行起点的实部和虚部写在同一个字里, 小数各占 12 位.
-// 每点按 z = z*z + c 迭代. 刚跳出半径 2 时的模方也得带回, 颜色过渡才和软件一致.
+// 四路分别算第 0, 1, 2, 3 列, 接着各走四列. 这样画面中间难算的点会分给四路.
 module escape_row(
     input clk, input reset,
     input wr_en, input [3:0] wr_reg, input [31:0] wr_data,
-    output reg busy, output reg [31:0] result
+    output busy, output [31:0] result
 );
-    reg signed [15:0] base, imag, stride;
-    // 起点用 16 位, 最后一次更新每项最多再偏 4, 多留一位就能收下.
-    reg signed [16:0] x,y;
-    wire signed [33:0] xx=x*x,yy=y*y,xy=x*y;
-    reg [9:0] column,steps;
-    wire [33:0] radius = xx+yy;
-    wire signed [33:0] difference = xx-yy;
-    wire finish = steps==768 || radius>34'd67108864;
-    wire [11:0] level = steps==768 ? 0 : |radius[33:30] ? 12'hfff : radius[29:18];
-    (* ram_style="block" *) reg [31:0] row [0:639];
+    reg [15:0] stride, imag;
+    reg [1:0] select;
+    wire start = !busy && wr_en && wr_reg==1;
+    wire take = !busy && wr_en && wr_reg==2 && wr_data[9:0]<640;
+    wire [3:0] active;
+    wire [31:0] point [0:3];
+    assign busy = |active;
+    assign result = point[select];
 
-    // 三个乘积在同一拍里算. 半径仍取自本轮的 x 和 y, 刚越界的那一步不会多算.
     always @(posedge clk) begin
-        if(reset) begin
-            busy <= 0;
-            stride <= 16'sd22;
-        end else if(!busy) begin
-            if(wr_en && wr_reg==3) stride <= wr_data[15:0];
-            if(wr_en && wr_reg==1) begin
-                base <= wr_data[15:0];
-                imag <= wr_data[31:16];
-                busy <= 1;
+        if(reset) stride <= 16'd22;
+        else if(!busy && wr_en && wr_reg==3) stride <= wr_data[15:0];
+        if(start) imag <= wr_data[31:16];
+        if(take) select <= wr_data[1:0];
+    end
+
+    genvar i;
+    generate for(i=0;i<4;i=i+1) begin: lane
+        // 起点按 16 位回绕. 最后一次更新每项最多再偏 4, 多留一位就能收下.
+        reg run;
+        reg [15:0] base;
+        reg signed [16:0] x,y;
+        wire signed [33:0] xx=x*x,yy=y*y,xy=x*y;
+        reg [7:0] column;
+        reg [9:0] steps;
+        wire [33:0] radius = xx+yy;
+        wire signed [33:0] difference = xx-yy;
+        wire finish = steps==768 || radius>34'd67108864;
+        wire [11:0] level = steps==768 ? 0 : |radius[33:30] ? 12'hfff : radius[29:18];
+        assign active[i] = run;
+        always @(posedge clk) begin
+            if(reset) run <= 0;
+            else if(start) begin
+                base <= wr_data[15:0]+stride*i[1:0];
+                run <= 1;
                 steps <= 0;
                 column <= 0;
                 x <= 0;
                 y <= 0;
-            end
-        end else begin
-            if(finish) begin
-                x <= 0;
-                y <= 0;
-                steps <= 0;
-                base <= base+stride;
-                column <= column+1'b1;
-                if(column==639) busy <= 0;
-            end else begin
-                x <= difference[28:12]+{base[15],base};
-                y <= xy[27:11]+{imag[15],imag};
-                steps <= steps+1'b1;
+            end else if(run) begin
+                if(finish) begin
+                    x <= 0;
+                    y <= 0;
+                    steps <= 0;
+                    base <= base+{stride[13:0],2'b0};
+                    column <= column+1'b1;
+                    if(column==159) run <= 0;
+                end else begin
+                    // 三个乘积在同一拍里算. 先看本轮的半径, 刚越界的那一步不会多算.
+                    x <= difference[28:12]+{base[15],base};
+                    y <= xy[27:11]+{imag[15],imag};
+                    steps <= steps+1'b1;
+                end
             end
         end
-    end
 
-    // 读的时候附上列号. ARM 逐字核对序号, 不能把上一次读取的结果算进来.
-    always @(posedge clk) begin
-        if(busy && finish) row[column] <= {column,steps,level};
-        if(!busy && wr_en && wr_reg==2 && wr_data[9:0]<640) result <= row[wr_data[9:0]];
-    end
+        // 每路写各自的半块 BRAM, 把真实列号跟结果放在一起. 等最慢的一路也写完才允许读.
+        (* ram_style="block" *) reg [31:0] row [0:159];
+        reg [31:0] data;
+        always @(posedge clk) begin
+            if(run && finish) row[column] <= {column,i[1:0],steps,level};
+            if(take) data <= row[wr_data[9:2]];
+        end
+        assign point[i] = data;
+    end endgenerate
 endmodule
