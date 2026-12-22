@@ -94,24 +94,30 @@ func connect(path string) (*monitor, error) {
 }
 
 func (m *monitor) send(name string, args message) error {
+	_, err := m.call(name, args, 2*time.Second)
+	return err
+}
+
+func (m *monitor) call(name string, args message, timeout time.Duration) (any, error) {
 	cmd := message{"execute": name}
 	if args != nil {
 		cmd["arguments"] = args
 	}
-	m.SetDeadline(time.Now().Add(2 * time.Second))
+	m.SetDeadline(time.Now().Add(timeout))
 	if err := m.out.Encode(cmd); err != nil {
-		return err
+		return nil, err
 	}
 	for {
 		var reply message
 		if err := m.in.Decode(&reply); err != nil {
-			return err
+			return nil, err
 		}
 		if v, ok := reply["error"]; ok {
-			return fmt.Errorf("QMP %v", v)
+			return nil, fmt.Errorf("QMP %v", v)
 		}
-		if _, ok := reply["return"]; ok {
-			return nil
+		// 关机, 暂停等异步事件也走这个连接, 等真正的应答再返回.
+		if v, ok := reply["return"]; ok {
+			return v, nil
 		}
 	}
 }
