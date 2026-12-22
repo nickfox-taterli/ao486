@@ -40,7 +40,7 @@ def sums(root):
               Z7/"build/desk-arm", Z7/"build/board/ao486", Z7/"build/qemu-a9/qemu-system-i386",
               Z7/"build/board/pio", Z7/"build/board/pio.rom", Z7/"build/compare.img", Z7/"build/smc.img",
               Z7/"build/race.exe", Z7/"build/mandel.exe", Z7/"build/coop.exe", Z7/"build/burst.img", Z7/"build/move.img",
-              Z7/"desk/mandel.json")
+              Z7/"desk/mandel.json", Z7/"desk/examples/queens.c", Z7/"build/lab.cpio.gz", Z7/"build/lab-128.az7")
     if not seen.issuperset(needed):
         raise ValueError("清单里缺少位流, 启动文件或测试程序")
     print(f"SHA-256 核对了 {len(seen)} 个文件")
@@ -156,9 +156,10 @@ def media():
     with tempfile.TemporaryDirectory() as root:
         for name,paths in (
             ("linux",(PRX/"build/linux/bzImage",Z7/"build/initramfs.cpio.gz")),
+            ("lab",(PRX/"build/linux/bzImage",Z7/"build/lab.cpio.gz")),
             ("net",(Z7/"build/net/bzImage",Z7/"build/net/initramfs.cpio.gz")),
         ):
-            for size in ("32","128"):
+            for size in (("128",) if name=="lab" else ("32","128")):
                 dest=Path(root)/f"{name}-{size}.az7"
                 opts=["--nic"] if name=="net" else []
                 tool(Z7/"tools/media.py",dest,"--kernel",paths[0],"--initrd",paths[1],"--ram",size,*opts)
@@ -166,7 +167,7 @@ def media():
                     raise ValueError(f"{dest.name} 与 TCG 使用的内核或根文件系统不同")
         if (PRX/"build/wire/bzImage").read_bytes()!=(Z7/"build/net/bzImage").read_bytes():
             raise ValueError("两板的联网内核不同")
-    print("两种内存配置的四个 Linux 启动包, 同盘对照使用的内核和初始文件系统核对通过")
+    print("两种内存配置的五个 Linux 启动包, 同盘对照使用的内核和初始文件系统核对通过")
 
 
 def performance(hz,images):
@@ -223,6 +224,8 @@ def performance(hz,images):
         "bzImage":PRX/"build/linux/bzImage",
         "initramfs.cpio.gz":Z7/"build/initramfs.cpio.gz",
         "linux-128.az7":Z7/"build/linux-128.az7",
+        "lab.cpio.gz":Z7/"build/lab.cpio.gz",
+        "lab-128.az7":Z7/"build/lab-128.az7",
         "dos.img":Z7/"build/board/dos.img",
         "compare.img":Z7/"build/compare.img"}.items()}
     media_hashes["race.img"]=win["before"]["hashes"]["disk"]
@@ -230,6 +233,14 @@ def performance(hz,images):
     media_hashes["coop.img"]=coop["before"]["hashes"]["disk"]
     media_hashes["scratch.img"]=data("linux/plan.json")["before"]["scratch.img"]
     expected={**identity,**media_hashes}
+    lab=data("lab/plan.json")
+    if (lab["before"]!=lab["after"] or any(expected[k]!=value for k,value in lab["before"].items()) or
+            lab["repeat"]<3 or lab["hz"]!=hz["hp"] or lab["cache"]!=tb or set(lab["cores"])!={"pl","tcg"}):
+        raise ValueError("编译工作台的文件, 时钟, 缓存或重复次数不符")
+    args=["--replay",root/"lab","--identify","--repeat",str(lab["repeat"]),"--cpu",*lab["cores"]]
+    tool(Z7/"tools/check_lab.py",*args,"--raw-only")
+    if images:
+        subprocess.run([sys.executable,"-B",Z7/"tools/check_lab.py",*args],check=True)
     for group,modes,repeat in (("console",["dos","bench","test"],1),
                                ("render",["mandel","coop"],1),("linux",["linux"],3)):
         plan=data(f"{group}/plan.json")

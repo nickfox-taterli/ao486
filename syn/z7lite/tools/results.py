@@ -64,6 +64,23 @@ def explore(folder):
     return rows
 
 
+def lab_group(d,row):
+    lab=read(d/'lab/summary.json')
+    plan=read(d/'lab/plan.json')
+    n=plan['repeat']
+    desc=(f"每边启动 {n} 次 Linux, 首次提交共 {n} 次, 连续提交共 {3*n} 次. 分项分别取中位数. "
+          f"在 486 里用 TinyCC 编译并静态链接 11 皇后, ELF 长度 {plan['elf']:,} 字节. "
+          "遍历 166,926 个节点, 核对首解和 2,680 个解的总数. 端到端还包括提交源码和收取串口回执.")
+    rows=[row('开机到工作台就绪','s',lambda c:lab[c]['boot_s'])]
+    for phase,name in (('first','首次'),('warm','后续')):
+        for label,key,unit in (('编译链接','build_ms','ms'),('运行','run_ms','ms'),
+                               ('编译加运行','total_ms','ms'),('端到端','elapsed_s','s')):
+            rows.append(row(name+label,unit,lambda c:lab[c][phase][key]))
+    return dict(name='编译 C',desc=desc,rows=rows,
+                pictures=[photo(d/f'lab/{c}-1/queens11.png',title)
+                          for c,title in zip(CORES,('PL 运行 11 皇后','PS 运行 11 皇后'))])
+
+
 def collect(root):
     tests=root/'tests'
     d=tests/'compare'
@@ -127,6 +144,7 @@ def collect(root):
           [row(label,'s',lambda c:statistics.median(r[k] for r in linux[c])) for k,label in (
               ('report_s','开机到串口报到'),('elapsed_s','8 MiB 写入与校验'),('logs_s','awk 处理访问日志'))],
           [photo(d/f'linux/{c}-linux-1/result.png',title) for c,title in zip(CORES,('PL 客机','PS 客机'))])
+    groups.append(lab_group(d,row))
     group('裸机基准',f"每边 {len(raw)//2} 次, 每次跑 5 轮. 从同一张引导盘启动, 32 MiB. 总时间由 A9 测量, 分项由 i8254 计时.",
           [row('进入测试程序','s',lambda c:bench[c]['boot_s']),
            row('五轮测试','s',lambda c:bench[c]['wall_s'])]+
