@@ -18,23 +18,30 @@ def prx_memory(log):
     return f"PRX100 DDR3 256 MiB, 累计 {times[-1]} s"
 
 
-def z7_memory(log):
+def z7_memory(log, video=False, watch=None):
     # 先留出低端 1 MiB 让 486 执行程序, 搬到高端再测剩下的部分.
     lines = log.splitlines()
     phases = ((1, "00100000", "08000000"), (3, "00000000", "00100000"))
+    if video:
+        phases += ((5,"e0000000","e0800000"),)
+        seen = re.fullmatch(r"VBE HP0 maps=([0-9]+) soft_ram=4194304 watch=([01]) PASS",
+                            lines.pop(8) if len(lines)==11 else "")
+        if not seen or int(seen[1])<2048 or (watch is not None and int(seen[2])!=int(watch)):
+            raise ValueError("8 MiB 显存直连, 普通内存回退或写通知不符")
     results = []
     for start, low, high in phases:
         for i, op in enumerate(("write", "read")):
             results.append(f"PL phase={start+i} [{low},{high}) {op} ")
         results.append(f"PS phase={start+1} {int(high,16)-int(low,16)} bytes PASS ")
-    if (len(lines) != 7 or not re.fullmatch(r"DDR \+ ao486 \+ ARM 128 MiB, [\d.]+ s PASS", lines[-1])
+    if (len(lines) != len(results)+1 or not re.fullmatch(r"DDR \+ ao486 \+ ARM 128 MiB, [\d.]+ s PASS", lines[-1])
             or any(not line.startswith(prefix) for line, prefix in zip(lines, results))):
         raise ValueError("128 MiB 的 PL 遍历范围或 PS 读回不对")
     seconds = [float(line.split()[-2]) for line in lines[:-1]]
     total = float(lines[-1].split()[-3])
     if not all(s > 0 for s in seconds) or not abs(total-sum(seconds)) < 0.01:
         raise ValueError("各段用时和全程时间对不上")
-    return f"Z7-Lite DDR 128 MiB, 累计 {total} s"
+    extra=" + 8 MiB 显存" if video else ""
+    return f"Z7-Lite DDR 128 MiB{extra}, 累计 {total} s"
 
 
 def frames(log, mbps, rounds, bursts):
