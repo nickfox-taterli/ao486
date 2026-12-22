@@ -224,11 +224,13 @@ func (g *guest) running() bool {
 }
 
 type manager struct {
-	cfg     config
-	gate    sync.Mutex
-	mu      sync.RWMutex
-	current *guest
-	relays  atomic.Uint64
+	cfg        config
+	gate       sync.Mutex
+	mu         sync.RWMutex
+	current    *guest
+	relays     atomic.Uint64
+	scores     map[string]score
+	benchError string
 }
 
 func (m *manager) get() *guest {
@@ -362,8 +364,13 @@ func (m *manager) change(id string, expected int64) error {
 	log.Printf("启动 %s, PID %d", p.ID, cmd.Process.Pid)
 	m.mu.Lock()
 	m.current = g
+	m.benchError = ""
+	delete(m.scores, p.ID)
 	m.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
+	if g.Mode == "bench" || g.Mode == "test" {
+		go m.observe(ctx, g)
+	}
 	go func() {
 		err := cmd.Wait()
 		cancel()
@@ -438,6 +445,20 @@ func (m *manager) status() message {
 		return res
 	}
 	dir := m.cfg.state
+	if g.Mode == "bench" || g.Mode == "test" {
+		m.mu.RLock()
+		list := make(map[string]score)
+		if m.current == g {
+			res["benchError"] = m.benchError
+			for _, cpu := range []string{"pl", "tcg"} {
+				if v, ok := m.scores[cpu+"-"+g.Mode]; ok {
+					list[cpu] = v
+				}
+			}
+		}
+		m.mu.RUnlock()
+		res["scores"] = list
+	}
 	res["profile"], res["id"], res["pid"] = g.profile, g.id, g.cmd.Process.Pid
 	res["run"], res["uptime"] = g.running(), int(time.Since(g.started).Seconds())
 	f, seq := g.video.snapshot()
