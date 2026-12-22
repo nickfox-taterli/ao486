@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"sync"
 	"time"
@@ -13,9 +14,9 @@ const tile = 32
 type screen struct {
 	mu sync.Mutex
 	frame
-	seq, base uint32
-	stamps    []uint32
-	watched   time.Time
+	seq, base        uint32
+	stamps           []uint32
+	watched, sampled time.Time
 }
 
 func (s *screen) watch() {
@@ -49,6 +50,7 @@ func (s *screen) clear() {
 func (s *screen) publish(f frame) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.sampled = time.Now()
 	if s.w != f.w || s.h != f.h || s.seq == ^uint32(0) {
 		s.base = s.next()
 		s.frame = f
@@ -75,6 +77,27 @@ func (s *screen) publish(f frame) {
 	}
 	if mark != 0 {
 		s.frame = f
+	}
+}
+
+// 直接打开截图链接也能唤醒采集. 不把上次看过的旧画面立即交出去.
+func (s *screen) latest(ctx context.Context) frame {
+	s.mu.Lock()
+	start := time.Now()
+	idle := start.Sub(s.watched) >= 3*time.Second
+	s.watched = start
+	s.mu.Unlock()
+	for {
+		s.mu.Lock()
+		f, sample := s.frame, s.sampled
+		s.watched = time.Now()
+		s.mu.Unlock()
+		if f.w != 0 && (!idle || !sample.Before(start) || time.Since(start) > time.Second) {
+			return f
+		}
+		if time.Since(start) > 4*time.Second || !wait(ctx, 25*time.Millisecond) {
+			return f
+		}
 	}
 }
 

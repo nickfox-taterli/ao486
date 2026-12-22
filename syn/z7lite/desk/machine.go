@@ -172,7 +172,11 @@ func (g *guest) capture(ctx context.Context, dir string) {
 		} else {
 			info, stat := os.Stat(file)
 			err = stat
-			if stat == nil && info.ModTime() != stamp {
+			if stat == nil && info.ModTime() == stamp {
+				g.video.mu.Lock()
+				g.video.sampled = time.Now()
+				g.video.mu.Unlock()
+			} else if stat == nil {
 				var b []byte
 				if b, err = os.ReadFile(file); err == nil {
 					var f frame

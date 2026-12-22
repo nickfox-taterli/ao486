@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"testing"
+	"time"
 )
 
 func TestVideo(t *testing.T) {
@@ -97,5 +99,20 @@ func TestTwoViews(t *testing.T) {
 	s.publish(c)
 	if len(s.packet(seq)) != len(old) {
 		t.Fatal("重启没有补发首帧")
+	}
+}
+
+func TestLatest(t *testing.T) {
+	var s screen
+	s.publish(frame{1, 1, []byte{1, 2, 3, 4}})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	go func() {
+		for !s.active() && wait(ctx, time.Millisecond) {
+		}
+		s.publish(frame{1, 1, []byte{2, 0, 0, 0}})
+	}()
+	if f := s.latest(ctx); f.data[0] != 2 {
+		t.Fatal("拿到了休眠前的画面")
 	}
 }

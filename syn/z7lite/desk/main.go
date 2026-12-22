@@ -140,8 +140,12 @@ func (m *manager) routes() http.Handler {
 			noPicture(w)
 			return
 		}
-		g.video.watch()
-		f, _ := g.video.snapshot()
+		var f frame
+		if g.running() {
+			f = g.video.latest(r.Context())
+		} else {
+			f, _ = g.video.snapshot()
+		}
 		if f.w == 0 {
 			noPicture(w)
 			return
