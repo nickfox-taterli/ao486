@@ -5,6 +5,7 @@ import base64
 import json
 from pathlib import Path
 import statistics
+import sys
 
 ROOT=Path(__file__).resolve().parents[3]
 CORES=('pl','tcg')
@@ -16,6 +17,30 @@ def read(path):
 
 def photo(path,caption):
     return [caption,base64.b64encode(path.read_bytes()).decode('ascii')]
+
+
+def hardware(root):
+    # 和验收工具读同一批时序报告及现场记录. 只把页面用得到的字段带进来.
+    sys.path.insert(0,str(ROOT/'syn/prx100/tools'))
+    import check_reports
+    import check_soak
+    boards=[]
+    for name,title in (('plain','PRX100 基础版'),('wire','PRX100 联网版'),('packed','PRX100 压缩盘'),
+                       ('hp','Z7-Lite HP0'),('pc','Z7-Lite GP0')):
+        r=check_reports.check(root/'reports'/name)
+        boards.append([title,1000/r['period_ns'],r['lut'],r['slices'],r['bram'],
+                       r['setup_ns'],r['hold_ns'],r['drc_warnings']])
+    d=root/'tests/packed/soak'
+    soak=check_soak.check(d,int(boards[2][1]*1e6))
+    pictures=[photo(d/(name+'.png'),caption) for name,caption in (
+        ('after-120min','静置两小时后的桌面'),('product','计算器 / 486 × 7010'),
+        ('paste','粘贴结果到记事本'),('reopened','重启后打开 CALC486.TXT'))]
+    rep=[]
+    for key,title in (('burst','ISA IDE / 4096 个扇区'),('move','内存 / 16 轮清零和复制')):
+        runs=read(root/'tests/compare'/(key+'.json'))['runs']
+        rep.append([title,*[statistics.median(r['elapsed_ns'] for r in runs if r['single']==v)/1e9
+                            for v in (True,False)]])
+    return dict(boards=boards,soak=soak,pictures=pictures,rep=rep)
 
 
 def collect(root):
@@ -95,7 +120,7 @@ def collect(root):
               [photo(d/f'net/{c}-{mode}-1/guest.png',caption) for c,caption in zip(CORES,('ao486 访问 A9 端口','TCG 访问 FPGA 端口'))])
     photos=[photo(tests/'packed/diag95/settled.png','PRX100 板内盘 / HDMI 采集'),
             photo(tests/'hp/diag95/settled.png','Z7-Lite / 网口读回画面')]
-    return dict(hz=net['hz'],cache=net['cache_mib'],groups=groups,pairs=pairs,photos=photos,
+    return dict(hardware=hardware(root),hz=net['hz'],cache=net['cache_mib'],groups=groups,pairs=pairs,photos=photos,
                 trial={c:[[x['START'],x['PASS']] for x in boot[c]] for c in CORES},
                 snapshot={k:statistics.median(x[k] for x in resume['runs']) for k in ('frame_s','menu_s')},
                 snap_n=len(resume['runs']),desktop=desktop,progress=progress,disk=read(d/'win95/run.json')['before']['hashes']['disk'],

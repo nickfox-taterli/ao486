@@ -34,6 +34,10 @@ small{color:var(--sub);font-size:13px}
 .gallery button{padding:0;border-radius:9px;overflow:hidden;display:block;font-size:14px;text-align:left}
 .gallery img{background:#14242e;width:100%;aspect-ratio:4 / 3;object-fit:contain;display:block;cursor:zoom-in}
 .gallery span{display:block;padding:9px 13px}
+#soakPics img{aspect-ratio:16/9}
+#soakPics{grid-template-columns:repeat(4,1fr);gap:10px}
+@media(max-width:900px){#soakPics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){#soakPics span{font-size:12px;padding:6px 8px}}
 summary{font-weight:600;color:#294f5f}
 details{padding:9px 0;border-top:1px solid var(--line);margin-top:15px}
 .scroll{overflow:auto}
@@ -112,6 +116,18 @@ dialog button{color:#182e39;padding:3px 14px}
 <h2>PRX100 与 Z7-Lite 联网</h2><p id="counts"></p>
 <div class="gallery" id="boards"></div>
 <details><summary>展开系统组合和板间交换次数</summary><div class="scroll" id="pairs"></div></details>
+</section>
+<section>
+<h2>PRX100 压缩盘实测</h2>
+<p id="soak"></p><div class="gallery" id="soakPics"></div>
+</section>
+<section>
+<h2>硬件和翻译器</h2>
+<p>时钟按配置计算. 表中为 Vivado 布线后的资源数与时序余量. 每份报告的严重 DRC 和 CDC 项均为零.</p>
+<div class="scroll" id="hardware"></div>
+<details><summary>在同一份 A9 程序上开关 REP 批量传输</summary>
+<p>每项按两种顺序交替跑, 各取五轮中位数. 自举盘在计时区间里还会检验传送方向和缺页重试. 这一项只比较 TCG 的两种实现.</p>
+<div class="scroll" id="rep"></div></details>
 </section>
 </main>
 <footer><div id="rev"></div><div id="disk"></div></footer>
@@ -265,6 +281,12 @@ const count=data.pairs.reduce((n,r)=>n+r[6],0);
 el('counts').textContent=data.pairs.length+' 组双机实测共 '+fmt(count)+' 轮, 每轮 1024 次端口交换. 以下是两块板独立运行 Windows 95 自检的画面.';
 table('pairs',['PRX100','PRX 内存','介质','Z7-Lite','Z7 内存','Z7 处理器','轮数','端口交换'],
       data.pairs.map(([a,m,k,b,n,u,r])=>[a,m+' MiB',k,b,n+' MiB',u,fmt(r),fmt(r*1024)]));
+const {boards,rep,soak,pictures}=data.hardware;
+gallery('soakPics',pictures);
+el('soak').textContent='32 MiB 内存, 1 GiB 硬盘. 网线装盘和校验用时 '+seconds(soak.load)+'. Win95 桌面静置 '+fmt(Math.floor(soak.seconds))+' 秒, VGA 帧数增加 '+fmt(soak.frames)+', 丢帧从 '+soak.drops[0]+' 到 '+soak.drops[1]+', 关机后累计 '+soak.drops[2]+'. 各采样点 HDMI 缺行均为 0. 正常关机后导出 '+fmt(soak.used)+' 个修改页, 从 FAT32 读到一个空格和 '+soak.text.trim()+'. 复用 DDR 里的盘重新开机, 再次看到相同的数字.';
+table('hardware',['设计','MHz','LUT','Slice','BRAM','建立 (ns)','保持 (ns)','DRC 警告'],
+      boards.map(([name,mhz,l,s,r,w,h,n])=>[name,mhz.toFixed(3),fmt(l),fmt(s),r,w.toFixed(3),h.toFixed(3),n]));
+table('rep',['测试','逐项','批量','提速'],rep.map(([name,a,b])=>[name,seconds(a),seconds(b),(a/b).toFixed(2)+' 倍']));
 el('rev').textContent='源码版本 '+data.commit;
 el('disk').textContent='Windows 95 测试盘 SHA-256 '+data.disk;
 </script>

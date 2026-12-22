@@ -86,6 +86,8 @@ def check(root,hz,images=False):
             raise ValueError('粘贴, 保存和重启后这三次看到的七位数字不一致')
     print(f"网线装盘 {row['seconds']} 秒, 桌面观察 {elapsed:.1f} 秒, VGA 丢帧 {base[8]} 至 {samples[-1][8]}, "
           f"关机 {off[8]}, 写入页 {base[5]} 至 {off[5]}, CALC486.TXT 为 {raw!r}, 复用通过")
+    return dict(seconds=elapsed,load=row['seconds'],pages=pages,used=off[5],text=raw.decode(),
+                drops=[base[8],samples[-1][8],off[8]],frames=samples[-1][7]-base[7])
 
 
 if __name__=='__main__':
