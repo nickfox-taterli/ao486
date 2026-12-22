@@ -1,8 +1,9 @@
-"""离线核对两台机器的内存遍历进度和 PRX100 的逐帧验收记录."""
+"""离线核对两台机器的内存遍历, Z7 IDE 连续读和 PRX100 的逐帧验收记录."""
 import argparse
 import json
 from pathlib import Path
 import re
+import statistics
 
 
 def prx_memory(log):
@@ -44,6 +45,32 @@ def z7_memory(log, video=False, watch=None):
     return f"Z7-Lite DDR 128 MiB{extra}, 累计 {total} s"
 
 
+def z7_pio(log, hz=None, minimum=1):
+    lines=log.splitlines()
+    if not 2*minimum<=len(lines)<=18 or len(lines)%2:
+        raise ValueError("IDE 测试轮数不完整")
+    results=[[],[]]
+    sizes=set()
+    pattern=(r"IDE (\d+) Hz sectors=(\d+) buffer=([01]) words=(\d+) "
+             r"calls=(\d+) PL=(\d+) bytes (\d+\.\d+) s PASS")
+    for i,line in enumerate(lines):
+        m=re.fullmatch(pattern,line)
+        if not m:
+            raise ValueError("IDE 测试记录格式错误")
+        clock,n,enabled,words,calls,amount=map(int,m.groups()[:6])
+        elapsed=float(m[7])
+        sizes.add((clock,n))
+        if (not clock or (hz is not None and clock!=hz) or not 16<=n<=32768 or n%16 or
+                enabled!=(0,1,1,0)[i%4] or words!=n*128 or not 0<elapsed<3600 or
+                calls!=n//2*(5 if enabled else 384) or amount!=enabled*505*n):
+            raise ValueError("IDE 顺序, 计时或片上读量不对")
+        results[enabled].append(elapsed)
+    if len(sizes)!=1:
+        raise ValueError("IDE 轮次之间改变了频率或扇区数")
+    a,b=map(statistics.median,results)
+    return f"IDE {clock} Hz, {n} 扇区, 共 {len(lines)//2} 组, 中位用时 {a:.6f} s 和 {b:.6f} s"
+
+
 def frames(log, mbps, rounds, bursts):
     if rounds < 1 or bursts < 0 or mbps not in (10, 100, 1000):
         raise ValueError("测试速率或次数不对")
@@ -70,11 +97,11 @@ def frames(log, mbps, rounds, bursts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("prx", "z7", "wire"))
+    parser.add_argument("kind", choices=("prx", "z7", "pio", "wire"))
     parser.add_argument("log", type=Path)
     parser.add_argument("--wire", nargs=3, type=int, metavar=("MBPS", "ROUNDS", "BURSTS"))
     args = parser.parse_args()
     if bool(args.wire) != (args.kind == "wire"):
         parser.error("仅 wire 测试需要 --wire 速率 轮数 突发组数")
-    check = {"prx": prx_memory, "z7": z7_memory, "wire": frames}[args.kind]
+    check = {"prx": prx_memory, "z7": z7_memory, "pio": z7_pio, "wire": frames}[args.kind]
     print(check(args.log.read_text(), *(args.wire or [])))

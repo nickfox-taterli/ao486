@@ -68,6 +68,16 @@ class HDMI(unittest.TestCase):
 
 
 class Runs(unittest.TestCase):
+    def test_pio(self):
+        raw=("IDE 55555555 Hz sectors=16 buffer=0 words=2048 calls=3072 PL=0 bytes 0.012345 s PASS\n"
+             "IDE 55555555 Hz sectors=16 buffer=1 words=2048 calls=40 PL=8080 bytes 0.011300 s PASS\n")
+        a,b=raw.splitlines(True)
+        check_runs.z7_pio(a+b+b+a,55555555,2)
+        for bad in (a,b+a,raw*2,raw.replace("8080","8192"),raw.replace("3072","3071"),
+                    raw.replace("0.011300","0.000000"),raw.replace("2048","4096"),raw.replace("PASS","FAIL")):
+            with self.assertRaises(ValueError):
+                check_runs.z7_pio(bad)
+
     def test_ddr(self):
         prx = "DDR3 回读通过, 26 个地址探针, 3 x 64 KiB\n"
         for offset, op in ((0, "写入"), (256, "校验")):
