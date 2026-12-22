@@ -331,6 +331,14 @@ static void test_ide() {
 }
 
 static void test_rows() {
+    // 实轴上有不少长短不一的循环. 把 16 位的实部走一遍, 再加一批容易在边界逃逸的点.
+    unsigned state=7010;
+    auto next=[&]() { state=state*1664525+1013904223; return int(state>>18)-8192; };
+    for(int a=-32768;a<32768;a++) {
+        assert(EscapeRow::point(a,0)==sample(a,0));
+        int x=next(),y=next();
+        assert(EscapeRow::point(x,y)==sample(x,y));
+    }
     PC pc(8);
     assert(pc.in(0x4870,4)==0x41395257 && pc.in(0x4878,4)==UINT32_MAX);
     pc.out(0x4870,4,0);
