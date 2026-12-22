@@ -36,7 +36,7 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 | `net` | 128 MiB | PL 读 `net-128.az7`, PS 从 `net/` 读内核和初始文件系统. 两边都用 ISA NE2000 |
 | `windows` | 128 MiB | `win95.img`, 可用 `--disk` 换成板上其他盘名 |
 | `test` | 128 MiB | `race.img`, 启动组自动运行真彩色和 CPU 测试 |
-| `mandel` | 128 MiB | `mandel.img`, 启动组自动运行 640 x 384 定点渲染, 桌面设为 1024 x 768 x 32 |
+| `mandel` | 128 MiB | `mandel.img`, 启动组自动运行 640 x 384 定点渲染, 由 486 每 32 步检查一次重复坐标, 桌面设为 1024 x 768 x 32 |
 | `coop` | 128 MiB | `coop.img`, PL 跑 486 时请 A9 算迭代, PS 跑 486 时请 PL 算迭代 |
 | `www` | 128 MiB | `net-vbe.img`, Win95 配好 NE2000 和 DHCP 后启动 Z7WEB |
 | `resume` | 128 MiB | 仅 PS 档, 要先保存桌面 |
@@ -59,13 +59,16 @@ Go 收下最多 8192 字节的单个 UTF-8 文件, 写到本次会话独享的 I
 
 ```sh
 python3 tools/prepare_win95.py win95.img race.img --compare
+python3 tools/prepare_win95.py win95.img dense.img --dense
 python3 tools/prepare_win95.py win95.img mandel.img --mandel
 python3 tools/prepare_win95.py win95.img coop.img --coop
 python3 tools/prepare_win95.py win95.img net-vbe.img --web
-rsync -azS win95.img race.img mandel.img coop.img net-vbe.img "$Z7_BOARD:/opt/ao486/"
+rsync -azS win95.img race.img dense.img mandel.img coop.img net-vbe.img "$Z7_BOARD:/opt/ao486/"
 ```
 
 PS 档在 armhf Debian 13 上使用 `seabios`, `qemu-system-data`, `qemu-utils` 和运行库. 本次板上已经装了 `qemu-system-x86`. `--a9` 只把专用程序放进 `/opt/ao486/qemu-a9/bin`, 目录下的固件链接指向系统文件. 省略该选项则用系统 QEMU. 只有实际支持 z7-io 并检测到 GP0 端口才列出 PS 网页项, 只有 ISA VGA 支持保存状态并装有 `qemu-img` 才提供保存桌面. PS 协同项要求位流通过 GP0 报告有行计算单元, 同时 QEMU 支持 `z7-io,rows=on`. 用 `python3 tools/run.py probe --rows` 可在不启动 Windows 时先验算一整张图和边界行, 测试前先停止客机.
+
+`dense.img` 只用于[逐步计算对照](PERFORMANCE.md#重新跑), 日常使用管理台可以省掉这张盘. 逐步版和纯 CPU 判环版在 Windows 启动组里都叫 `MANDEL.EXE`. 判环版的标题带 `32-step checkpoints`.
 
 在源码树中还需按 [构建步骤](README.md#从源码构建) 准备 HP0, 运行时和两套 Linux, 再执行如下命令. 管理台用 Go 1.22 或更新版的标准库, 不依赖 npm. 交叉构建 QEMU 用 Debian 13 的 armhf GCC, binutils, dpkg-source, pkg-config, Meson, Ninja 和 Python 3, 需要对应版本的 Debian QEMU 源包或 deb-src 索引.
 
