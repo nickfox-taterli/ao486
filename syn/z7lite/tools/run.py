@@ -121,13 +121,19 @@ class Board:
         self.stop()
         subprocess.run(self.ssh+[f'cd {HOME} && flock -n /dev/shm/ao486/lock taskset -c 1 ./ddr ddr.rom {ram}'], check=True)
 
-    def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=0, history=None, port=None):
+    def start(self, mode, ram=32, hdd=None, writeback=False, cache=True, ticks=0, history=None, port=None, vbe=False):
         if not 4 <= ram <= 224 or not 0 <= ticks <= 128:
             raise SystemExit("内存范围是 4 到 224 MiB, 定时器步长为 0 到 128")
         hw = self.check()
         if hw['hp'] and cache and ram>128:
             raise SystemExit('HP0 预留区只有 128 MiB, 更大的客机可加 --no-cache 走 ARM')
         command = ['./ao486', '--ram', str(ram), '--ticks', str(ticks)]
+        if vbe:
+            rom = BUILD/'vgabios-vbe.bin'
+            if not rom.is_file():
+                raise SystemExit("请先执行 make vbe-rom 准备带 VBE 的显卡 BIOS")
+            self.copy(rom)
+            command += ['--vbe',rom.name]
         if mode=='net' and port is None:
             port = 8086
         if port is not None:
@@ -187,6 +193,7 @@ def main():
         m.add_argument('--history',help='板上保留分页访存日志的路径前缀')
         m.add_argument('--writeback',action='store_true')
         m.add_argument('--no-cache',action='store_true')
+        m.add_argument('--vbe',action='store_true',help='使用扩展显卡 BIOS 和 8 MiB 显存')
     a = p.parse_args()
     board = Board(a.board)
     if a.cmd == 'deploy':
@@ -201,7 +208,7 @@ def main():
         board.ddr(a.ram)
     else:
         print(board.start(a.cmd,a.ram,a.hdd,a.writeback,not a.no_cache,a.ticks,a.history,
-                          getattr(a,'port',None)),end='')
+                          getattr(a,'port',None),a.vbe),end='')
 
 
 if __name__ == '__main__':

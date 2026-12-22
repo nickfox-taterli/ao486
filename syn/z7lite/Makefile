@@ -243,3 +243,11 @@ build/compare.img: ../prx100/boot/bench.S
 	ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ build/compare.o
 	test "$$(stat -c %s $@)" = 2048
 	truncate -s 516096 $@
+
+# Debian 的 seabios 包里有这份 ISA 显卡固件. 锁定实机试过的版本, 不随工程分发.
+VBE_ROM ?= /usr/share/seabios/vgabios-isavga.bin
+.PHONY: vbe-rom
+vbe-rom:
+	mkdir -p build
+	printf '812a1ba3b1f5867089d90da22cff3253926cfe915f7c7cf58e267969cb512e47  %s\n' "$(VBE_ROM)" | sha256sum -c
+	cp "$(VBE_ROM)" build/vgabios-vbe.bin

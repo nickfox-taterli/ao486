@@ -54,6 +54,9 @@ static void test_vbe() {
     auto set=[&](u16 i,u16 d) { pc.out(0x1ce,2,i); pc.out(0x1cf,2,d); };
     auto get=[&](u16 i) { pc.out(0x1ce,2,i); return pc.in(0x1cf,2); };
     assert(get(0)==0xffff && m.get(v,Vbe::base,4)==0xffffffff);
+    assert(m.readonly(0xc0000) && m.readonly(0xf0000));
+    m.video_shadow=true;
+    assert(!m.readonly(0xc0000) && m.readonly(0xd0000) && m.readonly(0xf0000));
     v.vbe.ram.resize(Vbe::size);
     set(0,0xb0c0);
     assert(get(0)==0xb0c0 && get(10)==128);

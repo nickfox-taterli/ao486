@@ -46,6 +46,8 @@ struct PC {
         u8 sum=0;
         for(u32 i=0;i<n;i++) sum+=data[i];
         if(sum) throw std::runtime_error("扩展 ROM 校验不通过");
+        // SeaVGABIOS 上电时会把显存大小和有效模式写回 C 段, 系统 ROM 仍然只读.
+        mem.video_shadow=true;
         video.vbe.ram.resize(Vbe::size);
     }
     bool dispi(u16 port,u32 n) const {
