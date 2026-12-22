@@ -11,12 +11,15 @@ BUILD = Path(__file__).resolve().parents[1]/'build'
 STARTUP = 'WINDOWS/Start Menu/Programs/StartUp'
 
 
-def prepare(source, output, web=False, lba=None, startup=STARTUP, prx=False, prx_test=False, compare=False, mandel=False, coop=False):
+def prepare(source, output, web=False, lba=None, startup=STARTUP, prx=False, prx_test=False, compare=False, mandel=False, coop=False, dense=False):
     lba = partition(source, lba)
     startup = startup.strip('/')
     if not startup or any(c in startup for c in '*?:'):
         raise ValueError('请用从 C 盘根目录算起的启动组路径')
     target = f'::/{startup}/'
+    # 两个纯 CPU 版本的启动组路径也保持一样. dense 是逐步计算的那一份.
+    if dense:
+        mandel=True
     if compare or mandel or coop:
         name = 'COOP.EXE' if coop else 'MANDEL.EXE' if mandel else 'RACE.EXE'
         folder = BUILD
@@ -28,7 +31,7 @@ def prepare(source, output, web=False, lba=None, startup=STARTUP, prx=False, prx
     else:
         name = 'Z7WEB.EXE' if web else 'Z7TEST.EXE'
         folder = BUILD
-    binary = folder/name.lower()
+    binary = folder/('dense.exe' if dense else name.lower())
     data = binary.read_bytes()
     if len(data)<512 or data[:2]!=b'MZ':
         raise ValueError('找不到有效的 Win32 测试程序')
@@ -62,12 +65,13 @@ def main():
     mode.add_argument('--web',action='store_true',help='启动 Z7 网页服务, Win95 先配 DHCP')
     mode.add_argument('--prx',action='store_true',help='启动 PRX100 联调程序, Win95 先配 192.0.2.86/24')
     mode.add_argument('--prx-test',action='store_true',help='启动 PRX100 Win32 读写自检')
+    mode.add_argument('--dense',action='store_true',help='逐步渲染基线, 不检查重复坐标')
     mode.add_argument('--mandel',action='store_true',help='启动 640x384 定点渲染, 桌面先配为 1024x768x32')
     mode.add_argument('--coop',action='store_true',help='启动协同分形渲染, 需要 4870h 设备和 1024x768x32 桌面')
     mode.add_argument('--compare',action='store_true',help='启动 486 计时和真彩色检查, 磁盘先配好 32 位色')
     args = p.parse_args()
     try:
-        prepare(args.source,args.output,args.web,args.lba,args.startup,args.prx,args.prx_test,args.compare,args.mandel,args.coop)
+        prepare(args.source,args.output,args.web,args.lba,args.startup,args.prx,args.prx_test,args.compare,args.mandel,args.coop,args.dense)
     except (ValueError, OSError, subprocess.CalledProcessError) as e:
         raise SystemExit(str(e)) from None
 

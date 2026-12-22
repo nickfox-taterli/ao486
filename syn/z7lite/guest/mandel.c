@@ -133,8 +133,11 @@ void start(void) {
         ExitProcess(4);
     }
     wsprintfA(title,"%s    /    Windows 95    /    640 x 384    /    %s assist",vendor.text,unit);
-#else
+#elif defined(Z7_DENSE)
     wsprintfA(title,"%s    /    Windows 95    /    640 x 384    /    12-bit fraction",vendor.text);
+#else
+    mark("ORBIT 32\r\n");
+    wsprintfA(title,"%s    /    Windows 95    /    640 x 384    /    32-step checkpoints",vendor.text);
 #endif
     SetCursorPos(sx-64,sy-64);
     ShowWindow(win,SW_SHOW);
