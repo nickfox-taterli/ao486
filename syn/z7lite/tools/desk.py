@@ -12,20 +12,6 @@ from run import Board, BUILD, HOME
 
 DIR='/dev/shm/ao486'
 
-# 只认上次从本目录启动的服务. 板上重启后 PID 文件随内存盘一起消失.
-HALT = f"""set -e
-cd {HOME}
-d={DIR}
-if test -s "$d/desk.pid"; then
-    pid=$(cat "$d/desk.pid")
-    case "$pid" in ''|*[!0-9]*) exit 1;; esac
-    if test "$(readlink /proc/$pid/exe || :)" = "$PWD/desk-arm"; then
-        kill -TERM "$pid"
-        flock -w 165 "$d/desk.lock" true
-    fi
-    rm -f "$d/desk.pid"
-fi
-"""
 
 
 def install(board,a9):
@@ -112,8 +98,8 @@ def main():
         return
     if a.action!='stop' and (a.disk in ('.','..') or not re.fullmatch('[a-zA-Z0-9._-]+',a.disk)):
         p.error('磁盘请用板上文件名')
-    b.run(HALT)
     if a.action=='stop':
+        b.stop_desk()
         return
     b.stop()
     if a.action=='deploy':

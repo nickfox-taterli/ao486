@@ -10,6 +10,22 @@ import time
 
 BUILD = Path(__file__).resolve().parents[1]/'build'
 HOME = '/opt/ao486'
+# 只认上次从本目录启动的服务. 板上重启后 PID 文件随内存盘一起消失.
+HALT = f"""set -e
+test -d {HOME} || exit 0
+cd {HOME}
+d=/dev/shm/ao486
+if test -s "$d/desk.pid"; then
+    pid=$(cat "$d/desk.pid")
+    case "$pid" in ''|*[!0-9]*) exit 1;; esac
+    if test "$(readlink /proc/$pid/exe || :)" = "$PWD/desk-arm"; then
+        kill -TERM "$pid"
+        flock -w 165 "$d/desk.lock" true
+    fi
+    rm -f "$d/desk.pid"
+fi
+"""
+
 # 先让原进程自己收尾. 重配期间 MII 会暂时断线, 所以把日志留给下一条连接.
 STOP = """python3 - <<'PY'
 import fcntl, socket, time
@@ -62,7 +78,12 @@ class Board:
             args.append('--ignore-existing')
         subprocess.run(args+list(paths)+[self.target+':'+HOME+'/'+name], check=True)
 
+    def stop_desk(self):
+        self.run(HALT)
+
     def stop(self):
+        # 先让管理台释放客机, 监听端口和双板地址, 然后才能单独起进程或重配 PL.
+        self.stop_desk()
         self.run(STOP)
 
     def deploy(self, hp=False):
