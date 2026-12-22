@@ -4,7 +4,7 @@ module physical_tb;
     always #5 clk=~clk;
     bit [2:0] op;
     bit [3:0] size;
-    bit [8:0] early_index=9'h1ff;
+    bit [8:0] early_index=9'h1ff, early_offset;
     bit [31:0] address,payload;
     bit paging=1,user_access,writable,wp=1,align_check,purge,killed,host_finish;
     bit host_wr_en;
@@ -114,8 +114,26 @@ module physical_tb;
             ddr_rsp={1'b0,i==3,1'b1,32'h10203040+i}; step(); ddr_rsp=0;
         end
         expect_read(32'h10203040,4);
+        // 偏移相同, 两个物理页末五位不同. 首次切页必须重读, 同页下一次才可以当拍返回.
+        early_index=1; early_offset=9'h046; step();
+        op=1; size=8; #1; check(!done); step();
+        expect_read(64'h1020304110203040,8);
+        step(); op=1; address=32'h80001231; #1;
+        expect_read(64'h0010203041102030,7);
+        early_offset=9'h047; step(); op=1; #1; check(!done); step();
+        expect_read(64'h0010203041102030,7);
+        // PS 在预读那一拍改了对应的页表项, 旧行就算读出来了也得丢掉.
+        early_offset=9'h046; write_gp(9,32'h02124230);
+        op=1; #1; check(!done); step(); check(ddr_req[62]);
+        step();
+        for(integer i=0;i<4;i++) begin
+            ddr_rsp={1'b0,i==3,1'b1,32'h10204050+i}; step(); ddr_rsp=0;
+        end
+        expect_read(64'h0010204051102040,7);
+        step(); op=1; purge=1; #1; check(!done); step(); purge=0; step(); check(mapping);
+        write_gp(8,32'h2124); expect_read(64'h0010204051102040,7);
         // 提前读取的页仍须遵守用户权限, 写权限和撤销映射.
-        early_index=1; step();
+        early_index=1; size=4; address=32'h80001230; step();
         op=3; writable=1; step();
         check(!done && !ddr_req[61]); step(); check(mapping);
         host_finish=1; step(); op=0; host_finish=0; writable=0;

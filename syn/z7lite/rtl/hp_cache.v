@@ -3,7 +3,7 @@
 module hp_cache(
     input clk, input rst_n,
     input [2:0] op, input [3:0] size, input [31:0] address, payload,
-    input [8:0] early_index,
+    input [8:0] early_index, early_offset,
     input paging, user_access, writable, wp, align_check,
     input purge, killed, host_finish,
     input host_wr_en, input [3:0] host_wr_reg, input [31:0] host_wr_data,
@@ -81,18 +81,31 @@ module hp_cache(
     reg [14:0] ppn;
     wire [24:0] word_addr = {ppn,address[11:2]};
 
+    // 取指大多没换页. 空闲时先用上次代码页的低五位读一行, 实际页号和偏移都对上才收.
+    reg [4:0] code_hint;
+    reg [8:0] offset_q;
+    reg clean;
+    always @(posedge clk) begin
+        if(!rst_n) code_hint <= 0;
+        else if(state==TAG && fetch) code_hint <= ppn[4:0];
+        offset_q <= early_offset;
+        clean <= !invalidate;
+    end
+
     // 每行 4 个双字. 虚拟地址只提供页内偏移, 比较和替换都用同一个物理行号.
-    wire [14:0] ri = {next_ppn[4:0],address[11:2]};
+    wire [13:0] ri = op==0 ? {code_hint,early_offset} : {next_ppn[4:0],address[11:3]};
     wire [12:0] line = word_addr[14:2];
     wire [25:0] tag = {depoch,ppn[14:5]};
     (* ram_style="block" *) reg [25:0] tags [0:8191];
     reg [25:0] tag_q;
     wire hit = tag_q==tag && !clearing;
+    wire fast_fetch = state==IDLE && enabled && fetch && early_hit && clean && !invalidate &&
+                      offset_q==address[11:3] && code_hint==tq[4:0] && tag_q=={depoch,tq[14:5]};
     wire fill = state==READ && ddr_rsp[32];
     wire last = ddr_rsp[33];
     wire [12:0] tag_w = clearing ? index : invalidate ? host_wr_data[16:4] : line;
     always @(posedge clk) begin
-        tag_q <= tags[ri[14:2]];
+        tag_q <= tags[ri[13:1]];
         if(clearing || invalidate || (fill && last))
             tags[tag_w] <= clearing || invalidate ? 26'd0 : tag;
     end
@@ -120,7 +133,7 @@ module hp_cache(
     reg [63:0] word_q;
     integer i;
     always @(posedge clk) begin
-        word_q <= words[ri[14:1]];
+        word_q <= words[ri];
         for(i=0;i<8;i=i+1) begin
             if(enables[i]) words[di][i*8+:8] <= updated[(i%4)*8+:8];
         end
@@ -134,7 +147,7 @@ module hp_cache(
     generate for(j=0;j<8;j=j+1) begin: bytes
         assign answer[j*8+:8] = length>j ? shifted[j*8+:8] : 8'd0;
     end endgenerate
-    assign done = (state==TAG && hit && !store) || state==COMPLETE ||
+    assign done = fast_fetch || (state==TAG && hit && !store) || state==COMPLETE ||
                   issue_write || (mapped && killed);
 
     always @(posedge clk) begin
@@ -161,7 +174,8 @@ module hp_cache(
                 default: ;
             endcase
             if(state==IDLE || state==XLAT || mapped) ppn <= next_ppn;
-            if(state==TAG && (done || issue_read)) begin
+            if(fast_fetch) ihits <= ihits + 1'b1;
+            else if(state==TAG && (done || issue_read)) begin
                 beat <= 0;
                 if(store) stores <= stores + 1'b1;
                 else if(fetch && hit) ihits <= ihits + 1'b1;

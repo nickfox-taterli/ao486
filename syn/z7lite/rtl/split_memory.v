@@ -152,7 +152,7 @@ module split_memory(
     // 空闲这拍先看看哪个页号可能用得上. 遇到流水线取消或仲裁改变, 缓存会自行重查.
     wire [8:0] early_index = write_do ? write_address[20:12] : read_do ? read_address[20:12] : pc[20:12];
     hp_cache cache(
-        .early_index(early_index),
+        .early_index(early_index), .early_offset(pc[11:3]),
         .clk(clk), .rst_n(rst_n), .op(op), .size(size), .address(address), .payload(payload),
         .paging(paging), .user_access(user_access), .writable(writable), .wp(wp), .align_check(align_check),
         .purge(tlbflushall_do || tlbflushsingle_do || invdcode_do || invddata_do || wbinvddata_do),
