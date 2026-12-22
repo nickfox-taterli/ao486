@@ -69,10 +69,14 @@ static void test_host() {
     std::puts("管理口 64 次写和 64 次读通过");
 }
 
-static void put(uint32_t address, uint32_t data) {
+static void put(uint32_t address, std::string data) {
     soc.op = 4;
     soc.addr = address;
-    soc.wdata[0] = data;
+    // 压缩盘的页表配置有 68 位. 管理口按低位在前收完整的四个字.
+    if (data.empty() || data.size() > 32) throw std::runtime_error("管理口数据长度不对");
+    data.insert(0, 32 - data.size(), '0');
+    for (int i = 0; i < 4; i++)
+        soc.wdata[i] = std::stoul(data.substr(24 - i*8, 8), nullptr, 16);
     step();
     soc.op = 0;
 }
@@ -98,8 +102,9 @@ static void stats() {
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
     soc.usb_tx = 1;
-    if (argc != 4) {
-        std::cerr << "用法: pc_sim 初始化文件 软盘镜像 周期数\n";
+    bool packed = argc == 6;
+    if (argc != 4 && !packed) {
+        std::cerr << "用法: pc_sim 初始化文件 软盘镜像 周期数 [压缩盘 原始盘]\n";
         return 2;
     }
     load(0xf0000, "../../sd/bios/bochs_legacy", 65536);
@@ -109,28 +114,49 @@ int main(int argc, char **argv) {
     if (!init) return 2;
     for (int i = 0; i < 8; i++) step();
     test_host();
-    uint32_t addr, data;
-    while (init >> std::hex >> addr >> data) put(addr, data);
+    uint32_t addr;
+    std::string data;
+    std::vector<uint8_t> expected(512);
+    std::memcpy(expected.data(), &ram[0xf600000], 512);
+    if (packed) {
+        std::ifstream disk(argv[5], std::ios::binary);
+        if (!disk.read(reinterpret_cast<char*>(expected.data()), 512)) return 2;
+    }
+    while (init >> std::hex >> addr >> data) {
+        put(addr, data);
+        if (packed && addr == 14) {
+            soc.addr = 0;
+            soc.eval();
+            unsigned base = ((soc.host_data[0] >> 8) & 255) << 20;
+            std::ifstream image(argv[4], std::ios::binary | std::ios::ate);
+            size_t size = image.tellg();
+            if (!size || size > 0xf600000-base) return 2;
+            load(base, argv[4], size);
+            soc.addr = 14;
+            soc.eval();
+            if (soc.host_data[3] != 0x5041434b || (soc.host_data[2] & 0xff00)) return 2;
+        }
+    }
     if (!soc.running) return 2;
     uint64_t limit = std::stoull(argv[3]);
     std::vector<uint8_t> pixels;
     int height = 0, width = 0, x = 0, frames = 0;
-    std::ofstream serial("build/console.log");
+    std::ofstream serial(packed ? "build/pack-sim/console.log" : "build/console.log");
     bool booted = false;
     while (ticks < limit && !Verilated::gotFinish()) {
         if (!soc.op) soc.addr = 1;
         step();
-        // 验证 BIOS 真的把软盘首扇区装进内存, 还要看到 CPU 跳到它的第一条指令.
+        // 验证 BIOS 真的把所选盘的首扇区装进内存, 还要看到 CPU 跳到它的第一条指令.
         if (!booted && soc.addr == 1 &&
             ((soc.host_data[1] & 0xffff) * 16 + soc.host_data[0]) == 0x7c00 &&
-            !std::memcmp(&ram[0x7c00], &ram[0xf600000], 512)) {
+            !std::memcmp(&ram[0x7c00], expected.data(), 512)) {
             std::cout << "启动扇区校验通过, cycle=" << ticks << std::endl;
             booted = true;
         }
         if (ticks % 100000 == 0) stats();
         if (soc.frame) {
             if (height && width && pixels.size() == size_t(width * height * 3)) {
-                std::ofstream ppm("build/screen.ppm", std::ios::binary);
+                std::ofstream ppm(packed ? "build/pack-sim/screen.ppm" : "build/screen.ppm", std::ios::binary);
                 ppm << "P6\n" << width << " " << height << "\n255\n";
                 ppm.write(reinterpret_cast<char*>(pixels.data()), pixels.size());
                 frames++;
@@ -160,6 +186,15 @@ int main(int argc, char **argv) {
     }
     stats();
     std::cout << "frames=" << frames << "\n";
+    if (packed) {
+        soc.addr = 14;
+        soc.eval();
+        if (soc.host_data[2] & 0xff00) throw std::runtime_error("压缩盘报错");
+        soc.addr = 15;
+        soc.eval();
+        std::printf("查表 %u 解压 %u 读 %u 写 %u 行\n", soc.host_data[0], soc.host_data[1],
+                    soc.host_data[2], soc.host_data[3]);
+    }
     soc.final();
     return frames && booted ? 0 : 1;
 }

@@ -38,3 +38,16 @@ test-packed: test-unpack test-packed-disk
 	vvp build/wide_tb
 	iverilog -g2005 -i -tnull -s prx100 $(PACK_DEFS) $(PC_RTL) rtl/*.v net/*.v pack/*.v
 	verilator --lint-only --language 1364-2005 --top-module pc $(PACK_DEFS) $(PC_RTL) pack/*.v
+
+build/pack-sim/pc_sim: $(PC_RTL) $(CORE_FILES) build/clock sim/pc_sim.cpp pack/packed_disk.v pack/unpack.v
+	mkdir -p build/pack-sim
+	verilator --cc --exe --build --language 1364-2005 --top-module pc -j 1 \
+		--Mdir build/pack-sim -o pc_sim -GSYS_HZ=$(PC_HZ) -DPRX_PACKED $(PC_DEFS) \
+		$(PC_RTL) pack/*.v $(abspath sim/pc_sim.cpp)
+
+.PHONY: sim-packed check-packed
+sim-packed: build/pack-sim/pc_sim build/pack.img
+	python3 -S tools/check_packed.py --sim $(PC_HZ)
+
+check-packed: build/pack.img
+	python3 tools/check_packed.py $(JTAG)
