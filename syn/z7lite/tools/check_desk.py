@@ -2,6 +2,7 @@
 """通过网线检查 Go 管理台, 在两种处理器上实际输入命令, 核对客机返回的结果."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import statistics
@@ -10,6 +11,8 @@ import time
 
 from PIL import Image, ImageChops
 from check_resume import Desk
+from compare_net import check_files, identify
+from run import Board
 
 ENGINES=('pl','tcg')
 MODES=('linux','dos','bench','test')
@@ -203,11 +206,18 @@ def main():
     group.add_argument('--out',type=Path,help='在线检查, 会重新启动客机')
     group.add_argument('--replay',type=Path,help='离线核对已有结果')
     p.add_argument('--mode',nargs='+',choices=MODES,default=MODES[:3])
+    p.add_argument('--board',default=os.environ.get('Z7_BOARD','root@z7lite'))
+    p.add_argument('--identify',action='store_true',help='用 SSH 记录测试前后的程序和镜像摘要')
     p.add_argument('--logs',action='store_true',help='Linux 多测一轮 BusyBox awk 日志统计')
     p.add_argument('--cpu',nargs='+',choices=ENGINES,default=ENGINES)
     p.add_argument('--repeat',type=int,choices=range(1,11),default=1)
     a=p.parse_args()
     d=Desk(a.desk) if a.out else None
+    path=(a.out or a.replay)/'plan.json'
+    plan=dict(modes=a.mode,repeat=a.repeat,cores=a.cpu,logs=a.logs,sessions=[])
+    if d and a.identify:
+        board=Board(a.board)
+        plan['before']=identify(board,a.mode)
     rows=[]
     for i in range(a.repeat):
         for mode in a.mode:
@@ -223,8 +233,24 @@ def main():
                         raise
                 else:
                     row=verify(folder,a.logs)
+                state=json.loads((folder/'session.json').read_bytes())['status']
+                if row['name']!=f'{cpu}-{mode}' or state['id'] in plan['sessions']:
+                    raise ValueError(f'{folder} 的客机身份不对或重复了')
+                plan['sessions'].append(state['id'])
                 print(row,'PASS',flush=True)
                 rows.append(row)
+    if d:
+        if a.identify:
+            plan['after']=identify(board,a.mode)
+        path.write_text(json.dumps(plan,indent=2)+'\n')
+    elif path.exists() or a.identify:
+        record=json.loads(path.read_bytes())
+        if any(record[k]!=v for k,v in plan.items()):
+            raise ValueError('保存的会话或轮次与复测要求不同')
+        plan=record
+    if a.identify and not plan.get('before'):
+        raise ValueError('缺少实板程序摘要')
+    check_files(plan,a.mode)
     for name in sorted({r['name'] for r in rows}):
         values=[r for r in rows if r['name']==name]
         print(name,len(values),'轮通过', {k:round(statistics.median(r[k] for r in values),3)

@@ -57,6 +57,16 @@ def trial(a, c, b, mode, cpu, folder, seeds):
 
 def files(modes,disk=None):
     names=['ao486','desk-arm','probe','qemu-a9/bin/qemu-system-i386','pc.bin.swap']
+    if 'linux' in modes or 'dos' in modes:
+        names.append('scratch.img')
+    if 'linux' in modes:
+        names+=['bzImage','initramfs.cpio.gz','linux-128.az7']
+    if 'dos' in modes:
+        names.append('dos.img')
+    if 'bench' in modes:
+        names.append('compare.img')
+    if 'test' in modes:
+        names+=['race.img','vgabios-vbe.bin']
     if 'net' in modes:
         names+=['net/bzImage','net/initramfs.cpio.gz','net-128.az7']
     if 'www' in modes:
@@ -65,7 +75,7 @@ def files(modes,disk=None):
         if disk in ('.','..') or not re.fullmatch('[a-zA-Z0-9._-]+',disk):
             raise ValueError('桌面盘文件名不对')
         names.extend([disk,'vgabios-vbe.bin'])
-    return names
+    return list(dict.fromkeys(names))
 
 
 def identify(b,modes,disk=None):
