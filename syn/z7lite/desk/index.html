@@ -27,6 +27,7 @@
       <button id="chord" data-key="ControlLeft Escape">Ctrl + Esc</button>
       <button id="startMenu" data-key="MetaLeft" hidden>开始菜单</button>
       <button data-key="AltLeft F4">Alt + F4</button>
+      <button id="typeText" title="使用手机输入法或粘贴命令">输入文本</button>
       <button id="mouse" title="锁定鼠标指针, 按 Esc 释放">捕获鼠标</button>
       <button id="fs" title="进入全屏">全屏 <svg viewBox="0 0 16 16"><path d="M6 2H2v4m8-4h4v4M2 10v4h4m8-4v4h-4"/></svg></button>
     </div>
@@ -61,5 +62,13 @@
   </section>
 </main>
 <footer class="wrap"><span>ao486 / Z7-Lite</span><span id="host"></span></footer>
+<dialog id="typing" aria-labelledby="typingTitle">
+  <h2 id="typingTitle">输入到客机</h2>
+  <p>按美式键盘逐字输入. 请关闭客机的大写锁定, 每处换行都会按下 Enter.</p>
+  <textarea id="typed" rows="4" maxlength="512" autofocus autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="输入英文, 数字或符号" aria-label="要发送的文本"></textarea>
+  <label class="return"><input type="checkbox" id="addEnter">末尾再按 Enter</label>
+  <div id="typeResult" role="status" aria-live="polite"></div>
+  <form method="dialog"><button value="cancel" id="typeCancel">取消</button><button type="button" id="typeSend" class="primary">发送</button></form>
+</dialog>
 <dialog id="confirm"><h2>结束当前会话?</h2><p>客机磁盘上的临时改动会丢弃. 请先保存需要保留的结果.</p><form method="dialog"><button value="no" autofocus>取消</button><button value="yes" class="primary">继续</button></form></dialog>
 </body></html>

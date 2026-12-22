@@ -41,7 +41,7 @@ function setButtons(){
   text('note',note);
   text('boot',menuBusy?'请稍候':!state.run?'启动':state.profile?.id===p?.id?'重新启动':'切换并启动');
   text('source',p?(p.missing?'缺少 '+p.missing:p.memory+' MiB  /  '+p.disk):'未找到启动文件');
-  for(const b of document.querySelectorAll('[data-key],#mouse'))b.disabled=!state.run;
+  for(const b of document.querySelectorAll('[data-key],#mouse,#typeText'))b.disabled=!state.run;
 }
 function showLog(){
   const serial=state.serial||'', debug=[state.debug,state.e9,state.error,state.videoError].filter(Boolean).join('\n');
@@ -195,6 +195,50 @@ async function send(...events){
   }catch(e){queue=[];warn(e);}
   finally{sending=false;}
 }
+// 发给打开弹窗时的客机. 发送过程中如果有人换了启动项, 后面的文字不会落到新系统里.
+const typing=$('typing'),typed=$('typed'),enter=$('addEnter');
+let typingID=0,writing=false;
+function typeStatus(msg,error=false){
+  $('typeResult').dataset.error=String(error);
+  text('typeResult',msg);
+}
+function validate(){
+  const bad=/[^\x20-\x7e\n\t]/.test(typed.value);
+  typeStatus(bad?'只能输入英文键盘的字符, 换行和 Tab.':typed.value.length+' / 512',bad);
+  $('typeSend').disabled=bad||!typed.value||writing;
+  return !$('typeSend').disabled;
+}
+$('typeText').onclick=()=>{
+  if(!state.run)return;
+  typingID=state.id;
+  enter.checked=false;
+  validate();typing.showModal();typed.focus();
+};
+typing.oncancel=e=>{if(writing)e.preventDefault();};
+typed.oninput=validate;
+$('typeSend').onclick=async()=>{
+  if(!validate())return;
+  const id=typingID,value=typed.value+(enter.checked?'\n':'');
+  writing=true;
+  for(const el of [typed,enter,$('typeCancel'),$('typeSend')])el.disabled=true;
+  let sent=0;
+  try{
+    await api('input',{id,events:[{kind:'reset'}]});
+    while(sent<value.length){
+      typeStatus('正在输入 '+sent+' / '+value.length);
+      const code=value.slice(sent,sent+8);
+      await api('input',{id,events:[{kind:'text',code}]});
+      sent+=code.length;
+    }
+    typed.value='';typing.close();screenEl.focus({preventScroll:true});
+  }catch(e){
+    typeStatus('已发送 '+sent+' 个字符. '+e.message,true);
+    typed.value=typed.value.slice(sent);
+  }finally{
+    writing=false;
+    for(const el of [typed,enter,$('typeCancel'),$('typeSend')])el.disabled=false;
+  }
+};
 function reset(){buttons=0;last=null;touch=null;send({kind:'reset'});}
 for(const el of document.querySelectorAll('[data-key]')){
   el.onclick=()=>{

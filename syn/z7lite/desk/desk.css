@@ -81,6 +81,12 @@ dd{text-align:right;font:13px var(--mono);overflow-wrap:anywhere}
 pre{background:#101c20;line-height:1.65;color:#cce3dc;height:150px;border-radius:6px;padding:14px;overflow:auto;margin-top:12px;font:13px/1.6 var(--mono);white-space:pre-wrap;word-break:break-all}
 footer.wrap{padding-top:18px;padding-bottom:28px;color:var(--dim);font:12px var(--mono);gap:10px;flex-wrap:wrap}
 dialog{padding:22px;max-width:min(390px,90%);color:inherit}
+#typing{width:min(480px,94%);max-width:94%}
+#typed{display:block;width:100%;padding:10px 12px;border:1px solid #b4c7c2;border-radius:7px;resize:vertical;max-height:34svh;color:inherit;outline-color:#248061;font:16px/1.45 var(--mono)}
+.return{display:flex;align-items:center;gap:8px;font-size:14px;margin:12px 0}
+.return input{width:16px;height:16px;accent-color:var(--main);margin:0}
+#typeResult{color:var(--dim);margin:8px 0 16px;min-height:1.5em;font-size:13px}
+#typeResult[data-error="true"]{color:#a33c21}
 dialog::backdrop{background:#0f1c2280}
 dialog p{margin:14px 0 20px;line-height:1.7}
 dialog form{justify-content:flex-end;gap:10px}
