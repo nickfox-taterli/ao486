@@ -5,7 +5,7 @@
 ```sh
 export Z7_BOARD=root@192.168.31.79
 python3 tools/run.py deploy --hp
-python3 tools/desk.py deploy --a9 --vbe-hp --cache 96 --start pl-net
+python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 ```
 
 打开 [控制台](http://192.168.31.79:7010/). 看到 Linux 命令行和网页入口后, 点 [客机网页](http://192.168.31.79:7010/guest/). 选一个初值, 让客机做 1024 次端口交换, 再试传 64 KiB 数据. 当前系统, 计数和串口记录在控制台里都能看到. 页面和字体不依赖外部站点.
@@ -54,6 +54,28 @@ make desk test-desk build/compare.img build/smc.img win95-compare win95-test win
 make tcg-a9
 ```
 
+### A9 编译选项
+
+`make tcg-a9` 在 `build/tcg` 下解包 QEMU 10.0.13 的 Debian 源包, 核对三个文件的 SHA-256, 在独立目录取 armhf 依赖, 用 Cortex-A9 指令和链接时优化交叉编译. 双机包附带源码包, 发行版版权说明, 补丁和目标程序. 工具只从系统固件目录读 BIOS 和 VGA ROM.
+
+额外的编译反馈按下面的顺序采集. 板上的临时 QEMU 会带计数器, 这一步的耗时不参与排名. 采样前会停止正在使用的管理台和客机. 这里用 GCC 14, 采样和反馈编译应当用同一套编译器, 源码和编译选项. 改过 QEMU 后要重新采样.
+
+```sh
+make runtime build/smc.img build/linux-128.az7
+TCG_PGO=train make tcg-a9
+python3 tools/train_tcg.py --windows
+TCG_PGO=use make tcg-a9
+python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
+```
+
+没有 Windows 盘时去掉 `--windows`, 仍会运行自修改代码盘和 Linux. `tools/train_tcg.py` 通过 SSH 取回 GCC 分支计数到 `build/tcg/counts`, 只在板上临时目录运行采样程序. 清单里的 `.gcda` 文件对应指定版本的编译器和源码. 只使用现成的管理台和模拟器时无需再做采样.
+
+### 键鼠和画面
+
+PL 客机写线性显存时, HP0 在写应答后记录脏范围, A9 在取出范围后再复制. 复制期间的写入留给下一帧. PS 客机从板上的 Unix 套接字取 RFB 增量画面, 用 QMP 送按键和相对鼠标事件. `tools/refresh.patch` 让 QMP 输入也唤醒显示刷新, 没有输入时仍能降频.
+
+浏览器只连接 Go. `/api/frame?id=会话号&after=帧号&wait=1` 至多等 500 ms, 有更新就返回. 静止画面返回 HTTP 204. 去掉 `wait` 可以立即查询. 去掉 `after` 要求完整画面. 帧头按小端依次存 32 位帧号, 16 位宽和高. 后面每块先给 4 个 16 位数表示左上角坐标和宽高, 再跟逐行的 BGRX 像素. 管理台保留每个 32 x 32 块的最后修改帧号, 多个标签页可以按各自的进度补齐.
+
 ## 保存和恢复桌面
 
 选 PS 的 Windows 95, 等桌面稳定后试一下开始菜单, 然后关闭菜单. 点保存桌面快照并停止. Go 先释放键鼠, 通过 [QMP](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html) 暂停机器并执行 `savevm desktop`. 退出后用 `qemu-img info` 确认有内存状态且底盘正确, 才替换上一次快照. 再选 Windows 95 恢复桌面.
@@ -65,7 +87,7 @@ make tcg-a9
 ```sh
 python3 tools/desk.py log
 python3 tools/desk.py stop
-python3 tools/desk.py start --a9 --vbe-hp --cache 96 --start tcg-linux
+python3 tools/desk.py start --a9 --vbe-hp --cache 128 --start tcg-linux
 ```
 
 `deploy` 先停止原客机再更新板上文件, `start` 直接使用板上文件. 重新上电后, 如果文件还在, 先运行 `python3 tools/run.py program`. 管理台日志在 `/dev/shm/ao486/desk.log`. 可以从浏览器查看 [/api/profiles](http://192.168.31.79:7010/api/profiles), [/api/status](http://192.168.31.79:7010/api/status) 和 [/frame.png](http://192.168.31.79:7010/frame.png). 客机网页超时时先检查网页启动项, 0x4860 就绪位和客机网卡配置.
