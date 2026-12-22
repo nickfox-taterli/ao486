@@ -227,6 +227,23 @@ class NetLoad(unittest.TestCase):
             self.ignored += 1
         return len(packet)
 
+    def test_hello(self):
+        driver = Mock()
+        sent = []
+        driver.send.side_effect = sent.append
+        def receive(n):
+            if len(sent)==1:
+                raise TimeoutError()
+            return sent[0]
+        self.sock.recv.side_effect = receive
+        self.assertEqual(net_load.handshake(driver,self.sock,self.host),1)
+        self.assertEqual(sent[0],sent[1])
+        self.sock.recv.side_effect = [b"old", TimeoutError()]+[TimeoutError()]*15
+        with self.assertRaises(TimeoutError):
+            net_load.handshake(driver,self.sock,self.host)
+        self.assertEqual(len(sent),18)
+        self.assertNotEqual(sent[0],sent[-1])
+
     def test_retry(self):
         result = net_load.transfer(self.dev, self.sock, self.host, self.data, 8192, True)
         self.assertEqual(self.ptr, 19)

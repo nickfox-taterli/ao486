@@ -94,6 +94,22 @@ def transfer(board, sock, host, data, address, verify, window=6):
                 seconds=round(seconds, 4), mib_s=round(len(data)/2**20/seconds, 3))
 
 
+def handshake(driver, sock, host):
+    # 刚下载完位流时 PHY 已经报链路就绪, 交换机可能还没转发第一帧. 用相同随机内容重试.
+    hello = host+MAC+struct.pack("!H",wire.TYPE)+b"AO486 DDR "+secrets.token_bytes(36)
+    for i in range(16):
+        driver.send(hello)
+        deadline = time.monotonic()+.35
+        while (left := deadline-time.monotonic()) > 0:
+            sock.settimeout(left)
+            try:
+                if sock.recv(2048) == hello:
+                    return i
+            except TimeoutError:
+                break
+    raise TimeoutError("没收到 PRX100 发来的装盘握手包, 请检查所选网口和链路")
+
+
 def send(board, interface, data, address, verify=True):
     if status(board)["active"] or board.register(0) & 65535 or board.register(5):
         raise RuntimeError("请先让 PC 停机, 等待 DDR 交回")
@@ -113,10 +129,10 @@ def send(board, interface, data, address, verify=True):
                 time.sleep(.1)
             else:
                 raise RuntimeError(f"装盘链路未就绪, {phy}")
-            hello = host+MAC+struct.pack("!H",wire.TYPE)+b"AO486 DDR "+secrets.token_bytes(36)
-            driver.send(hello)
-            if sock.recv(2048) != hello:
-                raise IOError("网口收到的握手包不符")
+            attempts = handshake(driver, sock, host)
+            if attempts:
+                print(f"装盘握手重发了 {attempts} 次", flush=True)
+            sock.settimeout(3)
         finally:
             board.register(0, 0)
         result = transfer(board, sock, host, data, address, verify)
