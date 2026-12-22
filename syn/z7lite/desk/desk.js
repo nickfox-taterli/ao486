@@ -92,20 +92,22 @@ function scores(s){
   const group=s.scores;
   $('scores').hidden=!group;
   if(!group){scoreKey='';return;}
-  const cpu=s.profile.cpu,mode=s.profile.mode,win=mode==='test';
+  const cpu=s.profile.cpu,mode=s.profile.mode,win=mode==='test',drawing=mode==='mandel';
+  const row=drawing?[...(s.e9||s.debug||'').matchAll(/^RACE ROW(\d+) /gm)].at(-1)?.[1]:null;
   const other=cpu==='pl'?'tcg':'pl';
   const available=profiles.some(p=>p.id===other+'-'+mode&&!p.missing);
   $('other').disabled=menuBusy||!available;
-  const key=[s.id,s.run,group.pl?.id,group.tcg?.id,s.benchError].join('/');
+  const key=[s.id,s.run,group.pl?.id,group.tcg?.id,s.benchError,row].join('/');
   if(key===scoreKey)return;
   scoreKey=key;
   text('other','切换到 '+modeName(other)+' 测试');
-  text('timing',win?'Windows 95':'486 基准测试');
+  text('timing',drawing?'Win95 分形':win?'Windows 95':'486 基准测试');
   const done=group[cpu]?.id===s.id;
-  text('progress',s.benchError||(!done?(s.run?'正在等客机完成测试…':'测试已中止'):
+  const waiting=row?(row==='384'?'正在核对整幅图…':'已完成 '+row+' / 384 行, 请保持窗口露出.'):'正在等客机完成测试…';
+  text('progress',s.benchError||(!done?(s.run?waiting:'测试已中止'):
     group[other]?'已取得两种核心的结果, 绿色标出耗时较短的一项.':available?'当前核心已通过, 可以换另一种核心继续对测.':'当前核心已通过, 另一个核心缺少启动文件.'));
   $('progress').className=s.benchError?'bad':'';
-  const names=win?['进入测试程序','整数运算','内存校验','文件读写','RGB 绘制','开机到完成']:
+  const names=drawing?['进入测试程序','画完 96 行','画完 192 行','画完 288 行','画完 384 行','开机到完成']:win?['进入测试程序','整数运算','内存校验','文件读写','RGB 绘制','开机到完成']:
     ['进入测试程序','整数运算','2 KiB 写入校验','2 KiB 读取','256 KiB 写入校验','256 KiB 读取','开机到完成'];
   function fields(row){
     return row?[row.boot_ms,...row.items_ms,row.total_ms]:[];
@@ -114,7 +116,7 @@ function scores(s){
   $('results').replaceChildren(...names.map((name,i)=>{
     const tr=document.createElement('tr'),label=document.createElement('th');
     label.scope='row';label.textContent=name;tr.append(label);
-    const wall=i===0||i===names.length-1;
+    const wall=drawing||i===0||i===names.length-1;
     const display=x=>wall?(x/1000).toFixed(2):x.toFixed(win?0:2);
     for(const [x,y] of [[a[i],b[i]],[b[i],a[i]]]){
       const td=document.createElement('td');
@@ -124,7 +126,7 @@ function scores(s){
     }
     return tr;
   }));
-  text('method',(win?'分项取自 Win95 程序, 128 MiB, 1024 × 768 × 32 位.':'分项取五轮 PIT 计时的中位数, 32 MiB, 运行时重复读写指定范围.')+
+  text('method',(drawing?'中间四项从开始绘图累计. 两边都用 486 定点运算, 完成后管理台核对 245760 个像素.':win?'分项取自 Win95 程序, 128 MiB, 1024 × 768 × 32 位.':'分项取五轮 PIT 计时的中位数, 32 MiB, 运行时重复读写指定范围.')+
     ' 首行和末行用 A9 时钟估算, 从客机启动算起. 每列保留该核心最近一次通过的成绩, 重启管理台后清空.');
 }
 function update(s){
@@ -149,7 +151,7 @@ function update(s){
   text('state',s.run?'运行中':s.id?'已停止':'就绪');
   text('clock',clock(s.uptime||0));
   $('led').className=s.run?'on':'idle';
-  const windows=['windows','test','www','resume'].includes(s.profile?.mode);
+  const windows=['windows','test','mandel','www','resume'].includes(s.profile?.mode);
   $('startMenu').hidden=!windows;
   $('chord').hidden=windows;
   $('guest').hidden=!(s.run&&s.profile?.web&&(s.pl?.http||s.bridge?.http));
