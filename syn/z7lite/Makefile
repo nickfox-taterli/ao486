@@ -77,6 +77,16 @@ build/initramfs.cpio.gz: ../prx100/linux/init ../prx100/linux/files $(LINUX)/bus
 	cd $(LINUX) && linux-5.15.180/usr/gen_init_cpio $(CURDIR)/build/files > $(CURDIR)/build/initramfs.cpio
 	gzip -9nc build/initramfs.cpio > $@
 
+.PHONY: lab
+lab: build/lab-128.az7
+
+build/lab.cpio.gz: tools/build_lab.sh guest/lab.c desk/examples/queens.c ../prx100/linux/init ../prx100/linux/files
+	mkdir -p build
+	bash tools/build_lab.sh
+
+build/lab-128.az7: build/lab.cpio.gz tools/media.py $(LINUX)/bzImage ../prx100/build/linux.img ../prx100/tools/bzboot.py
+	python3 tools/media.py $@ --ram 128 --kernel $(LINUX)/bzImage --initrd $<
+
 build/linux-%.az7: build/initramfs.cpio.gz tools/media.py $(LINUX)/bzImage ../prx100/build/linux.img ../prx100/tools/bzboot.py
 	python3 tools/media.py $@ --ram $* --kernel $(LINUX)/bzImage --initrd $<
 
@@ -338,7 +348,7 @@ build/views: sim/views.cpp guest/view.h guest/mandel.h guest/coop.h ps/row.h
 
 .PHONY: desk test-desk
 desk: build/desk-arm
-build/desk-arm: Makefile $(wildcard desk/*.go desk/*.js desk/*.css desk/*.html desk/*.json) desk/go.mod
+build/desk-arm: Makefile desk/examples/queens.c $(wildcard desk/*.go desk/*.js desk/*.css desk/*.html desk/*.json) desk/go.mod
 	mkdir -p build
 	cd desk && CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -buildvcs=false -ldflags="-s -w" -o ../$@ .
 
