@@ -358,3 +358,7 @@ sim-mult: sim/mult.v ../../rtl/common/simple_mult.v
 	mkdir -p build
 	iverilog -g2012 -s mult_test -DAO486_HP -o build/mult.vvp $^
 	vvp build/mult.vvp
+
+.PHONY: prove-decode
+prove-decode:
+	yosys -s sim/decode.ys

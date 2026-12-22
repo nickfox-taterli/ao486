@@ -34,7 +34,12 @@ module decode_regs(
     input       [63:0]  fetch,
     
     input       [3:0]   prefix_count,
+`ifdef AO486_HP
+    input       [3:0]   advance,
+    input               hold,
+`else
     input       [3:0]   consume_count,
+`endif
     
     output      [3:0]   dec_acceptable,
     
@@ -44,6 +49,32 @@ module decode_regs(
 
 //------------------------------------------------------------------------------
 
+`ifdef AO486_HP
+// micro_busy 要从流水线后端一路传回来. 等它的时候先把停住和前进两种长度都算好.
+// 停住只是不消费旧指令, 后面仍能接收新字节. 同时受 12 字节缓冲和 15 字节指令长度限制.
+wire [4:0] total = prefix_count+decoder_count;
+wire [3:0] available = total[4] ? 4'd0 : ~total[3:0];
+wire [3:0] received = available<fetch_valid ? available : fetch_valid;
+wire [3:0] remaining = decoder_count-advance;
+wire [3:0] room_push = 4'd12-remaining;
+wire [3:0] room_hold = 4'd12-decoder_count;
+wire [3:0] next_push = room_push<received ? 4'd12 : remaining+received;
+wire [3:0] next_hold = room_hold<received ? 4'd12 : decoder_count+received;
+wire [3:0] space_push = room_push<available ? room_push : available;
+wire [3:0] space_hold = room_hold<available ? room_hold : available;
+assign dec_acceptable = dec_reset ? 4'd0 : hold ? space_hold : space_push;
+
+// 旧字节往低位挪, 新字节往高位挪, 两边可以同时移. 11 及以上的移位沿用原来最后一档.
+wire [3:0] shift = advance>11 ? 4'd11 : advance;
+wire [3:0] bytes_left = hold ? decoder_count : remaining;
+wire [95:0] moved = decoder >> {shift,3'b0};
+wire [95:0] added = {32'd0,fetch} << {bytes_left,3'b0};
+wire [95:0] decoder_next;
+genvar i;
+generate for(i=0;i<12;i=i+1) begin: bytes
+    assign decoder_next[i*8+:8] = bytes_left>i ? (hold ? decoder[i*8+:8] : moved[i*8+:8]) : added[i*8+:8];
+end endgenerate
+`else
 wire [3:0] after_consume_count;
 
 wire [4:0] total_count;
@@ -108,6 +139,7 @@ assign decoder_next =
     (after_consume_count == 4'd10)?  {       fetch[15:0], after_consume[79:0] } :
     (after_consume_count == 4'd11)?  {       fetch[7:0],  after_consume[87:0] } :
                                                           after_consume;
+`endif
 
 //------------------------------------------------------------------------------
 
@@ -119,7 +151,11 @@ end
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)   decoder_count <= 4'd0;
     else if(dec_reset)  decoder_count <= 4'd0;
+`ifdef AO486_HP
+    else                decoder_count <= hold ? next_hold : next_push;
+`else
     else                decoder_count <= after_consume_count + accepted;
+`endif
 end
 
 //------------------------------------------------------------------------------

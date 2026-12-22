@@ -211,7 +211,12 @@ decode_regs decode_regs_inst(
     .fetch              (fetch),            //input [63:0]
     
     .prefix_count       (prefix_count),     //input [3:0]
+`ifdef AO486_HP
+    .hold               (!instr_prefix && (dec_reset || micro_busy)),
+    .advance            (consume_count),
+`else
     .consume_count      (consume_count),    //input [3:0]
+`endif
     
     .dec_acceptable     (dec_acceptable),   //output [3:0]
     
@@ -284,8 +289,10 @@ assign stop             = dec_ud_fault || dec_gp_fault || dec_pf_fault;
 
 assign consume_count =
     (instr_prefix)?     4'd1 :
+`ifndef AO486_HP
     (dec_reset)?        4'd0 :
     (micro_busy)?       4'd0 :
+`endif
                         consume_count_local;
 
 assign dec_consumed = (dec_ready)? consume_count_local + prefix_count : 4'd0;

@@ -1,0 +1,14 @@
+# 对照原来的指令缓冲. 既看计数和回给取指端的空间, 也要看全部 96 位数据.
+read_verilog ../../rtl/ao486/pipeline/decode_regs.v sim/decode_regs.v
+prep -top decode_step -flatten
+rename decode_step reference
+design -stash original
+read_verilog -DAO486_HP ../../rtl/ao486/pipeline/decode_regs.v sim/decode_regs.v
+prep -top decode_step -flatten
+design -copy-from original reference
+async2sync
+opt_clean
+equiv_make reference decode_step check
+hierarchy -top check
+equiv_simple -seq 1 -short
+equiv_status -assert
