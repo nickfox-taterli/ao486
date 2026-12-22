@@ -12,7 +12,7 @@ from PIL import Image, ImageChops
 from check_resume import Desk
 
 ENGINES=('pl','tcg')
-MODES=('linux','dos','bench')
+MODES=('linux','dos','bench','test')
 CHECK='2532515601 8388608 /tmp/ram'
 TOKEN='Z7-Input-486'
 
@@ -55,8 +55,18 @@ def exercise(d,engine,mode,out):
     d.id=s['id']
     if mode=='linux':
         await_serial(d,'load average:',420)
-    elif mode=='bench':
-        await_serial(d,'BENCH PASS',60)
+    elif mode in ('bench','test'):
+        deadline=time.monotonic()+(450 if mode=='test' else 60)
+        while time.monotonic()<deadline:
+            r=d.ask('status')
+            if not r['run'] or r['id']!=d.id or r.get('benchError'):
+                raise RuntimeError(r.get('benchError') or '测试中途结束或客机换了')
+            if engine in r.get('scores',{}):
+                break
+            time.sleep(.25 if mode=='test' else .08)
+        else:
+            raise TimeoutError('管理台没有收到有效成绩')
+        (out/'measured.json').write_text(json.dumps(r,indent=2,ensure_ascii=False)+'\n')
     else:
         time.sleep(5)
     t=time.monotonic()
@@ -105,7 +115,7 @@ def verify(out):
     vendor='GeniuneAO486' if engine=='pl' else 'GenuineIntel'
     if engine=='pl' and (s['pl']['pid']!=s['pid'] or not s['pl']['hp'] or not s['pl']['run']):
         raise ValueError('PL 进程或 HP0 状态不符')
-    if mode!='dos' and (vendor not in serial or not 0<meta['report_s']<420):
+    if mode not in ('dos','test') and (vendor not in serial or not 0<meta['report_s']<420):
         raise ValueError('处理器或启动时间不符')
     if mode=='linux':
         if 'Linux z7lite ' not in serial or 'i486' not in serial:
@@ -122,12 +132,37 @@ def verify(out):
     elif mode=='dos':
         if TOKEN not in serial.splitlines():
             raise ValueError('DOS 磁盘上的文件没从 COM1 读回来')
-    elif 'BENCH PASS' not in serial or 'BENCH FAIL' in serial:
+    elif mode=='bench' and ('BENCH PASS' not in serial or 'BENCH FAIL' in serial):
         raise ValueError('基准测试失败')
+    if mode=='test' or (mode=='bench' and 'scores' in s):
+        score=s['scores'][engine]
+        measured=json.loads((out/'measured.json').read_bytes())
+        if (score['cpu']!=engine or score['vendor']!=vendor or score['id']!=s['id'] or
+                measured['id']!=s['id'] or measured['scores']!=s['scores'] or s['benchError'] or
+                not 0<score['boot_ms']<score['total_ms']<=meta['report_s']*1000+100):
+            raise ValueError('成绩与本轮会话或计时不符')
+        if mode=='test':
+            report=measured['e9' if engine=='tcg' else 'debug']
+            row=re.search(r'RACE DATA '+vendor+r' 1111 4 1[23]\d{4} 1024 768 32 (\d+) (\d+) (\d+) (\d+) 1111',report)
+            if not row or 'RACE PASS' not in report or list(map(int,row.groups()))!=score['items_ms']:
+                raise ValueError('Win95 成绩与 E9 不符')
+        else:
+            rows=re.findall(r'(?m)^RUN (\d+) +([ 0-9]+)$',serial)
+            if [x[0] for x in rows]!=list('12345'):
+                raise ValueError('缺少串口计时')
+            samples=[list(map(int,x[1].split())) for x in rows]
+            items=[statistics.median(col)*1000/1193182 for col in zip(*samples)]
+            if items!=score['items_ms'] or len(items)!=5:
+                raise ValueError('PIT 分项时间与管理台不符')
+        meta['boot_s']=score['boot_ms']/1000
+        meta['total_s']=score['total_ms']/1000
     with Image.open(out/'boot.png') as a,Image.open(out/'result.png') as b:
         if a.size!=b.size or a.width<600 or a.height<320 or len(b.getcolors(65536) or [])<2:
             raise ValueError('实屏异常')
-        if mode!='bench' and not ImageChops.difference(a,b).getbbox():
+        if mode=='test':
+            from check_race import colors
+            colors(b)
+        if mode not in ('bench','test') and not ImageChops.difference(a,b).getbbox():
             raise ValueError('输入后画面没变')
     return {k:v for k,v in meta.items() if k!='status'}
 
@@ -138,7 +173,7 @@ def main():
     group=p.add_mutually_exclusive_group(required=True)
     group.add_argument('--out',type=Path,help='在线检查, 会重新启动客机')
     group.add_argument('--replay',type=Path,help='离线核对已有结果')
-    p.add_argument('--mode',nargs='+',choices=MODES,default=MODES)
+    p.add_argument('--mode',nargs='+',choices=MODES,default=MODES[:3])
     p.add_argument('--cpu',nargs='+',choices=ENGINES,default=ENGINES)
     p.add_argument('--repeat',type=int,choices=range(1,11),default=1)
     a=p.parse_args()
