@@ -71,6 +71,16 @@ module fetch_tb;
         take=1; step(); take=0;
         check(dut.op==0 && empty);
         step(); check(!empty && bytes[67:64]==`PREFETCH_GP_FAULT && dut.op==0);
+        // 模拟跨页时只回前 3 字节的情况. 再试一次重取和取指页错, 失败的两次都不能推进 PC.
+        jump=1; target='h35; step(); jump=0; step();
+        reply(1,32'hc0ffee); reply(2,32'd0); reply(3,32'd3);
+        check(!empty && bytes=={4'd3,64'hc0ffee} && dut.pc=='h38);
+        take=1; step(); take=0;
+        reply(3,32'h40);
+        check(empty && dut.pc=='h38); step();
+        reply(3,32'h290);
+        check(!empty && bytes[67:64]==`PREFETCH_PF_FAULT && dut.pc=='h38 &&
+              dut.tlb_code_pf_cr2=='h38 && dut.tlb_code_pf_error_code==5);
         $display("Z7 FETCH PASS");
         $finish;
     end

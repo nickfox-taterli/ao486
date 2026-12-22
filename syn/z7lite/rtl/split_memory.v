@@ -149,11 +149,14 @@ module split_memory(
     wire local_reply = take && hit;
 `endif
     wire finish = local_reply || host_finish;
-    wire [63:0] value = local_reply ? cached : fast32 ? {32'd0, host_wr_data} : {fast64 ? host_wr_data : hi, lo};
-    wire [3:0] nbytes = local_reply ? local_bytes : fast32 || fast64 ? size : host_wr_data[3:0];
-    wire page_fault = !local_reply && host_wr_reg == 3 && host_wr_data[4];
-    wire ac_fault = !local_reply && host_wr_reg == 3 && host_wr_data[5];
-    wire retry = !local_reply && host_wr_reg == 3 && host_wr_data[6];
+    // PS 只会回复已经交给它的请求. 先按总线写使能选数据和长度, 别让段界限加减器等完页表比较.
+    wire [63:0] host_value = fast32 ? {32'd0,host_wr_data} : {fast64 ? host_wr_data : hi,lo};
+    wire [63:0] value = host_finish ? host_value : cached;
+    wire [3:0] nbytes = host_finish ? (fast32 || fast64 ? size : host_wr_data[3:0]) : local_bytes;
+    wire status_reply = host_finish && host_wr_reg == 3;
+    wire page_fault = status_reply && host_wr_data[4];
+    wire ac_fault = status_reply && host_wr_data[5];
+    wire retry = status_reply && host_wr_data[6];
     wire cancel = (op == FETCH && pr_reset) || ((op == LOAD || op == INP) && rd_reset)
                || ((op == STORE || op == OUTP) && wr_reset) || (op == CHECK && exe_reset);
     wire commit = finish && !cancel && !killed && !retry;
