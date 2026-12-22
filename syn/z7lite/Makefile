@@ -356,6 +356,7 @@ build/desk-arm: Makefile desk/examples/queens.c $(wildcard desk/*.go desk/*.js d
 	cd desk && CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -buildvcs=false -ldflags="-s -w" -o ../$@ .
 
 test-desk:
+	mkdir -p build
 	cd desk && go test ./... && go vet ./...
 
 .PHONY: tcg-a9
@@ -364,6 +365,7 @@ tcg-a9:
 
 .PHONY: prove-stack
 prove-stack:
+	mkdir -p build
 	yosys -s sim/stack.ys
 
 .PHONY: sim-mult
@@ -374,4 +376,5 @@ sim-mult: sim/mult.v ../../rtl/common/simple_mult.v
 
 .PHONY: prove-decode
 prove-decode:
+	mkdir -p build
 	yosys -s sim/decode.ys
