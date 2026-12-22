@@ -12,6 +12,7 @@ static const char *const detail[]={"2,097,152 rounds", "1 MiB, reverse check", "
 static DWORD ticks[4], pixels[W*H];
 static int ok[4], done;
 static BITMAPINFO info;
+static OSVERSIONINFOA ver;
 
 static void mark(const char *s) {
     for(;*s;s++) __asm__ volatile ("outb %0,$0xe9" : : "a"(*s) : "memory");
@@ -105,7 +106,8 @@ void start(void) {
     MEMORYSTATUS mem;
     mem.dwLength=sizeof(mem);
     GlobalMemoryStatus(&mem);
-    DWORD ver=GetVersion();
+    ver.dwOSVersionInfoSize=sizeof(ver);
+    if(!GetVersionExA(&ver)) ExitProcess(1);
     int sx=GetSystemMetrics(SM_CXSCREEN), sy=GetSystemMetrics(SM_CYSCREEN);
     HINSTANCE h=GetModuleHandleA(NULL);
     WNDCLASSA cls={0};
@@ -126,6 +128,8 @@ void start(void) {
     int bits=GetDeviceCaps(dc,BITSPIXEL)*GetDeviceCaps(dc,PLANES);
     wsprintfA(title,"%s   /   %lu KiB   /   %d x %d   /   %d bpp",
               vendor,mem.dwTotalPhys/1024,sx,sy,bits);
+    // 鼠标挪出采样区, 板外还要逐像素核对一遍.
+    SetCursorPos(sx-64,sy-64);
     ShowWindow(win,SW_SHOW);
     UpdateWindow(win);
     info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
@@ -136,7 +140,8 @@ void start(void) {
     for(int y=0;y<H;y++) for(int x=0;x<W;x++) pixels[(H-1-y)*W+x]=color(x,y);
     DWORD *p=VirtualAlloc(NULL,1048576,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
     const char *const stages[]={"RACE ALU\r\n","RACE MEMORY\r\n","RACE DISK\r\n","RACE RGB\r\n"};
-    int pass=(ver&65535)==4 && ((leaf>>8)&15)==4 && bits==32;
+    int pass=ver.dwPlatformId==VER_PLATFORM_WIN32_WINDOWS &&
+             ver.dwMajorVersion==4 && !ver.dwMinorVersion && ((leaf>>8)&15)==4 && bits==32;
     for(int i=0;i<4;i++) {
         mark(stages[i]);
         DWORD start=GetTickCount();
@@ -151,11 +156,12 @@ void start(void) {
     }
     mark("RACE END\r\n");
     done=4;
-    paint(dc);
+    InvalidateRect(win,NULL,TRUE);
+    UpdateWindow(win);
     ReleaseDC(win,dc);
     if(p) VirtualFree(p,0,MEM_RELEASE);
     int n=wsprintfA(report,"RACE DATA %s %lu %lu %lu %d %d %d %lu %lu %lu %lu %d%d%d%d\r\n",
-                    vendor,(ver>>16)&65535,(leaf>>8)&15,mem.dwTotalPhys/1024,sx,sy,bits,
+                    vendor,ver.dwBuildNumber&65535,(leaf>>8)&15,mem.dwTotalPhys/1024,sx,sy,bits,
                     ticks[0],ticks[1],ticks[2],ticks[3],ok[0],ok[1],ok[2],ok[3]);
     mark(report);
     HANDLE f=CreateFileA("C:\\RACELOG.TXT",GENERIC_WRITE,0,NULL,CREATE_ALWAYS,0,NULL);
