@@ -19,8 +19,25 @@ mkdir -p "$work/$p/build/linux" "$work/$z/build/lab"
 cp "$p"/build/linux/{linux-5.15.180.tar.xz,busybox-1.37.0.tar.bz2,musl-1.2.5.tar.gz} "$work/$p/build/linux/"
 cp -a "$z"/build/lab/src "$work/$z/build/lab/"
 cd "$work"
-KBUILD_BUILD_TIMESTAMP='Tue Dec 22 03:34:31 CST 2026' KBUILD_BUILD_VERSION=2 make -C "$p" linux
-KBUILD_BUILD_TIMESTAMP='Tue Dec 22 11:44:21 CST 2026' KBUILD_BUILD_VERSION=3 make -C "$z" build/net/bzImage
+# 第一次编内核时生成了内置的 /dev 和 /root, 后来改配置时沿用了它们.
+# 让这三个条目保留第一次的时间, 内核版本串则用最后一次的时间.
+relink() (
+    cd "$1/linux-5.15.180"
+    usr/gen_init_cpio -t "$2" usr/default_cpio_list >usr/initramfs_data.cpio
+    export ARCH=x86 KBUILD_BUILD_USER=ao486 KBUILD_BUILD_HOST="$3"
+    make -j"$JOBS" bzImage
+    cp arch/x86/boot/bzImage ..
+)
+(
+    export KBUILD_BUILD_TIMESTAMP='Tue Dec 22 03:34:31 CST 2026' KBUILD_BUILD_VERSION=2
+    make -C "$p" linux
+    relink "$p/build/linux" 1797868742 prx100
+)
+(
+    export KBUILD_BUILD_TIMESTAMP='Tue Dec 22 11:44:21 CST 2026' KBUILD_BUILD_VERSION=3
+    make -C "$z" build/net/bzImage
+    relink "$z/build/net" 1797880015 z7lite
+)
 make -C "$p" wire-linux
 make -C "$z" build/initramfs.cpio.gz build/net/initramfs.cpio.gz lab
 
