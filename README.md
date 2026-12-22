@@ -1,8 +1,9 @@
 ### Xilinx 7 系列开发板
 
-- [PRX100-D 移植和实板验收](syn/prx100/README.md) 使用 XC7A100T, DDR3 和 HDMI. 下载后自动进入 FreeDOS, 也能通过 JTAG 装载 Linux 或为 Windows 95 按需供盘.
+- [PRX100-D 移植和实板验收](syn/prx100/README.md) 使用 XC7A100T, DDR3 和 HDMI. 下载后自动进入 FreeDOS, 可以装载 Linux, 也可以给 Windows 95 按需供盘或把压缩硬盘经网线装进板上 DDR.
 - [Z7-Lite 移植和实板验收](syn/z7lite/README.md) 使用 XC7Z010. PL 跑 486 指令和缓存, PS 负责页表遍历和 PC 外设. 通过百兆以太网操作 FreeDOS, Linux 或 Windows 95, 还能访问 486 客机提供的网页.
-- [两块板通过网线联调](syn/prx100/LAN.md) 给 PRX100 加入 NE2000 和 RGMII. 两颗 ao486 各自运行 Linux 或 Windows 95, 用真实网口交换数据, 在浏览器里分别操作桌面和核对计算结果.
+- [Go 管理台](syn/z7lite/DESK.md) 直接运行在 A9 上. 用手机或电脑经百兆网看真彩色桌面, 输入键鼠, 在 PL 的 ao486 和 PS 的 TCG 之间选择, 对照同盘成绩, 保存和恢复 TCG 的 Windows 95 桌面.
+- [两块板通过网线联调](syn/prx100/LAN.md) 给 PRX100 加入 NE2000 和 RGMII. 两块板各自运行 Linux 或 Windows 95, 用真实网口交换数据, 在浏览器里分别操作桌面和核对计算结果.
 
 ### Description
 
