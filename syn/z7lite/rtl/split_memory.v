@@ -173,7 +173,8 @@ module split_memory(
         .ready(ide_ready), .data(ide_data), .position(ide_pos)
     );
     hp_cache cache(
-        .early_index(early_index), .early_offset(pc[11:3]),
+        .early_index(early_index), .early_data(read_do),
+        .early_offset(read_do ? read_address[11:3] : pc[11:3]),
         .clk(clk), .rst_n(rst_n), .op(op), .size(size), .address(address), .payload(payload),
         .paging(paging), .user_access(user_access), .writable(writable), .wp(wp), .align_check(align_check),
         .purge(tlbflushall_do || tlbflushsingle_do || invdcode_do || invddata_do || wbinvddata_do),

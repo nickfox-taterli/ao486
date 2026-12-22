@@ -6,7 +6,7 @@ module physical_tb;
     bit [3:0] size;
     bit [8:0] early_index=9'h1ff, early_offset;
     bit [31:0] address,payload;
-    bit paging=1,user_access,writable,wp=1,align_check,purge,killed,host_finish;
+    bit early_data,paging=1,user_access,writable,wp=1,align_check,purge,killed,host_finish;
     bit host_wr_en;
     bit [3:0] host_wr_reg;
     bit [31:0] host_wr_data;
@@ -140,6 +140,15 @@ module physical_tb;
         expect_read(64'h0010203041102030,7);
         early_offset=9'h047; step(); op=1; #1; check(!done); step();
         expect_read(64'h0010203041102030,7);
+        // 上一次读的数据页不对, 重读后下一次就可以提前返回. 跨半行和 #AC 不能走捷径.
+        access_mem(2,32'h80000230,4,0); expect_read(32'h76543210,4);
+        early_data=1; early_offset=9'h046; step(); op=2; size=4; address=32'h80001231; #1;
+        check(!done); step(); expect_read(32'h41102030,4);
+        step(); op=2; #1; expect_read(32'h41102030,4);
+        step(); op=2; address=32'h80001237; #1; check(!done); step(); check(!done);
+        step(); expect_read(32'h20304210,4);
+        step(); op=2; align_check=1; #1; check(!done); step(); check(visible && !mapping);
+        host_finish=1; step(); host_finish=0; op=0; align_check=0; early_data=0; address=32'h80001231; size=8;
         // PS 在预读那一拍改了对应的页表项, 旧行就算读出来了也得丢掉.
         early_offset=9'h046; write_gp(9,32'h02124230);
         op=1; #1; check(!done); step(); check(ddr_req[62]);

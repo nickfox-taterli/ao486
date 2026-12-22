@@ -3,7 +3,7 @@
 module hp_cache(
     input clk, input rst_n,
     input [2:0] op, input [3:0] size, input [31:0] address, payload,
-    input [8:0] early_index, early_offset,
+    input [8:0] early_index, early_offset, input early_data,
     input paging, user_access, writable, wp, align_check,
     input purge, killed, host_finish,
     input host_wr_en, input [3:0] host_wr_reg, input [31:0] host_wr_data,
@@ -84,13 +84,20 @@ module hp_cache(
     wire [1:0] slot = address[3:2] + {1'd0,second};
     wire [24:0] word_addr = {ppn,address[11:4],slot};
 
-    // 取指大多没换页. 空闲时先用上次代码页的低五位读一行, 实际页号和偏移都对上才收.
-    reg [4:0] code_hint;
+    // 代码和数据各记住最近一页. 空闲时按低五位读一行, 真正的页号, 权限和偏移全对上才收.
+    reg [4:0] code_hint, data_hint, hint_q;
+    wire [4:0] hint = early_data ? data_hint : code_hint;
     reg [8:0] offset_q;
     reg clean;
     always @(posedge clk) begin
-        if(!rst_n) code_hint <= 0;
-        else if(state==TAG && fetch) code_hint <= ppn[4:0];
+        if(!rst_n) begin
+            code_hint <= 0;
+            data_hint <= 0;
+        end else if(state==TAG) begin
+            if(fetch) code_hint <= ppn[4:0];
+            if(op==LOAD) data_hint <= ppn[4:0];
+        end
+        hint_q <= hint;
         offset_q <= early_offset;
         clean <= !invalidate;
     end
@@ -99,14 +106,16 @@ module hp_cache(
     wire upper = address[3] || (split && (state==TAG || state==COMPLETE));
     // PS 刚填的页号在 TAG 时还没从页表读回来. 补读和第二次写沿用刚锁存的页号.
     wire [4:0] row = state==TAG || state==COMPLETE ? ppn[4:0] : next_ppn[4:0];
-    wire [13:0] ri = op==0 ? {code_hint,early_offset} : {row,address[11:4],upper};
+    wire [13:0] ri = op==0 ? {hint,early_offset} : {row,address[11:4],upper};
     wire [12:0] line = word_addr[14:2];
     wire [25:0] tag = {depoch,ppn[14:5]};
     (* ram_style="block" *) reg [25:0] tags [0:8191];
     reg [25:0] tag_q;
     wire hit = tag_q==tag && !clearing;
-    wire fast_fetch = state==IDLE && enabled && fetch && early_hit && clean && !invalidate &&
-                      offset_q==address[11:3] && code_hint==tq[4:0] && tag_q=={depoch,tq[14:5]};
+    // 数据需要拼两半时仍去 TAG, 没对齐且要报 #AC 时直接转 PS.
+    wire fast_read = state==IDLE && enabled && early_hit && clean && !invalidate &&
+                     (fetch || (op==LOAD && eligible && !split)) &&
+                     offset_q==address[11:3] && hint_q==tq[4:0] && tag_q=={depoch,tq[14:5]};
     wire fill = state==READ && ddr_rsp[32];
     wire last = ddr_rsp[33];
     wire [12:0] tag_w = clearing ? index : invalidate ? host_wr_data[16:4] : line;
@@ -162,7 +171,7 @@ module hp_cache(
     generate for(j=0;j<8;j=j+1) begin: bytes
         assign answer[j*8+:8] = length>j ? shifted[j*8+:8] : 8'd0;
     end endgenerate
-    assign done = fast_fetch || (((state==TAG && hit && !store) || state==COMPLETE) && !split) ||
+    assign done = fast_read || (((state==TAG && hit && !store) || state==COMPLETE) && !split) ||
                   state==PAIR || (issue_write && (!split || second)) || (mapped && killed);
 
     always @(posedge clk) begin
@@ -191,7 +200,8 @@ module hp_cache(
                 default: ;
             endcase
             if(state==IDLE || state==XLAT || mapped) ppn <= next_ppn;
-            if(fast_fetch) ihits <= ihits + 1'b1;
+            if(fast_read && fetch) ihits <= ihits + 1'b1;
+            else if(fast_read) dhits <= dhits + 1'b1;
             else if(state==TAG && (issue_write || (!store && hit) || issue_read)) begin
                 beat <= 0;
                 if(store) stores <= stores + 1'b1;
