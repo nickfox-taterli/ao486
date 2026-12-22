@@ -1,0 +1,74 @@
+--- a/include/tcg/tcg.h
++++ b/include/tcg/tcg.h
+@@ -293,5 +293,9 @@
+        allocated separately.  */
+     uintptr_t state;
+-    void *state_ptr;
++    union {
++        void *state_ptr;
++        /* A9 的寄存器集合和指针都只占一个字. 两道分析互不重叠. */
++        TCGRegSet z7_pref;
++    };
+ } TCGTemp;
+
+--- a/tcg/tcg.c
++++ b/tcg/tcg.c
+@@ -3601,5 +3601,5 @@
+ static inline TCGRegSet *la_temp_pref(TCGTemp *ts)
+ {
+-    return ts->state_ptr;
++    return &ts->z7_pref;
+ }
+
+@@ -3814,11 +3814,5 @@
+     int nb_temps = s->nb_temps;
+     TCGOp *op, *op_prev;
+-    TCGRegSet *prefs;
+     int i;
+-
+-    prefs = tcg_malloc(sizeof(TCGRegSet) * nb_temps);
+-    for (i = 0; i < nb_temps; ++i) {
+-        s->temps[i].state_ptr = prefs + i;
+-    }
+
+     /* ??? Should be redundant with the exit_tb that ends the TB.  */
+--- a/include/exec/ram_addr.h
++++ b/include/exec/ram_addr.h
+@@ -237,18 +237,31 @@
+ }
+
++/* 单页只查一个位. 同时查三张脏页表时共用一次 RCU 读锁. */
++static inline bool z7_page_bit(ram_addr_t addr, unsigned client)
++{
++    unsigned long page = addr >> TARGET_PAGE_BITS;
++    unsigned long idx = page / DIRTY_MEMORY_BLOCK_SIZE;
++    unsigned long bit = page % DIRTY_MEMORY_BLOCK_SIZE;
++    DirtyMemoryBlocks *blocks;
++
++    assert(client < DIRTY_MEMORY_NUM);
++    blocks = qatomic_rcu_read(&ram_list.dirty_memory[client]);
++    return test_bit(bit, blocks->blocks[idx]);
++}
++
+ static inline bool cpu_physical_memory_get_dirty_flag(ram_addr_t addr,
+                                                       unsigned client)
+ {
+-    return cpu_physical_memory_get_dirty(addr, 1, client);
++    RCU_READ_LOCK_GUARD();
++    return z7_page_bit(addr, client);
+ }
+
+ static inline bool cpu_physical_memory_is_clean(ram_addr_t addr)
+ {
+-    bool vga = cpu_physical_memory_get_dirty_flag(addr, DIRTY_MEMORY_VGA);
+-    bool code = cpu_physical_memory_get_dirty_flag(addr, DIRTY_MEMORY_CODE);
+-    bool migration =
+-        cpu_physical_memory_get_dirty_flag(addr, DIRTY_MEMORY_MIGRATION);
+-    return !(vga && code && migration);
++    RCU_READ_LOCK_GUARD();
++    return !z7_page_bit(addr, DIRTY_MEMORY_CODE) ||
++           !z7_page_bit(addr, DIRTY_MEMORY_VGA) ||
++           !z7_page_bit(addr, DIRTY_MEMORY_MIGRATION);
+ }
+
+ static inline uint8_t cpu_physical_memory_range_includes_clean(ram_addr_t start,

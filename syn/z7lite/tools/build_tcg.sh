@@ -83,6 +83,16 @@ fi
 if ! grep -q z7_data_only accel/tcg/tb-maint.c; then
     patch -p1 --batch <"$root/tools/tcg-code.patch"
 fi
+# A9 的寄存器集合放进临时值, 频繁的单页脏标记查询也不用反复进出 RCU.
+# 这份补丁跨三个文件. 若曾中途退出, 不能只凭第一个文件就当全打好了.
+z7_patch() {
+    local path="$root/tools/$1.patch"
+    if ! patch --dry-run --force --reverse -p1 <"$path" >/dev/null 2>&1; then
+        patch --dry-run --force -p1 <"$path"
+        patch --force -p1 <"$path"
+    fi
+}
+z7_patch a9
 for name in z7io.h z7io.c; do
     cmp -s "$root/tools/$name" "hw/net/$name" || cp "$root/tools/$name" "hw/net/"
 done
@@ -97,7 +107,7 @@ CONF
 mkdir -p armhf
 cd armhf
 ../configure --prefix=/usr --without-default-features --without-default-devices \
-    --enable-lto --disable-werror --disable-docs --disable-install-blobs --disable-download \
+    --disable-qom-cast-debug --enable-lto --disable-werror --disable-docs --disable-install-blobs --disable-download \
     --enable-system --enable-tcg --enable-pixman --enable-slirp --enable-vnc \
     --disable-tools --disable-guest-agent --disable-debug-info --enable-fdt=system \
     --cross-prefix=arm-linux-gnueabihf- --target-list=i386-softmmu --with-devices-i386=z7 \
