@@ -54,7 +54,10 @@ repack "$p/build/linux" "$p/linux/files" "$base"
 repack "$p/build/wire" "$p/build/wire/files" "$network"
 repack "$z/build" "$z/build/files" "$base"
 repack "$z/build/net" "$z/build/net/files" "$network"
-make -C "$z" build/linux-{32,128}.az7 build/net-{32,128}.az7
+# z7httpd 的时间刚拨回去, 比内核还早. 这里只封盘, 别让 make 顺手再编一遍覆盖时间.
+rm -f "$z"/build/{linux,net}-{32,128}.az7
+make -C "$z" -o build/initramfs.cpio.gz -o build/net/initramfs.cpio.gz \
+    build/linux-{32,128}.az7 build/net-{32,128}.az7
 
 for f in "$p"/build/{linux.img,{linux,wire}/{bzImage,initramfs.cpio.gz}} \
          "$z"/build/{initramfs.cpio.gz,net/{bzImage,initramfs.cpio.gz},lab.cpio.gz,{linux,net}-{32,128}.az7,lab-128.az7}; do
