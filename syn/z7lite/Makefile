@@ -270,3 +270,7 @@ build/desk-arm: $(wildcard desk/*.go desk/*.js desk/*.css desk/*.html) desk/go.m
 
 test-desk:
 	cd desk && go test ./... && go vet ./...
+
+.PHONY: tcg-a9
+tcg-a9:
+	bash tools/build_tcg.sh

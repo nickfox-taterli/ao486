@@ -1,0 +1,18 @@
+--- a/hw/display/vga-isa.c
++++ b/hw/display/vga-isa.c
+@@ -28,0 +29 @@
++#include "migration/vmstate.h"
+@@ -90,0 +92,10 @@
++static const VMStateDescription vmstate_vga_isa = {
++    .name = "vga-isa",
++    .version_id = 1,
++    .minimum_version_id = 1,
++    .fields = (const VMStateField[]) {
++        VMSTATE_STRUCT(state, ISAVGAState, 0, vmstate_vga_common, VGACommonState),
++        VMSTATE_END_OF_LIST()
++    }
++};
++
+@@ -101 +112 @@
+-    dc->vmsd = &vmstate_vga_common;
++    dc->vmsd = &vmstate_vga_isa;
