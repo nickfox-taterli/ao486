@@ -12,9 +12,14 @@ def field(text, pattern):
     return match[1]
 
 
-def identity(text, design, state="Routed"):
+def stage(text):
+    # 布线后再挪过寄存器, Vivado 会换个名字. 几份报告仍要出自同一阶段.
+    return field(text, r"^\| Design State\s*:\s*(.+?) *$")
+
+
+def identity(text, design, state):
     if (field(text, r"^\| Design\s*:\s*(\S+)") != design or
-            field(text, r"^\| Design State\s*:\s*(.+?) *$") != state):
+            stage(text) != state):
         raise ValueError(f"需要 {design} 在 {state} 阶段的报告")
     part, device = (("xc7z010clg400-2", "7z010-clg400") if design == "z7_top"
                     else ("xc7a100tfgg676-2", "7a100t-fgg676"))
@@ -53,14 +58,17 @@ def timing(text):
     if "All user specified timing constraints are met." not in text:
         raise ValueError("布线时序没有通过")
     design = field(text, r"^\| Design\s*:\s*(\S+)")
-    identity(text, design)
+    state = stage(text)
+    if state not in ("Routed", "Physopt postRoute"):
+        raise ValueError("需要布线或布线后优化完成时的报告")
+    identity(text, design, state)
     clock = {"prx100": "pc_raw", "prx_wire_probe": "pc_raw", "z7_top": "raw"}[design]
     period = float(field(text, rf"^ *{clock} +\{{[^}}]+\}} +([\d.]+)"))
     summary = field(text, r"^ *WNS\(ns\).*TPWS Total Endpoints *\n[ -]+\n([^\n]+)")
     values = summary.split()
     if len(values) != 12:
         raise ValueError("时序汇总的列数不对")
-    report = {"design": design, "period_ns": period}
+    report = {"design": design, "stage": state, "period_ns": period}
     for offset, name in enumerate(("setup", "hold", "pulse")):
         slack, total, fails, count = values[offset*4:offset*4+4]
         if not (float(slack) >= 0 and float(total) == 0 and int(fails) == 0 and int(count) > 0):
@@ -92,9 +100,9 @@ def check(path, divider=None):
         raise ValueError(f"时钟周期和分频数 {divider} 不符")
     area = (path/("total.rpt" if report["design"] == "z7_top" else "area.rpt")).read_text()
     detail = (path/"check-timing.rpt").read_text()
-    identity(detail, report["design"])
+    identity(detail, report["design"], report["stage"])
     pins(detail, report)
-    identity(area, report["design"])
+    identity(area, report["design"], report["stage"])
     for name, row in (("lut", "Slice LUTs"), ("slices", "Slice"), ("bram", "Block RAM Tile")):
         report[name] = float(field(area, rf"^\| {row} +\| +([\d.]+) "))
     route = (path/"route.rpt").read_text()
@@ -111,7 +119,7 @@ def check(path, divider=None):
         raise ValueError("DRC 有严重问题, 或统计不完整")
     # 这里看汇总表. CDC-6 和 CDC-15 仍需结合格雷码指针和握手逐项看.
     cdc = (path/"cdc.rpt").read_text()
-    identity(cdc, report["design"])
+    identity(cdc, report["design"], report["stage"])
     if "CDC Report" not in cdc or "Critical" in cdc or "Error" in cdc:
         raise ValueError("CDC 报告缺失或有严重问题")
     counts = re.findall(r"^(CDC-\d+) +(?:Warning|Info) +(\d+) ", cdc, re.M)
