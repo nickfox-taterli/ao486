@@ -24,7 +24,7 @@ static uint32_t verify_line(B &bus,int real,int imag,int stride) {
     bus.write(3,uint16_t(stride));
     bus.write(1,uint16_t(real) | (uint32_t(uint16_t(imag))<<16));
     uint32_t sum=0;
-    // 软件模型每次只走一拍. 最慢的一行也不该超过 640*769*2 拍.
+    // 旧位流每步两拍, 新位流每步一拍. 这里也给旧版留足轮询次数.
     for(unsigned k=0;bus.read(1)!=0x4d424c30;k++)
         if(k>1000000) throw std::runtime_error("分形行计算超时");
     for(unsigned j=0;j<640;j++) {

@@ -35,6 +35,8 @@ int main() try {
     for(int i=0;i<100;i++) d.step();
     // 算到一半就复位. 随后的首行要从第 0 列重新开始.
     verify_rows(d);
+    // 包括额外四行和 GP0 读写. 多插一拍能出对图, 时间预算却会翻倍.
+    if(d.ticks>=44000000) throw std::runtime_error("行计算没有做到每拍一步");
     printf("周期 %llu\n",(unsigned long long)d.ticks);
     return 0;
 } catch(const std::exception &e) {
