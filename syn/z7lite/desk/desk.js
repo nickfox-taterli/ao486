@@ -34,6 +34,11 @@ function setButtons(){
   const p=picked();
   $('stop').disabled=menuBusy||!state.run;
   $('boot').disabled=menuBusy||!p||!!p.missing;
+  $('save').hidden=!(state.run&&state.profile?.canSave);
+  $('save').disabled=menuBusy;
+  const note=state.run&&state.profile?.canSave?'桌面就绪后可保存现场, 下次选恢复桌面. 直接停止会丢弃改动.':
+    (state.profile?.mode==='resume'||!state.run&&p?.mode==='resume')?'每次恢复都从已保存的桌面开始. 本次改动不会更新快照.':'停止或切换时, 本次磁盘改动会丢弃.';
+  text('note',note);
   text('boot',menuBusy?'请稍候':!state.run?'启动':state.profile?.id===p?.id?'重新启动':'切换并启动');
   text('source',p?(p.missing?'缺少 '+p.missing:p.memory+' MiB  /  '+p.disk):'未找到启动文件');
   for(const b of document.querySelectorAll('[data-key],#mouse'))b.disabled=!state.run;
@@ -52,7 +57,7 @@ function stats(s){
     $('load'+i).style.setProperty('--fill',val+'%');
     text('cpu'+i,val+'%');
   }
-  let lines=[['处理器','Cortex-A9 × 2'],['管理台','Go / '+s.board.arch]];
+  let lines=[['处理器',s.board.arch==='arm'?'Cortex-A9 × 2':s.board.arch],['管理台','Go / '+s.board.arch]];
   const p=s.pl;
   if(s.profile){
     lines.push(['客机内存',s.profile.memory+' MiB']);
@@ -140,22 +145,33 @@ async function pictures(){
 }
 async function change(profile){
   if(menuBusy)return;
-  const id=state.id;
+  const id=state.id,saving=profile==='save';
   if(state.run){
     const box=$('confirm');
+    box.querySelector('h2').textContent=saving?'保存当前桌面并停止?':'结束当前会话?';
+    box.querySelector('p').textContent=saving?'请先关闭正在传输数据的程序. 保存后会覆盖这个系统盘的旧快照.':'客机磁盘上的临时改动会丢弃. 请先保存需要保留的结果.';
     box.returnValue='no';box.showModal();
     await new Promise(ok=>box.addEventListener('close',ok,{once:true}));
     if(box.returnValue!=='yes')return;
   }
   menuBusy=true;warn('');setButtons();
-  try{update(await api('boot',{id,profile}));}
+  try{
+    if(saving){
+      text('save','正在写入快照…');
+      update(await api('snapshot',{id}));
+      profiles=await api('profiles');
+      select('tcg','resume');
+      text('note','快照已保存. 选择启动即可恢复桌面.');
+    }else update(await api('boot',{id,profile}));
+  }
   catch(e){warn(e);}
-  finally{menuBusy=false;setButtons();}
+  finally{menuBusy=false;text('save','保存桌面快照并停止');setButtons();}
 }
 for(const el of document.querySelectorAll('[data-cpu]'))el.onclick=()=>select(el.dataset.cpu,picked()?.mode);
 $('profile').onchange=setButtons;
 $('boot').onclick=()=>change($('profile').value);
 $('stop').onclick=()=>change('stop');
+$('save').onclick=()=>change('save');
 for(const id of ['serial','debug'])$(id).onclick=()=>{tab=id;showLog();$('log').scrollTop=$('log').scrollHeight;};
 
 // 保持按下, 移动和释放的先后次序. 大幅度移动拆成 8042 能表示的相对距离.
