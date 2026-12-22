@@ -105,9 +105,13 @@ z7_patch jump
 # 常见直线代码的临时值都在同一段里, 可以少扫描一次.
 z7_patch live
 # 只有普通 RAM 和 ISA IDE 能一起快传. 比较时用 Z7_PIO_SINGLE 恢复逐字访问.
-z7_patch pio
+if ! grep -q z7_row_pio target/i386/tcg/system/misc_helper.c; then
+    z7_patch pio
+fi
 # 普通内存里的 REP MOVS 和 STOS 按页搬运. 设 Z7_MOVE_SINGLE 可以对照原循环.
 z7_patch move
+# 只给本板的 32 位读端口开通按行传送, Z7_ROW_SINGLE 用来关闭它.
+z7_patch row
 for name in z7io.h z7io.c; do
     cmp -s "$root/tools/$name" "hw/net/$name" || cp "$root/tools/$name" "hw/net/"
 done

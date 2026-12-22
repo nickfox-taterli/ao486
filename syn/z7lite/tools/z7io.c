@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* 这块板上用的 ISA 实验端口. 只把启用的两组端口接到 GP0, 其余寄存器不交给客机. */
 #include "qemu/osdep.h"
+#include "qemu/bswap.h"
 #include "qapi/error.h"
 #include "qemu/module.h"
 #include "qemu/timer.h"
@@ -18,7 +19,7 @@ struct Z7IO {
     volatile uint32_t *gp;
     char *stats;
     bool rows, complete;
-    uint32_t lines, points, column;
+    uint32_t lines, points, column, batched;
 };
 
 volatile Z7Counters *z7_meters;
@@ -54,7 +55,9 @@ static uint64_t z7_read(void *opaque, hwaddr address, unsigned size)
         }
         s->points++;
         if (++s->column == 640) {
-            s->lines++;
+            if (++s->lines == 384) {
+                fprintf(stderr, "Z7 BULK %u/%u\n", s->batched, s->points);
+            }
         }
         return p;
     }
@@ -77,7 +80,7 @@ static void z7_write(void *opaque, hwaddr address, uint64_t data, unsigned size)
     } else if (address == 28 && !data) {
         s->gp[10] = 0;
         s->column = 640;
-        s->lines = s->points = 0;
+        s->lines = s->points = s->batched = 0;
         s->complete = false;
     } else if (s->column == 640) {
         if (address == 20) {
@@ -99,6 +102,26 @@ static const MemoryRegionOps z7_ops = {
     .impl.max_access_size = 4,
     .endianness = DEVICE_LITTLE_ENDIAN,
 };
+
+/* 同一行里才省掉端口分派. 逐点照常查列号, 最后一个留给普通读来收尾. */
+unsigned z7_row_pio(MemoryRegion *mr, uint8_t *ram, unsigned points)
+{
+    Z7IO *s;
+
+    if (!mr || mr->ops != &z7_ops) {
+        return 0;
+    }
+    s = mr->opaque;
+    if (!s->rows || !s->complete || s->column >= 639) {
+        return 0;
+    }
+    points = MIN(points, 639 - s->column);
+    for (unsigned j = 0; j < points; j++) {
+        stl_le_p(ram + j * 4, z7_read(s, 24, 4));
+    }
+    s->batched += points;
+    return points;
+}
 
 static void z7_realize(DeviceState *dev, Error **errp)
 {

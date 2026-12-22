@@ -8,4 +8,6 @@ typedef struct Z7Counters {
 } Z7Counters;
 extern volatile Z7Counters *z7_meters;
 
+unsigned z7_row_pio(MemoryRegion *mr, uint8_t *ram, unsigned points);
+
 #endif

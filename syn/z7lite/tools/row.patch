@@ -1,0 +1,77 @@
+--- a/target/i386/tcg/system/misc_helper.c
++++ b/target/i386/tcg/system/misc_helper.c
+@@ -29,4 +29,5 @@
+ #include "hw/isa/isa.h"
+ #include "hw/ide/isa.h"
++#include "hw/net/z7io.h"
+
+ /* 原循环先访问一个字, 此处只尝试当前页内后续的普通 RAM.
+@@ -35,20 +36,23 @@
+ {
+     bool out = mode & 0x100;
++    bool row = mode & 0x400;
++    unsigned width = row ? 4 : 2;
+     unsigned port = env->regs[R_EDX] & 0xffff;
+     unsigned n = env->regs[R_ECX] & 0xffff;
+     unsigned offset = addr & ~TARGET_PAGE_MASK;
+-    hwaddr start, len = 2;
++    hwaddr start, len = width;
+     MemoryRegion *mr;
+     void *ram;
+
+-    if (port != 0x1f0 || n < 8 || env->df != 1 || offset < 2 ||
+-        (addr & 1) || qemu_tcg_mttcg_enabled()) {
++    if (port != (row ? 0x4878 : 0x1f0) || (row && out) || n < 8 ||
++        env->df != 1 || offset < width ||
++        (addr & (width - 1)) || qemu_tcg_mttcg_enabled()) {
+         return 0;
+     }
+     /* CX 低 16 位清零时, REP 要回到主循环响应中断. 也别跨过 DI 或 SI 的回绕点. */
+-    n = MIN(n - 1, (TARGET_PAGE_SIZE - offset) / 2);
++    n = MIN(n - 1, (TARGET_PAGE_SIZE - offset) / width);
+     if (mode & 0x200) {
+         unsigned index = env->regs[out ? R_ESI : R_EDI] & 0xffff;
+-        n = MIN(n, (65536 - index) / 2);
++        n = MIN(n, (65536 - index) / width);
+     }
+     if (n < 4) {
+@@ -58,10 +62,13 @@
+     mr = address_space_translate(&address_space_io, port, &start, &len, out,
+                                  cpu_get_mem_attrs(env));
+-    if (start || len < 2) {
++    if (start != (row ? 24 : 0) || len < width) {
+         return 0;
+     }
+     ram = tlb_vaddr_to_host(env, addr, out ? MMU_DATA_LOAD : MMU_DATA_STORE,
+                             mode & 0xff);
+-    return ram ? z7_isa_pio(mr, ram, n, out) : 0;
++    if (!ram) {
++        return 0;
++    }
++    return row ? z7_row_pio(mr, ram, n) : z7_isa_pio(mr, ram, n, out);
+ }
+
+--- a/target/i386/tcg/translate.c
++++ b/target/i386/tcg/translate.c
+@@ -1401,9 +1401,11 @@
+ #if !defined(CONFIG_USER_ONLY) && !defined(TARGET_X86_64) && !defined(CONFIG_PLUGIN)
+     /* 先让原指令处理权限, 首字和异常. 只在本来就能连跑多次时才成批搬运. */
+-    if (can_loop && (fn == gen_ins || fn == gen_outs) && ot == MO_16 &&
+-        !(s->flags & HF_IOBPT_MASK) && !g_getenv("Z7_PIO_SINGLE")) {
++    if (can_loop && !(s->flags & HF_IOBPT_MASK) &&
++        ((ot == MO_16 && (fn == gen_ins || fn == gen_outs) &&
++          !g_getenv("Z7_PIO_SINGLE")) ||
++         (ot == MO_32 && fn == gen_ins && !g_getenv("Z7_ROW_SINGLE")))) {
+         bool out = fn == gen_outs;
+         int mode = s->mem_index | (out ? 0x100 : 0) |
+-                   (s->aflag == MO_16 ? 0x200 : 0);
++                   (s->aflag == MO_16 ? 0x200 : 0) | (ot == MO_32 ? 0x400 : 0);
+         if (out) {
+             gen_string_movl_A0_ESI(s);
+@@ -1414,5 +1416,5 @@
+         tcg_gen_sub_tl(cx_next, cx_next, s->T0);
+         tcg_gen_mov_tl(cpu_regs[R_ECX], cx_next);
+-        tcg_gen_shli_tl(s->T0, s->T0, 1);
++        tcg_gen_shli_tl(s->T0, s->T0, ot);
+         gen_op_add_reg(s, s->aflag, out ? R_ESI : R_EDI, s->T0);
+     }
