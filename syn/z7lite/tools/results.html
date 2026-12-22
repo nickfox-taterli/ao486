@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ao486 · Z7-Lite 两种 486 实测</title>
+<style>
+:root{--fg:#15252f;--sub:#4e626f;--line:#d9e2e5;--pl:#007864;--ps:#6743af}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7f7;color:var(--fg);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div,footer{width:min(1110px,94%);margin:auto}
+header{background:#13252c;color:white;border-bottom:4px solid #3dd6ac}
+header>div{padding:28px 0 26px}
+header b{letter-spacing:1.7px;color:#64e5c0;font-size:14px}
+h1{font-size:clamp(24px,3.2vw,36px);line-height:1.35;margin:7px 0 10px}
+h2{margin:0;font-size:20px}
+p{color:var(--sub);margin:7px 0 12px}
+header p{color:#d0dde1;margin:0}
+nav{display:flex;gap:7px;flex-wrap:wrap;margin:22px 0 14px}
+button,summary{font:inherit;cursor:pointer;color:inherit}
+button{border:1px solid #cbd7da;background:white;border-radius:8px;padding:7px 15px;font-weight:560}
+nav button[aria-pressed=true]{background:#173d42;border-color:#173d42;color:white}
+button:hover{border-color:#138374}
+section{border:1px solid var(--line);background:white;border-radius:14px;padding:clamp(15px,2.4vw,28px);margin-bottom:18px}
+.row{display:grid;grid-template-columns:minmax(170px,23%) minmax(100px,1fr) 107px 107px;align-items:center;gap:16px;padding:13px 0;border-top:1px solid #e7eded}
+.row strong,.row span{text-align:right}
+.heading{border:0;color:var(--sub);font-size:14px;padding:0 0 9px}
+.pl{color:var(--pl)}.ps{color:var(--ps)}
+.tracks{display:grid;gap:5px}
+i{height:8px;background:currentColor;border-radius:0 3px 3px 0;display:block}
+.legend{font-weight:650}
+small{color:var(--sub);font-size:13px}
+.gallery{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:18px 0 2px}
+.gallery button{padding:0;border-radius:9px;overflow:hidden;display:block;font-size:14px;text-align:left}
+.gallery img{background:#14242e;width:100%;aspect-ratio:4 / 3;object-fit:contain;display:block;cursor:zoom-in}
+.gallery span{display:block;padding:9px 13px}
+summary{font-weight:600;color:#294f5f}
+details{padding:9px 0;border-top:1px solid var(--line);margin-top:15px}
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}
+td,th{text-align:left;border-bottom:1px solid #e5eded;padding:9px 7px}
+td:last-child,th:last-child{text-align:right}
+thead th{color:var(--sub)}
+footer{overflow-wrap:anywhere;color:var(--sub);font-size:13px;padding:0 0 28px}
+dialog{padding:10px;background:#13252c;color:white;max-width:98vw;border:0;border-radius:10px}
+dialog::backdrop{background:#081a22dc}
+dialog img{display:block;max-width:94vw;max-height:82vh}
+dialog form{display:flex;justify-content:space-between;align-items:center;padding:7px 0 0;gap:14px}
+dialog button{color:#182e39;padding:3px 14px}
+@media(max-width:670px){
+  .row{grid-template-columns:1fr 74px 74px;column-gap:8px;row-gap:8px;font-size:13px}
+  .tracks{grid-column:1 / -1;grid-row:2}.heading .tracks{display:none}i{height:5px}
+  nav{gap:5px}nav button{font-size:13px;padding:6px 9px}
+  .gallery{grid-template-columns:1fr}body{font-size:14px}
+}
+</style>
+</head>
+<body>
+<header><div><b>ao486 / Z7-Lite</b><h1>同一块 7010, 两种 486 跑法</h1><p id="setup"></p></div></header>
+<main>
+<noscript>需要启用 JavaScript 才能切换项目. 所有数据和截图都在这个文件里.</noscript>
+<nav aria-label="测试项目"></nav>
+<section>
+<h2 id="name"></h2><p id="desc"></p>
+<div class="row heading"><b>项目</b><div class="tracks">每行独立比例</div><span class="pl legend">PL · ao486</span><span class="ps legend">PS · TCG</span></div>
+<div id="chart"></div>
+<small>时间越短越快. 除 P99 和单次画面外均为中位数. 点击截图查看原图.</small>
+<div class="gallery" id="guest"></div>
+</section>
+<section>
+<h2>开机与恢复</h2>
+<p id="snap"></p><details><summary>逐次查看 Windows 95 冷启动和完整测试用时</summary><div class="scroll" id="trial"></div></details>
+</section>
+<section>
+<h2>PRX100 与 Z7-Lite 联网</h2><p id="counts"></p>
+<div class="gallery" id="boards"></div>
+<details><summary>展开系统组合和板间交换次数</summary><div class="scroll" id="pairs"></div></details>
+</section>
+</main>
+<footer><div id="rev"></div><div id="disk"></div></footer>
+<dialog id="full"><img alt=""><form method="dialog"><span></span><button autofocus>关闭</button></form></dialog>
+<script>
+const data=/*RESULTS*/null;
+const el=id=>document.getElementById(id);
+function make(tag,text,style){
+  const n=document.createElement(tag);
+  if(text!==undefined)n.textContent=text;
+  if(style)n.className=style;
+  return n;
+}
+const fmt=n=>n.toLocaleString('zh-CN');
+const seconds=n=>n.toFixed(3)+' s';
+const names=['PL · ao486','PS · TCG'];
+el('setup').textContent='PL 在 '+(data.hz/1e6).toFixed(3)+' MHz 运行 ao486. PS 用单颗 Cortex-A9 做动态翻译, 缓存 '+data.cache+' MiB. 两种模式轮流运行.';
+function gallery(id,items){
+  el(id).replaceChildren(...items.map(([title,src])=>{
+    const b=make('button'),im=make('img');
+    im.alt=title;im.src='data:image/png;base64,'+src;
+    b.append(im,make('span',title));
+    b.onclick=()=>{
+      const dlg=el('full'),enlarged=dlg.querySelector('img');
+      enlarged.alt=title;enlarged.src=im.src;
+      dlg.querySelector('span').textContent=title;
+      dlg.showModal();
+    };
+    return b;
+  }));
+}
+function show(g){
+  el('name').textContent=g.name;
+  el('desc').textContent=g.desc;
+  el('chart').replaceChildren(...g.rows.map(([label,unit,a,b])=>{
+    const row=make('div',undefined,'row'),tracks=make('div',undefined,'tracks');
+    row.append(make('div',label),tracks);
+    [a,b].forEach((v,j)=>{
+      const style=j?'ps':'pl',bar=make('i',undefined,style);
+      bar.style.width=(100*v/Math.max(a,b))+'%';
+      bar.title=names[j]+' '+v+' '+unit;
+      tracks.append(bar);
+      row.append(make(v===Math.min(a,b)?'strong':'span',v.toFixed(unit==='ms'?2:3)+' '+unit,style));
+    });
+    return row;
+  }));
+  gallery('guest',g.pictures);
+}
+const nav=document.querySelector('nav');
+for(const g of data.groups){
+  const b=make('button',g.name);
+  b.onclick=()=>{
+    for(const n of nav.children)n.setAttribute('aria-pressed',String(n===b));
+    show(g);
+  };
+  nav.append(b);
+}
+nav.firstChild.click();
+function table(where,heads,rows){
+  const t=make('table');
+  const h=t.createTHead().insertRow(),body=t.createTBody();
+  for(const v of heads)h.append(make('th',v));
+  for(const values of rows){
+    const row=body.insertRow();
+    for(const v of values)row.insertCell().textContent=v;
+  }
+  el(where).append(t);
+}
+el('snap').textContent='PS 端另测了 '+data.snap_n+' 次已保存的桌面. 从请求恢复到收到整帧的中位数为 '+seconds(data.snapshot.frame_s)+', 到确认开始菜单打开为 '+seconds(data.snapshot.menu_s)+'. 恢复时间单独统计.';
+table('trial',['轮次','PL 进入','PS 进入','PL 完成','PS 完成'],data.trial.pl.map(([a,b],i)=>{
+  const [x,y]=data.trial.tcg[i];return [i+1,...[a,x,b,y].map(seconds)];
+}));
+gallery('boards',data.photos);
+const count=data.pairs.reduce((n,r)=>n+r[6],0);
+el('counts').textContent=data.pairs.length+' 组双机实测共 '+fmt(count)+' 轮, 每轮 1024 次端口交换. 以下是两块板独立运行 Windows 95 自检的画面.';
+table('pairs',['PRX100','PRX 内存','介质','Z7-Lite','Z7 内存','Z7 处理器','轮数','端口交换'],
+      data.pairs.map(([a,m,k,b,n,u,r])=>[a,m+' MiB',k,b,n+' MiB',u,fmt(r),fmt(r*1024)]));
+el('rev').textContent='源码版本 '+data.commit;
+el('disk').textContent='Windows 95 测试盘 SHA-256 '+data.disk;
+</script>
+</body>
+</html>
