@@ -40,25 +40,21 @@ public:
     bool map(Memory &mem,int fd,off_t start) {
         constexpr int rw=PROT_READ|PROT_WRITE;
         bytes=mem.ram.size();
+        void *p=mmap(nullptr,bytes,rw,MAP_SHARED,fd,start);
+        if(p==MAP_FAILED) return false;
+        ptr=static_cast<u8*>(p);
         if(mem.fast_video) {
-            // 先占好自己的连续地址, 再把两边换成 DDR, 中间留下普通内存给客机.
-            constexpr size_t slot=Memory::video_slot, end=slot+Memory::video_size;
-            void *p=mmap(nullptr,bytes,rw,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
-            if(p==MAP_FAILED) return false;
-            ptr=static_cast<u8*>(p);
-            int flags=MAP_SHARED|MAP_FIXED;
-            if(mmap(ptr,std::min(slot,bytes),rw,flags,fd,start)==MAP_FAILED ||
-               (bytes>end && mmap(ptr+end,bytes-end,rw,flags,fd,start+end)==MAP_FAILED))
-                return false;
-            p=mmap(nullptr,Memory::video_size,rw,MAP_SHARED,fd,start+slot);
+            // 前面已经占好了整段地址, 只在自家映射里换出显存, 普通内存还是连续的.
+            constexpr size_t slot=Memory::video_slot, shadow=Memory::shadow, size=Memory::video_size;
+            if(bytes>shadow && mmap(ptr+shadow,std::min(size,bytes-shadow),rw,
+                    MAP_FIXED|MAP_PRIVATE|MAP_ANONYMOUS,-1,0)==MAP_FAILED) return false;
+            if(bytes>slot && mmap(ptr+slot,std::min(size,bytes-slot),rw,
+                    MAP_FIXED|MAP_SHARED,fd,start+shadow)==MAP_FAILED) return false;
+            p=mmap(nullptr,size,rw,MAP_SHARED,fd,start+slot);
             if(p==MAP_FAILED) return false;
             screen=static_cast<u8*>(p);
-            memset(screen,0,Memory::video_size);
+            memset(screen,0,size);
             mem.pixels=screen;
-        } else {
-            void *p=mmap(nullptr,bytes,rw,MAP_SHARED,fd,start);
-            if(p==MAP_FAILED) return false;
-            ptr=static_cast<u8*>(p);
         }
         mem.ram.move_to(ptr);
         __sync_synchronize();

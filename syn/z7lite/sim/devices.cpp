@@ -90,7 +90,8 @@ static void test_vbe() {
 static void test_layout() {
     constexpr u32 slot=Memory::video_slot, size=Memory::video_size;
     // 同时看 ARM 的客机地址和 HP0 端的实际内容, 还要覆盖内存刚好截在显存中间的情况.
-    for(u32 mb:{8,64,68,72,128}) {
+    constexpr u32 hole=Memory::shadow;
+    for(u32 mb:{8,32,36,40,64,68,72,128}) {
         FILE *f=tmpfile();
         assert(f && !ftruncate(fileno(f),128u<<20));
         Memory m(mb);
@@ -108,6 +109,11 @@ static void test_layout() {
         assert(byte(0)==42 && !byte(slot) && !byte(slot+size-1));
         m.pixels[0]=0xa5;
         m.pixels[size-1]=0x5a;
+        if(mb>=32) m.ram[hole-1]=12;
+        if(mb>32) {
+            assert(!m.ram[hole] && m.ram[m.ram.size()-1]==99);
+            m.ram[hole]=33;
+        }
         if(mb>=64) m.ram[slot-1]=13;
         if(mb>64) {
             assert(!m.ram[slot] && m.ram[m.ram.size()-1]==99);
@@ -115,7 +121,9 @@ static void test_layout() {
         }
         if(mb>72) m.ram[slot+size]=14;
         assert(byte(slot)==0xa5 && byte(slot+size-1)==0x5a);
+        if(mb>=32) assert(byte(hole-1)==12);
         if(mb>=64) assert(byte(slot-1)==13);
+        if(mb>64) assert(byte(hole)==0xff && m.ram[hole]==33);
         if(mb>72) assert(byte(slot+size)==14 && byte(m.ram.size()-1)==99);
         fclose(f);
     }
@@ -131,7 +139,8 @@ static void test_linear() {
     fb.attach(screen.data());
     m.direct=true;
     m.pixels=screen.data();
-    constexpr u32 slot=Memory::video_slot;
+    constexpr u32 slot=Memory::shadow;
+    constexpr u32 fbaddr=Memory::video_slot;
     constexpr u32 base=Memory::video_base;
     constexpr u32 size=Memory::video_size;
     u64 value=0;
@@ -146,18 +155,20 @@ static void test_linear() {
     assert(read(slot)==4 && value==0x11223344);
     assert(read(slot+size-4)==4 && value==0xaabbccdd && m.soft_ram==4);
     assert(m.edits==0 && m.get(v,base,4)==0x55555555);
-    assert(read(base)==Mapped && value==slot/4096);
-    assert(write(base+size-4,1)==Mapped && value==(slot+size-4)/4096 && m.video_maps==2);
+    assert(read(fbaddr)==Mapped && value==slot/4096);
+    assert(write(fbaddr+size-4,0x77)==Mapped && value==(slot+size-4)/4096);
+    assert(read(base)==Mapped && value==fbaddr/4096);
+    assert(write(base+size-4,1)==Mapped && value==(fbaddr+size-4)/4096 && m.video_maps==2);
     assert(read(base+size)==4 && value==0xffffffff);
     assert(write(base+4094,0x55667788)==4);
-    assert(m.edits==2 && m.dirty[0]==slot+4094 && m.dirty[1]==slot+4096);
+    assert(m.edits==2 && m.dirty[0]==fbaddr+4094 && m.dirty[1]==fbaddr+4096);
     assert(m.get(v,base+4094,4)==0x55667788);
     auto set=[&](u16 i,u16 d){pc.out(0x1ce,2,i);pc.out(0x1cf,2,d);};
     set(1,640);set(2,480);set(3,32);set(4,0x51);
     assert(m.flush && m.get(v,base,4)==0 && m.get(v,slot,4)==0x11223344);
     m.flush=false;
     set(5,0x4002);
-    assert(write(0xa0000,0x88887777)==4 && m.edits==3 && m.dirty[2]==slot+65536);
+    assert(write(0xa0000,0x88887777)==4 && m.edits==3 && m.dirty[2]==fbaddr+65536);
     assert(m.get(v,base+65536,4)==0x88887777 && !m.get(v,0xa0000,4));
     set(5,0x8002);
     assert(m.get(v,0xa0000,4)==0x88887777);

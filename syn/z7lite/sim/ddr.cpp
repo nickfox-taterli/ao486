@@ -83,8 +83,8 @@ int main(int argc,char **argv) try {
                     if(watch && (service.bus.read(14)&2)) throw std::runtime_error("出现多余的画面刷新");
                 }
                 if(pc.phase==6) {
-                    constexpr u32 slot=Memory::video_slot;
-                    pc.check(slot,std::min(u32(pc.mem.ram.size()),slot+Memory::video_size));
+                    for(u32 a:{Memory::shadow,Memory::video_slot})
+                        pc.check(a,std::min(u32(pc.mem.ram.size()),a+Memory::video_size));
                     if(watch) {
                         if(!(service.bus.read(14)&2)) throw std::runtime_error("没收到显存写入通知");
                         service.bus.write(14,0);
@@ -107,7 +107,7 @@ int main(int argc,char **argv) try {
     }
     service.stats(pc.mem);
     bool ok=service.bus.read(13)>=pc.mem.ram.size()/4 && pc.mem.faults==0;
-    if(video) ok=ok && pc.mem.video_maps>0 && (mb<=64 || pc.mem.soft_ram>0);
+    if(video) ok=ok && pc.mem.video_maps>0 && (mb<=int(Memory::shadow>>20) || pc.mem.soft_ram>0);
     service.halt();
     if(!ok) throw std::runtime_error("HP0 写入次数或缺页次数不对");
     printf("DDR + ao486 + ARM %d MiB, %.3f s PASS\n",mb,std::chrono::duration<double>(Clock::now()-start).count());

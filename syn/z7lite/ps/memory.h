@@ -39,11 +39,17 @@ struct Memory {
     static constexpr u32 video_base=0xe0000000, video_size=8u<<20;
     // 这 8 MiB 在 HP0 模式下可以借给显卡. 同地址的普通内存仍保留在 PS.
     static constexpr u32 video_slot=64u<<20;
+    // Win95 启动会反复访问 64 MiB 附近. 把这段换到 32 MiB, 让较少用到的地址留在 ARM.
+    static constexpr u32 shadow=32u<<20;
+    static_assert(shadow+video_size<=video_slot);
     bool fast_video=false;
     u8 *pixels=nullptr;
     u32 bank_offset=video_size;
     GuestRam ram;
     bool in_slot(u32 a) const { return pixels && a-video_slot<video_size; }
+    bool in_shadow(u32 a) const { return pixels && a-shadow<video_size; }
+    u32 mapped_ram(u32 a) const { return in_slot(a) ? shadow+(a-video_slot) : a; }
+    u32 guest_ram(u32 a) const { return in_shadow(a) ? video_slot+(a-shadow) : a; }
     bool lfb(u32 a) const { return pixels && a-video_base<video_size; }
     u32 linear(u32 a) const { return video_slot+(a-video_base); }
     u64 video_maps=0, soft_ram=0;
@@ -73,7 +79,7 @@ struct Memory {
         else if(!flat && a>=0xa0000 && a<0xc0000) {
             if(pixels && a<0xb0000 && bank_offset+a-0xa0000<video_size)
                 changed(video_slot+bank_offset+a-0xa0000,n);
-        } else if(a<ram.size() && !in_slot(a) && !readonly(a)) changed(a,n);
+        } else if(a<ram.size() && !in_shadow(a) && !readonly(a)) changed(mapped_ram(a),n);
     }
     explicit Memory(unsigned mb) : ram(mb << 20), executable(mb << 13) {}
     void code(u32 a,u32 n) {
@@ -107,7 +113,7 @@ struct Memory {
         a = phys(a);
         if (a < ram.size() && (a < 0xa0000 || a >= 0x100000) && (ram[a]&bits)!=bits) {
             ram[a] |= bits;
-            changed(a,1);
+            if(!in_shadow(a)) changed(mapped_ram(a),1);
         }
     }
     // 486 两级 4 KiB 页表. 权限取两级交集, CR0.WP 只改变内核写保护.
@@ -180,17 +186,17 @@ struct Memory {
             // 含写意图的读也不能把只读 ROM 变成可写页.
             bool vga=!flat && a>=0xa0000 && a<0xc0000;
             bool rom=readonly(a);
-            bool regular=a<ram.size() && !in_slot(a) && !vga && !(rom && (status&Write));
+            bool regular=a<ram.size() && !in_shadow(a) && !vga && !(rom && (status&Write));
             if ((status&Mapping) && first==n && (regular || lfb(a))) {
                 ++maps;
-                if(regular) value=a>>12;
+                if(regular) value=mapped_ram(a)>>12;
                 else {
                     ++video_maps;
                     value=linear(a)>>12;
                 }
                 return Mapped;
             }
-            if (a<ram.size() && in_slot(a)) ++soft_ram;
+            if (a<ram.size() && in_shadow(a)) ++soft_ram;
             if (op==Store) {
                 stored(a,first);
                 if(first!=n) stored(b,n-first);

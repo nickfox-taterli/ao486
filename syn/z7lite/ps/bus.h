@@ -29,7 +29,7 @@ struct Bus {
     void beat() {
         dut.ddr_rsp=0;
         if(!delay || --delay>3) return;
-        auto *ptr=ddr->in_slot(address) ? ddr->pixels+(address-Memory::video_slot) : ddr->ram.data()+address;
+        auto *ptr=ddr->in_slot(address) ? ddr->pixels+(address-Memory::video_slot) : ddr->ram.data()+ddr->guest_ram(address);
         if(enables) {
             for(int i=0;i<4;i++) if(enables&(1u<<i)) ptr[i]=u8(word>>(8*i));
             dut.ddr_rsp=2ull<<32;
@@ -47,7 +47,7 @@ struct Bus {
         enables=(req>>62) ? 0 : req&15;
         word=u32(req>>4);
         if(!enables) address&=~15u;
-        if(address>=ddr->ram.size() && !ddr->in_slot(address)) throw std::runtime_error("HP0 越界");
+        if(!ddr->in_slot(address) && ddr->guest_ram(address)>=ddr->ram.size()) throw std::runtime_error("HP0 越界");
         delay=6+(cycles&3);
     }
 #else
