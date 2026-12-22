@@ -81,7 +81,7 @@ func (l *load) read() message {
 
 // 客机页和管理台共用板卡网口, 只转发演示程序提供的三个只读入口.
 var guestPath = regexp.MustCompile("^/(guest/|(probe|block)/[0-9a-fA-F]{8})$")
-var guestClient = http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var guestClient = http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func (m *manager) proxy(w http.ResponseWriter, r *http.Request) {
 	g := m.get()
@@ -210,6 +210,7 @@ func (m *manager) routes() http.Handler {
 	for _, p := range []string{"GET /guest/", "GET /probe/", "GET /block/"} {
 		mux.HandleFunc(p, m.proxy)
 	}
+	mux.HandleFunc("GET /pair/", m.pairPage)
 	mux.Handle("GET /", http.FileServer(http.FS(assets)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -239,6 +240,7 @@ func main() {
 	flag.StringVar(&cfg.windows, "disk", "win95.img", "Windows 95 磁盘名")
 	flag.IntVar(&cfg.cpu, "cpu", 1, "客机绑定的 A9 核, -1 不绑定")
 	flag.IntVar(&cfg.cache, "cache", 32, "TCG 翻译缓存大小, 单位 MiB")
+	flag.BoolVar(&cfg.pair, "pair", false, "在 eth0 接入 PRX100 双机演示")
 	flag.StringVar(&entry, "start", "", "启动项编号")
 	flag.StringVar(&addr, "addr", "127.0.0.1:7010", "管理台监听地址")
 	flag.Parse()
@@ -258,7 +260,14 @@ func main() {
 		log.Print("TCG 桌面快照不可用, 请检查 QEMU 的 ISA VGA 和 qemu-img")
 	}
 	m := &manager{cfg: cfg}
-	srv := http.Server{Addr: addr, Handler: m.routes(), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 20 * time.Second}
+	if cfg.pair {
+		cleanup, err := m.link()
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer cleanup()
+	}
+	srv := http.Server{Addr: addr, Handler: m.routes(), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 65 * time.Second, IdleTimeout: 20 * time.Second}
 	quit, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	if entry != "" {

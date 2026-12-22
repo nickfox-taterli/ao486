@@ -61,6 +61,8 @@ ln -sfnT /usr/share/qemu qemu-a9/share/qemu''')
 def launch(board,args):
     cmd=['./desk-arm','-addr',f'0.0.0.0:{args.port}','-cache',str(args.cache),
          '-disk',args.disk,'-start',args.start]
+    if args.pair:
+        cmd.append('-pair')
     prefix='export PATH="$PWD/qemu-a9/bin:$PATH"' if args.a9 else ''
     if args.a9:
         board.run(f'test -x {HOME}/qemu-a9/bin/qemu-system-i386')
@@ -97,6 +99,7 @@ def main():
     p.add_argument('action',choices=['deploy','start','stop','log'])
     p.add_argument('--port',type=int,default=7010)
     p.add_argument('--cache',type=int,choices=(8,16,32,64,96,128),default=32)
+    p.add_argument('--pair',action='store_true',help='在 eth0 接入 PRX100, 管理台直接提供 /pair/ 页面')
     p.add_argument('--a9',action='store_true',help='使用工作目录里的 qemu-a9, 保留系统自带版本')
     p.add_argument('--start',default='pl-dos',help='例如 pl-net, pl-test 或 tcg-linux')
     p.add_argument('--disk',default='win95.img',help='板上工作目录里的系统盘文件名')

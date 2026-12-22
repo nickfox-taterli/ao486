@@ -65,6 +65,7 @@ function stats(s){
       lines.push(['PL 时钟',(p.hz/1e6).toFixed(2)+' MHz'],['内存通道',p.hp?'HP0':'GP0'],['取指命中',(p.ihit*100/Math.max(1,p.ihit+p.ifill)).toFixed(1)+'%'],
         ['IDE 读 / 写',fmt(p.ide_read)+' / '+fmt(p.ide_write)]);
       if(p.nic)lines.push(['网卡收 / 发',fmt(p.rx)+' / '+fmt(p.tx)]);
+      if(s.pair)lines.push(['双机转发',fmt(s.relays)]);
       if(p.exchanges)lines.push(['PL ↔ PS',fmt(p.exchanges)]);
     }else if(s.cache)lines.push(['翻译缓存',s.cache+' MiB'],['指令集','i486']);
   }
@@ -96,6 +97,7 @@ function update(s){
   text('clock',clock(s.uptime||0));
   $('led').className=s.run?'on':'idle';
   $('guest').hidden=!(s.run&&s.profile?.web&&s.pl?.http);
+  $('pair').hidden=$('guest').hidden||!s.pair;
   if(!s.run){
     $('cover').hidden=false;
     $('cover').querySelector('strong').textContent=s.error?'启动失败':s.id?'本次会话已结束':'控制台已连接';
@@ -182,7 +184,8 @@ async function send(...events){
   sending=true;
   try{
     while(queue.length){
-      const batch=queue.splice(0,48);
+      const combo=queue.findIndex(e=>e.kind==='combo');
+      const batch=queue.splice(0,combo===0?1:combo>0?Math.min(combo,48):48);
       await api('input',{id:state.id,events:batch});
     }
   }catch(e){queue=[];warn(e);}
@@ -192,8 +195,7 @@ function reset(){buttons=0;last=null;touch=null;send({kind:'reset'});}
 for(const el of document.querySelectorAll('[data-key]')){
   el.onclick=()=>{
     screenEl.focus({preventScroll:true});
-    const keys=el.dataset.key.split(' ');
-    send(...keys.map(code=>({kind:'down',code})),...keys.reverse().map(code=>({kind:'up',code})));
+    send({kind:'combo',code:el.dataset.key});
   };
 }
 for(const [name,kind] of [['keydown','down'],['keyup','up']]){

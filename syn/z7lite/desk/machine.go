@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -34,7 +35,7 @@ type config struct {
 	state      string
 	cpu, cache int
 	windows    string
-	snap       bool
+	snap, pair bool
 }
 
 func regular(name string) bool {
@@ -215,6 +216,7 @@ type manager struct {
 	gate    sync.Mutex
 	mu      sync.RWMutex
 	current *guest
+	relays  atomic.Uint64
 }
 
 func (m *manager) get() *guest {
@@ -419,7 +421,7 @@ func tail(path string, n int64) string {
 
 func (m *manager) status() message {
 	g := m.get()
-	res := message{"run": false, "id": int64(0)}
+	res := message{"run": false, "id": int64(0), "pair": m.cfg.pair, "relays": m.relays.Load()}
 	if g == nil {
 		return res
 	}
