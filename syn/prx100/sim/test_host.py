@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout
 from datetime import datetime
 from io import BytesIO, StringIO
+import json
 from pathlib import Path
 import struct
 import tempfile
@@ -15,6 +16,7 @@ import bench
 import capture
 import check_os
 import check_reports
+import check_runs
 import check_win95
 import firmware
 import hdmi_stream
@@ -61,6 +63,40 @@ class HDMI(unittest.TestCase):
                     b"--ffmpeg\r\nContent-length: 4194304\r\n\r\n"):
             with self.assertRaises(IOError):
                 list(hdmi_stream.packets(bytearray(raw)))
+
+
+class Runs(unittest.TestCase):
+    def test_ddr(self):
+        prx = "DDR3 回读通过, 26 个地址探针, 3 x 64 KiB\n"
+        for offset, op in ((0, "写入"), (256, "校验")):
+            prx += "".join(f"已{op} {n} MiB, 用时 {offset+n}.0 s\n" for n in range(16,257,16))
+        check_runs.prx_memory(prx)
+        for change in (prx.replace("校验 128", "校验 129"), prx.replace("384.0", "0.1"), prx[:-3]):
+            with self.assertRaises(ValueError):
+                check_runs.prx_memory(change)
+        z7 = ("PL phase=1 [00100000,08000000) write 30.1 s\n"
+              "PL phase=2 [00100000,08000000) read 33.0 s\n"
+              "PS phase=2 133169152 bytes PASS 4.0 s\n"
+              "PL phase=3 [00000000,00100000) write 0.3 s\n"
+              "PL phase=4 [00000000,00100000) read 0.3 s\n"
+              "PS phase=4 1048576 bytes PASS 0.03 s\n"
+              "DDR + ao486 + ARM 128 MiB, 67.73 s PASS\n")
+        check_runs.z7_memory(z7)
+        for old, new in (("1048576", "1048575"), ("PASS", "FAIL"), ("67.73", "62.73"), ("00000000", "00001000")):
+            with self.assertRaises(ValueError):
+                check_runs.z7_memory(z7.replace(old, new))
+
+    def test_frames(self):
+        start = dict(mbps=100, phy="001cc915", present=1, calibrated=1, enabled=1, link=1, full=1,
+                     tx=0, rx=0, irq_count=0, missed=0, irq=0, bad=3, overrun=0)
+        end = dict(start, tx=9, rx=25, irq_count=20)
+        raw = json.dumps(start)+"\n第 1 轮通过, 共 9 种帧长,\n2 串通过, 每串连续接收 8 个 1514 字节的帧,\n"
+        check_runs.frames(raw+json.dumps(end), 100, 1, 2)
+        for key in ("mbps", "rx", "irq_count", "bad", "missed", "overrun"):
+            wrong = dict(end)
+            wrong[key] += 1
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                check_runs.frames(raw+json.dumps(wrong), 100, 1, 2)
 
 
 class Reports(unittest.TestCase):
