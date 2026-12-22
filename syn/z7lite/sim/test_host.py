@@ -21,6 +21,25 @@ def block(seed):
 
 
 class Reports(unittest.TestCase):
+    def test_vbe(self):
+        from frame import render
+        rgb = [(255,0,0), (0,255,0), (0,0,255)]
+        for bits in (8, 15, 16, 24, 32):
+            buf = struct.pack("<4sIII", b"VBE1", 3, 1, bits)
+            if bits == 8:
+                buf += b''.join(bytes(p) for p in rgb)+bytes(759)+bytes(range(3))
+            elif bits < 24:
+                buf += struct.pack("<HHH", *( (0x7c00,0x3e0,31) if bits == 15 else (0xf800,0x7e0,31) ))
+            else:
+                buf += b''.join(bytes(p[::-1])+bytes(bits//8-3) for p in rgb)
+            image = render(buf).convert('RGB')
+            self.assertEqual([image.getpixel((i,0)) for i in range(3)], rgb)
+            for broken in (buf[:-1], buf+b'\0', buf[:4], buf[:12]+bytes(4)+buf[16:]):
+                with self.assertRaises(ValueError):
+                    render(broken)
+        # 文本显存碰巧以 VBE1 开头时仍要按老快照处理.
+        self.assertEqual(render(b'VBE1'+bytes(262997)).size, (640, 400))
+
     def test_win95(self):
         report = b'''Windows 4.00   build 1111
 CPUID   GeniuneAO486     RAM   32272 KiB

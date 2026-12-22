@@ -1,9 +1,30 @@
 """按客机自己写的 VGA 寄存器和显存还原文本, 16 色平面和 256 色画面."""
+import struct
+
 import numpy as np
 from PIL import Image
 
 
+def render_vbe(data):
+    if len(data) < 16:
+        raise ValueError("缺少 VBE 画面尺寸")
+    width, height, depth = struct.unpack_from('<III', data, 4)
+    modes = {8: 'P', 15: 'BGR;15', 16: 'BGR;16', 24: 'BGR', 32: 'BGRX'}
+    if depth not in modes or not 0 < width <= 1600 or not 0 < height <= 1200:
+        raise ValueError("VBE 模式超出范围")
+    start = 784 if depth == 8 else 16
+    if len(data) != start + width*height*((depth+7)//8):
+        raise ValueError("VBE 快照长度不对")
+    if depth == 8:
+        image = Image.frombytes('P', (width, height), data[start:])
+        image.putpalette(data[16:start])
+        return image
+    return Image.frombytes('RGB', (width, height), data[start:], 'raw', modes[depth])
+
+
 def render(data):
+    if len(data) != 263001 and data[:4] == b'VBE1':
+        return render_vbe(data)
     if len(data) != 263001:
         raise ValueError("VGA 快照长度不对")
     ram = np.frombuffer(data, np.uint8, 262144).reshape(4, 65536)

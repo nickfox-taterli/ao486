@@ -95,7 +95,7 @@ int main(int argc,char **argv) try {
             }
             if(!remote.commands(pc)) break;
             auto now=clock::now();
-            if(!i || now-frame>std::chrono::milliseconds(66)) {
+            if(!i || now-frame>std::chrono::milliseconds(pc.video.vbe.active() ? 125 : 66)) {
                 bool update=!i || now-status>std::chrono::milliseconds(400);
                 remote.snapshot(pc,service,std::chrono::duration<double>(now-start).count(),true,update);
                 if(update) status=now;

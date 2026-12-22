@@ -79,6 +79,21 @@ struct Vbe {
             case 9: if(value+height<=rows()) y=value; break;
         }
     }
+    // 快照只传可见矩形. 先在 PS 消掉滚屏偏移和行尾留白, 浏览器不用猜显卡设置.
+    void frame(std::vector<u8> &buf,const u8 *dac,u8 mask) const {
+        const u32 colors=depth==8 ? 768 : 0, line=width*bytes();
+        const u32 header[]={0x31454256,width,height,depth};
+        buf.resize(sizeof(header)+colors+line*height);
+        memcpy(buf.data(),header,sizeof(header));
+        auto pixels=buf.data()+sizeof(header);
+        for(u32 i=0;i<colors;i++) {
+            u8 v=dac[(i/3&mask)*3+i%3];
+            pixels[i]=(enable&32) ? v : ((v&63)*255+31)/63;
+        }
+        auto row=ram.data()+y*stride()+x*bytes();
+        for(u32 i=0;i<height;i++)
+            memcpy(pixels+colors+i*line,row+i*stride(),line);
+    }
     u8 load(u32 a) const {
         u32 off=a>=base ? a-base : rd*granularity()+(a-0xa0000);
         return off<ram.size() ? ram[off] : 0xff;

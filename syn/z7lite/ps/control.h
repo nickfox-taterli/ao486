@@ -16,6 +16,7 @@ class Control {
     std::string dir;
     int sock=-1, lock=-1;
     u32 changes=~0u;
+    std::vector<u8> visible;
     // 小片子只放得下 32 位计数. ARM 定期取差值, 挂一晚上也不会把命中率算反.
     u64 counters[5]{};
     u64 sample(Service &s,u32 reg) {
@@ -82,7 +83,13 @@ public:
     }
     void snapshot(PC &pc,Service &s,double sec,bool running,bool status) {
         if(sock<0) return;
-        if(changes!=pc.video.changes) {
+        auto &ext=pc.video.vbe;
+        if(changes!=pc.video.changes && ext.active()) {
+            changes=pc.video.changes;
+            ext.frame(visible,pc.video.dac,pc.video.mask);
+            publish("vga",visible.data(),visible.size());
+            publish("text","",0);
+        } else if(changes!=pc.video.changes) {
             changes=pc.video.changes;
             // 帧格式固定, 不把 C++ 结构填充或指针扔进文件里.
             struct Frame {
@@ -114,7 +121,7 @@ public:
             "\"fd_read\":%llu,\"fd_write\":%llu,\"exchanges\":%u,\"cache\":%u,"
             "\"ihit\":%llu,\"dhit\":%llu,\"flush\":%llu,\"video\":%u,"
             "\"hp\":%d,\"maps\":%llu,\"ifill\":%llu,\"dfill\":%llu,\"hp_store\":%llu,"
-            "\"nic\":%d,\"rx\":%llu,\"tx\":%llu,\"drops\":%llu,\"pit_ticks\":%llu,\"http\":%d}\n",
+            "\"nic\":%d,\"rx\":%llu,\"tx\":%llu,\"drops\":%llu,\"pit_ticks\":%llu,\"http\":%d,\"vbe\":%d,\"width\":%u,\"height\":%u,\"bpp\":%u}\n",
             getpid(),running,unsigned(pc.mem.ram.size()>>20),s.hz,
             mode&65535,ip,ax,sp,mode>>16,!!(pc.kbc.mouse_status&32),unsigned(pc.kbc.keys.size()),
             sec,ll(s.polls),ll(s.counts[1]),ll(s.counts[2]),ll(s.counts[3]),ll(s.irqs),ll(pc.mem.faults),
@@ -122,7 +129,7 @@ public:
             ll(sample(s,9)),ll(sample(s,10)),ll(s.purges),pc.video.changes,
             pc.mem.direct,ll(pc.mem.maps),ll(sample(s,11)),ll(sample(s,12)),ll(sample(s,13)),
             pc.nic.link!=nullptr,ll(pc.nic.received),ll(pc.nic.sent),ll(pc.nic.dropped),ll(pc.pit.ticks),
-            pc.http_ready);
+            pc.http_ready,ext.active(),unsigned(ext.width),unsigned(ext.height),unsigned(ext.depth));
         if(len<0 || size_t(len)>=sizeof(buf)) throw std::runtime_error("状态太长");
         publish("status",buf,len);
     }
