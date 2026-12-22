@@ -38,7 +38,8 @@ def command(args):
         return ['./ao486', '--ram',str(args.ram),'--hdd',args.disk,
                 '--vbe','vgabios-vbe.bin','--http',PORT]
     tcg='tcg,thread=single'+(f',tb-size={args.tb}' if args.tb else '')
-    return ['qemu-system-i386','-M','isapc','-accel',tcg,'-cpu','486,-fpu',
+    exe='./qemu-a9/bin/qemu-system-i386' if args.a9 else 'qemu-system-i386'
+    return [exe,'-M','isapc','-accel',tcg,'-cpu','486,-fpu',
             '-m',str(args.ram),'-display','none','-monitor','none','-serial','none',
             '-qmp',f'unix:{D}/timing.qmp,server=on,wait=off','-no-reboot',
             '-vga','none','-device','isa-vga,vgamem_mb=8','-debugcon','stdio',
@@ -115,9 +116,12 @@ if __name__=='__main__':
     parser.add_argument('cpu',choices=['pl','tcg'])
     parser.add_argument('--disk',default='race.img')
     parser.add_argument('--ram',type=int,default=128)
+    parser.add_argument('--a9',action='store_true',help='使用单独构建的 A9 版 QEMU')
     parser.add_argument('--tb',type=int,choices=(0,8,16,32,64,96,128),default=0,
                         help='TCG 翻译缓存的 MiB 数, 0 采用默认值')
     args=parser.parse_args()
+    if args.cpu=='pl' and (args.a9 or args.tb):
+        parser.error('只有 TCG 能选择 QEMU 和翻译缓存')
     if not 8<=args.ram<=128 or not re.fullmatch('[0-9A-Za-z._-]+',args.disk):
         parser.error('请用工作目录的镜像, 内存范围 8 到 128 MiB')
     run(args)
