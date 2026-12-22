@@ -16,7 +16,7 @@ sys.path.pop(0)
 
 # 在板上读串口并取单调时钟. 主机收 SSH 结果的延迟不会算进 486 的成绩.
 MEASURE = r"""
-import hashlib, json, os, platform, select, subprocess, sys, time
+import hashlib, json, os, platform, select, shutil, subprocess, sys, time
 from pathlib import Path
 
 disk='compare.img'
@@ -28,7 +28,10 @@ args={
         '-boot','c','-vga','none','-device','isa-vga,vgamem_mb=8',
         '-drive','file='+disk+',if=ide,format=raw,snapshot=on']
 }
+if int(sys.argv[2]):
+    args['tcg'][args['tcg'].index('tcg,thread=single')]+=f',tb-size={sys.argv[2]}'
 out=dict(machine=platform.machine(),sha256=hashlib.sha256(Path(disk).read_bytes()).hexdigest(),
+         emulator=shutil.which('qemu-system-i386'),
          qemu=subprocess.check_output(['qemu-system-i386','--version'],text=True).splitlines()[0],
          args=args, runs=[])
 for i in range(int(sys.argv[1])):
@@ -101,6 +104,8 @@ def main():
     p.add_argument('--board',default=os.getenv('Z7_BOARD','root@z7lite'))
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--repeat',type=int,choices=range(1,11),default=3)
+    p.add_argument('--cache',type=int,choices=(0,8,16,32,64,96,128),default=0,help='TCG 翻译缓存的 MiB 数, 0 跟随 QEMU')
+    p.add_argument('--a9',action='store_true',help='选用工作目录下的 qemu-a9 版')
     p.add_argument('--replay',action='store_true')
     opt = p.parse_args()
     disk = BUILD/'compare.img'
@@ -110,12 +115,13 @@ def main():
         record = json.loads(path.read_bytes())
     else:
         b = Board(opt.board)
-        if not b.check()['hp'] or b.run('command -v qemu-system-i386',False) is None:
+        prefix=f'test -x {HOME}/qemu-a9/qemu-system-i386 && export PATH={HOME}/qemu-a9:$PATH && ' if opt.a9 else ''
+        if not b.check()['hp'] or b.run(prefix+'command -v qemu-system-i386',False) is None:
             raise SystemExit('需要 HP0 位流和板上 qemu-system-x86')
         b.stop()
         b.copy(disk)
         opt.out.mkdir(parents=True,exist_ok=True)
-        raw = subprocess.check_output(b.ssh+[f'cd {HOME} && taskset -c 0 python3 - {opt.repeat}'],
+        raw = subprocess.check_output(b.ssh+[f'cd {HOME} && {prefix}taskset -c 0 python3 - {opt.repeat} {opt.cache}'],
                                       input=MEASURE.encode(),timeout=90*opt.repeat)
         record = json.loads(raw)
         path.write_text(json.dumps(record, indent=2)+'\n')
