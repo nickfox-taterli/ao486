@@ -99,7 +99,7 @@ def prx(args):
         # 除了上传和调试, 硬盘都由 PL 自己处理.
         with Board(args.serial, 0) as conn:
             pcctl.boot(conn, ram=args.ram, floppy=None, volume=args.volume,
-                       reuse=args.reuse, ethernet=True, verify=not args.reuse)
+                       reuse=args.reuse, ethernet=True, verify=not args.reuse, upload_nic=args.upload_nic)
             prx_ready(conn, args)
         yield None
         return
@@ -246,6 +246,7 @@ def main():
     disk = p.add_mutually_exclusive_group()
     disk.add_argument("--prx-hdd", type=Path, help="本机上装好 PRXPAIR 的 Win95 硬盘, 写入留在内存里")
     disk.add_argument("--prx-packed", type=Path, help="已打包的 Win95 硬盘, 上传后不再需要供盘进程")
+    p.add_argument("--upload-nic", metavar="IFACE", help="用主机上这个网口传压缩盘")
     p.add_argument("--reuse", action="store_true", help="保留 PRX100 的已加载压缩盘, 跳过下载位流")
     p.add_argument("--count", type=int, default=5, help="端口测试轮数, 每轮 1024 次")
     p.add_argument("--out", type=Path, default=BUILD/"pair-check")
@@ -257,6 +258,10 @@ def main():
     mode.add_argument("--hdd", help="改从 Z7 上已配置好网页服务的系统盘启动")
     p.add_argument("--check-only", action="store_true", help="验收结束后关闭临时转发")
     a = p.parse_args()
+    if a.upload_nic and (not a.prx_packed or a.reuse):
+        p.error("--upload-nic 和 --prx-packed 一起用, 不能同时复用 DDR")
+    if a.upload_nic:
+        socket.if_nametoindex(a.upload_nic)
     if a.reuse:
         if not a.prx_packed:
             p.error("--reuse 需要 --prx-packed")

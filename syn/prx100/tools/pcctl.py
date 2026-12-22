@@ -9,6 +9,7 @@ import time
 import bzboot
 import ide_host
 import packed
+import net_load
 import wire
 from board import Board
 from inputs import keyboard, mouse, text_keys
@@ -70,12 +71,16 @@ def upload(board, path, address, verify, cleared=False, offset=0):
 
 
 def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=False,
-         payloads=(), ethernet=False, volume=None, reuse=False):
+         payloads=(), ethernet=False, volume=None, reuse=False, upload_nic=None):
     if not board.status() & 1:
         raise RuntimeError("DDR 还没校准")
     hz = board.register(0) >> 32
     if not 10000000 <= hz <= 100000000:
         raise RuntimeError("请先下载整机位流")
+    if upload_nic:
+        if reuse or volume is None:
+            raise ValueError("网口加载需要 --packed, 不能同时复用 DDR")
+        net_load.preflight(board, upload_nic)
     if reuse and volume is None:
         raise ValueError("只有压缩盘支持复用")
     if volume is not None and (hdd or remote or chs or volume.ram != ram):
@@ -117,7 +122,10 @@ def boot(board, ram=32, floppy=FLOPPY, hdd=None, chs=None, remote=False, verify=
         else:
             # 最后才写盘头. 中途掉线时, 复用检查能认出没传完的盘.
             board.write(volume.base, bytes(16))
-            upload(board, volume.path, volume.base, verify, offset=packed.PAGE)
+            if upload_nic:
+                net_load.upload(board, upload_nic, volume, verify)
+            else:
+                upload(board, volume.path, volume.base, verify, offset=packed.PAGE)
             board.write(volume.base, volume.header)
             if board.read(volume.base, packed.PAGE) != volume.header:
                 raise IOError("压缩盘头回读不一致")
@@ -192,6 +200,7 @@ def main():
     drive = start.add_mutually_exclusive_group()
     drive.add_argument("--hdd", type=Path, help="原始 IDE 硬盘镜像, 默认从硬盘启动")
     drive.add_argument("--packed", type=Path, help="把打包好的 IDE 盘加载到 DDR, 运行时由 PL 解压")
+    start.add_argument("--upload-nic", metavar="IFACE", help="从指定网口快速传压缩盘, 需 AF_PACKET")
     start.add_argument("--reuse", action="store_true", help="沿用 DDR 里的同一压缩盘和客机写入")
     save = sub.add_parser("save", help="客机关机后把压缩盘的写入合并到一份新镜像")
     save.add_argument("volume", type=Path, help="原来的压缩盘")
@@ -217,6 +226,8 @@ def main():
     args = parser.parse_args()
     payloads = []
     if args.action == "boot":
+        if args.upload_nic and (not args.packed or args.reuse):
+            parser.error("--upload-nic 和 --packed 一起用, 不能同时复用 DDR")
         if args.reuse and not args.packed:
             parser.error("--reuse 需要 --packed")
         volume = packed.Volume(args.packed) if args.packed else None
@@ -248,7 +259,8 @@ def main():
                     ide_host.serve(board, ide_host.Drive(file, math.prod(chs)), args.socket)
             else:
                 boot(board, args.ram, floppy, args.hdd, args.chs, verify=args.verify,
-                     payloads=payloads, ethernet=args.ethernet, volume=volume, reuse=args.reuse)
+                     payloads=payloads, ethernet=args.ethernet, volume=volume, reuse=args.reuse,
+                     upload_nic=args.upload_nic)
         elif args.action == "save":
             pages = packed.Volume(args.volume).save(board, args.dest)
             print(f"取回 {pages} 页, 已另存 {args.dest}, {args.dest.stat().st_size} 字节")

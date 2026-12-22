@@ -22,6 +22,7 @@ import firmware
 import hdmi_stream
 import inputs
 import ide_host
+import net_load
 import packed
 import pcctl
 import view
@@ -176,6 +177,81 @@ class Dummy:
 
     def read(self, addr, length):
         return self.mem.get(addr, bytes(length))
+
+
+class NetLoad(unittest.TestCase):
+    def setUp(self):
+        self.dev = Mock()
+        self.dev.register.side_effect = self.register
+        self.sock = Mock()
+        self.sock.send.side_effect = self.send
+        self.host = bytes.fromhex("abcd12345678")
+        self.data = bytes(i%251 for i in range(11*1024))
+        self.ptr, self.limit = 0, 0
+        self.drop = True
+        self.readback = False
+        self.aborted = False
+        self.ignored = 0
+        self.fault = 0
+
+    def register(self, idx, val=None):
+        self.assertEqual(idx, 16)
+        if val == 0:
+            self.aborted = True
+            self.ptr = self.limit
+            return
+        if val is not None:
+            self.assertEqual(val >> 80, int.from_bytes(self.host,"little"))
+            self.token = val>>48 & 0xffffffff
+            self.assertNotEqual(self.token, 0)
+            self.ptr, self.limit = val & 0xffffff, val>>24 & 0x7fffff
+            self.readback = val>>47 & 1
+            self.assertEqual((self.ptr,self.limit),(8,19))
+            return
+        return (net_load.MAGIC<<88 | self.fault<<80 | self.readback<<73 | (self.ptr<self.limit)<<72 |
+                self.ignored<<48 | self.limit<<24 | self.ptr)
+
+    def send(self, packet):
+        self.assertEqual(len(packet), 1056)
+        self.assertEqual(packet[:16], bytes.fromhex("024860010042")+self.host+b"\x88\xb5AO")
+        token, index = struct.unpack_from("<II", packet, 16)
+        self.assertEqual(token, self.token)
+        self.assertEqual(packet[24:32], b"P4KLOAD1")
+        self.assertEqual(packet[32:], self.data[(index-8)*1024:(index-7)*1024])
+        self.assertLess(index, self.ptr+6)
+        if self.drop and index == 12:
+            self.drop = False
+        elif self.ptr == index:
+            self.ptr += 1
+        else:
+            self.ignored += 1
+        return len(packet)
+
+    def test_retry(self):
+        result = net_load.transfer(self.dev, self.sock, self.host, self.data, 8192, True)
+        self.assertEqual(self.ptr, 19)
+        self.assertTrue(self.readback)
+        self.assertFalse(self.aborted)
+        self.assertEqual(result["retries"], 1)
+        self.assertEqual(result["extra"], self.ignored+1)
+        self.assertEqual(result["packets"], 11+result["extra"])
+
+    def test_cancel(self):
+        self.sock.send.side_effect = KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):
+            net_load.transfer(self.dev, self.sock, self.host, self.data, 8192, False)
+        self.assertFalse(self.readback)
+        self.assertTrue(self.aborted)
+
+    def test_invalid(self):
+        for offset in (-1024,1,firmware.FD_BASE-1024):
+            with self.assertRaises(ValueError):
+                net_load.transfer(self.dev, self.sock, self.host, self.data, offset, False)
+        self.dev.register.assert_not_called()
+        self.fault = 2
+        with self.assertRaisesRegex(IOError, "回读"):
+            net_load.transfer(self.dev, self.sock, self.host, self.data, 8192, True)
+        self.sock.send.assert_not_called()
 
 
 class PackedBoard(Dummy):
