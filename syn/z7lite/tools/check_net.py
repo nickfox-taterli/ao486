@@ -139,7 +139,7 @@ def verify(obj, data, system=None):
               f"HTTP 往返中位数 {statistics.median(rtt):.3f} ms, 共 {len(rows)*1000/sum(rtt):.2f} 次/秒")
 
 
-def check(port, console, out, count, system=None, probe=None):
+def check(port, console, out, count, system=None, probe=None, seeds=None):
     status = console.status()
     if probe and not status.get('gp0'):
         raise RuntimeError('--probe 需要连接了 GP0 的 TCG 网页客机')
@@ -150,7 +150,7 @@ def check(port, console, out, count, system=None, probe=None):
     print('客机主页',len(doc),'字节',flush=True)
     results, times = [], []
     for i in range(count):
-        seed = (0,0xffffffff)[i] if i<2 else time.time_ns() & 0xffffffff
+        seed = (0,0xffffffff)[i] if i<2 else seeds[i] if seeds is not None else time.time_ns() & 0xffffffff
         t=time.monotonic()
         raw=get(port,f'/probe/{seed:08x}')
         times.append(round((time.monotonic()-t)*1000,4))

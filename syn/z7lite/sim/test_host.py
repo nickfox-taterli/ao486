@@ -1,6 +1,7 @@
 """不接板也能检查控制台, 磁盘和网络验收工具."""
 from contextlib import redirect_stdout
 import io
+import json
 from pathlib import Path
 import socket
 import struct
@@ -10,6 +11,7 @@ from unittest.mock import Mock
 import zlib
 
 import check_net
+import compare_net
 import check_win95
 from ctl import CODES, Console, event, chord
 from run import Board
@@ -109,6 +111,49 @@ Result   PASS'''
                     dict(rtt_ms=[-.5,18]), dict(rtt_ms=[21.5]), dict(rtt_ms=[12,0])):
             with self.subTest(bad=bad), self.assertRaises(ValueError), redirect_stdout(io.StringIO()):
                 check_net.verify(dict(obj,**bad),data)
+
+    def test_services(self):
+        run=dict(count=3,modes=['net'],repeat=2,sessions=[11,12,13,14])
+        self.assertEqual([c for _,_,c,_ in compare_net.schedule(run)],['pl','tcg','tcg','pl'])
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/'run.json').write_text(json.dumps(run))
+            for session,(_,_,cpu,name) in zip(run['sessions'],compare_net.schedule(run)):
+                path=root/name
+                path.mkdir()
+                tv=cpu=='tcg'
+                before=dict(pid=session,run=True,http=1,nic=1,hz=55555555,ram=128,hp=1,rx=1,
+                            tx=7,exchanges=9,drops=0,full=0,gp0=tv)
+                after=dict(before,rx=90,tx=49,exchanges=3081)
+                probes=[dict(machine='i486',vendor='GenuineIntel' if tv else 'GeniuneAO486',
+                             system='Linux',ok=True,count=1024,request=j,ms=3,seed=seed,answer=ans)
+                        for j,(seed,ans) in enumerate([('00000000','a67718b9'),
+                            ('ffffffff','155512b9'),('00000000','a67718b9')])]
+                obj=dict(before=before,after=after,probes=probes,rtt_ms=[35,15,20],block_seconds=.4)
+                if tv:
+                    obj['hardware']=[dict(hp=1,run=0,ports=1,http=1,hz=s['hz'],exchanges=s['exchanges'])
+                                     for s in (before,after)]
+                status=dict(run=True,pid=session,id=session,cache=64,board=dict(arch='arm'),
+                            profile=dict(id=cpu+'-net'),uptime=36)
+                (path/'session.json').write_text(json.dumps(dict(status=status,seconds=17)))
+                (path/'network.json').write_text(json.dumps(obj))
+                (path/'block.bin').write_bytes(block(0))
+            result=compare_net.verify(root)
+            self.assertEqual(result['tcg-net']['p99_ms'],35)
+            self.assertEqual(result['pl-net']['http_ms'],20)
+            self.assertEqual(result['tcg-net']['n'],6)
+            run['sessions']=[11,12,12,14]
+            (root/'run.json').write_text(json.dumps(run))
+            with self.assertRaises(ValueError):
+                compare_net.verify(root)
+            # 单独改最后一组, 运算结果和数据块仍然自洽, 也要发现两边拿到的输入不同.
+            run['sessions']=[11,12,13,14]
+            (root/'run.json').write_text(json.dumps(run))
+            obj['probes'][2].update(seed='ffffffff',answer='155512b9')
+            (path/'network.json').write_text(json.dumps(obj))
+            (path/'block.bin').write_bytes(block(0xffffffff))
+            with self.assertRaisesRegex(ValueError,'测试输入不同'):
+                compare_net.verify(root)
 
     def test_partition(self):
         with TemporaryDirectory() as root:
