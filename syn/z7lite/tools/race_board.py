@@ -58,6 +58,19 @@ def command(args):
 
 def run(args):
     D.mkdir(exist_ok=True)
+    # 先拿锁再清旧记录. 两个计时程序共用端口和 QMP, 晚来的一方不能动前一轮的文件.
+    import fcntl
+    with (D/'win95.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit('板上已有 Windows 95 计时在跑, 等它结束再试') from None
+        for name in ('race.log','race.json','race.ppm','race.vga'):
+            (D/name).unlink(missing_ok=True)
+        measure(args)
+
+
+def measure(args):
     cmd=['taskset','-c','1']+command(args)
     print(cmd, flush=True)
     monitor=D/'timing.qmp'

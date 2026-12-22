@@ -42,13 +42,13 @@ def trial(b,cpu,run,folder):
             args.append('--a9')
     folder.mkdir(parents=True,exist_ok=True)
     # SSH 来回耗时单列在外, 板上程序用自己的单调时钟标记每行 E9.
-    test=f'cd {HOME} && mkdir -p {D} && rm -f {D}/race.* && taskset -c 0 {shlex.join(args)}'
+    test=f'cd {HOME} && taskset -c 0 {shlex.join(args)}'
     result=subprocess.run(b.ssh+[test],capture_output=True,timeout=550)
     (folder/'timing.log').write_bytes(result.stdout+result.stderr)
+    if result.returncode:
+        raise RuntimeError((result.stdout+result.stderr)[-1600:].decode(errors='replace'))
     for file in ('race.log','race.json'):
         (folder/file).write_bytes(subprocess.check_output(b.ssh+['cat '+str(D/file)]))
-    if result.returncode:
-        raise RuntimeError((result.stdout+result.stderr)[-1024:])
     ext='vga' if cpu=='pl' else 'ppm'
     raw=subprocess.check_output(b.ssh+['cat '+str(D/('race.'+ext))])
     (folder/'original.xz').write_bytes(lzma.compress(raw,preset=2))
