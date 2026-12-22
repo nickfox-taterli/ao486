@@ -28,6 +28,9 @@ module pc #(
     input wire net_irq,
     input wire [127:0] net_phy, net_stats, net_debug,
 `endif
+`ifdef PRX_PACKED
+    output wire load_allowed,
+`endif
     output wire bars, running,
     output wire [2:0] indicators
 );
@@ -244,6 +247,9 @@ module pc #(
     reg [23:0] clear_left = 0;
     reg host_reply = 0;
     reg [127:0] host_line;
+`ifdef PRX_PACKED
+    assign load_allowed = control == 0 && clear_left == 0 && owner == NONE && !host_reply;
+`endif
     always @(posedge clk) begin
         // 只给管理口加一拍. 先把 DDR 应答锁到 PC 域, 再跟寄存器和启动状态选通.
         // 回包时请求还没撤掉, 这拍不能把同一条命令再发一次.

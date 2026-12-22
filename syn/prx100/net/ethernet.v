@@ -21,6 +21,12 @@ module prx_ethernet #(
     input wire [8:0] test_data,
     output wire [127:0] phy, stats, debug,
 
+`ifdef PRX_PACKED
+    input wire loading, load_pop,
+    input wire [10:0] load_addr,
+    output wire load_ready,
+    output wire [7:0] load_byte,
+`endif
     input wire eth_rxc, eth_rx_ctl,
     input wire [3:0] eth_rxd,
     output wire eth_txc, eth_tx_ctl,
@@ -87,6 +93,10 @@ module prx_ethernet #(
                   4'd0, enabled, irq, ready[1], present, answer};
     prx_adapter #(.STARTUP(STARTUP)) card (
         .clk(clk), .rst_n(enabled), .boot(boot), .boot_addr(boot_addr), .boot_data(boot_data),
+`ifdef PRX_PACKED
+        .loading(loading), .load_pop(load_pop), .load_addr(load_addr),
+        .load_ready(load_ready), .load_byte(load_byte),
+`endif
         .port(probe ? test_addr : port),
         .rd(probe ? test_data[8] : rd), .wr(probe ? !test_data[8] : wr),
         .wdata(probe ? test_data[7:0] : wdata), .rdata(rdata), .irq(irq),

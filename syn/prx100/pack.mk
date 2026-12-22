@@ -32,7 +32,14 @@ audit-packed: build/packed/prx100.bit
 	python3 tools/check_reports.py build/packed --divider $(PC_DIV)
 
 PACK_DEFS = -DPRX_PACKED -DPRX_ETHERNET $(PC_DEFS)
-test-packed: test-unpack test-packed-disk
+.PHONY: test-net-load
+test-net-load:
+	mkdir -p build
+	iverilog -g2012 -DPRX_PACKED -s net_load_tb -o build/load_tb sim/net_load_tb.sv \
+		net/adapter.v net/packet_ram.v net/ne2000.v net/mac.v pack/net_load.v
+	vvp build/load_tb
+
+test-packed: test-unpack test-packed-disk test-net-load
 	PYTHONPATH=tools python3 -S sim/test_packed.py
 	iverilog -g2012 -s disk_engine_tb -Pdisk_engine_tb.LINE_BITS=28 -o build/wide_tb pc/disk_engine.v sim/disk_engine_tb.v
 	vvp build/wide_tb

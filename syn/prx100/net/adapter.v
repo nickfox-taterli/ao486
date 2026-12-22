@@ -13,6 +13,12 @@ module prx_adapter #(
     output wire [127:0] stats, debug,
     output wire [15:0] good, bad, overrun,
 
+`ifdef PRX_PACKED
+    input wire loading, load_pop,
+    input wire [10:0] load_addr,
+    output wire load_ready,
+    output wire [7:0] load_byte,
+`endif
     input wire net_clk,
     input wire [7:0] rx_byte,
     input wire rx_step, rx_valid, rx_error,
@@ -25,8 +31,20 @@ module prx_adapter #(
     wire isa_wr, dma_wr, save, tx_write, tx_start, loopback, tx_done, rx_ready, rx_pop;
     wire [10:0] tx_addr, tx_length, rx_addr;
     // 解压完成前不让收包端改启动 ROM. 开始接收前先让复位条件在源端稳定一拍.
+`ifdef PRX_PACKED
+    // 装盘时 NIC 一直复位. 只借走收包槽的读口, 不碰发送缓存.
+    wire borrow = loading;
+    wire pop = borrow ? load_pop : rx_pop;
+    wire [10:0] index = borrow ? load_addr : rx_addr;
+    assign load_ready = rx_ready;
+    assign load_byte = rx_data;
+`else
+    wire borrow = 1'b0;
+    wire pop = rx_pop;
+    wire [10:0] index = rx_addr;
+`endif
     reg hold_rx = 1;
-    always @(posedge clk) hold_rx <= !rst_n || boot;
+    always @(posedge clk) hold_rx <= (!rst_n && !borrow) || boot;
     (* ASYNC_REG = "TRUE" *) reg [1:0] held = 3;
     always @(posedge net_clk) held <= {held[0], hold_rx};
 
@@ -51,7 +69,7 @@ module prx_adapter #(
     prx_mac mac (
         .clk(clk), .tx_write(tx_write), .tx_addr(tx_addr), .tx_data(tx_data),
         .tx_length(tx_length), .tx_start(tx_start), .loopback(loopback), .tx_done(tx_done),
-        .rx_ready(rx_ready), .rx_pop(rx_pop), .rx_addr(rx_addr), .frame_addr(frame_addr),
+        .rx_ready(rx_ready), .rx_pop(pop), .rx_addr(index), .frame_addr(frame_addr),
         .save(save), .save_addr(save_addr), .save_data(save_data),
         .good(good), .bad(bad), .overrun(overrun),
         .net_clk(net_clk), .rx_byte(rx_byte), .rx_step(rx_step), .rx_valid(rx_valid && !held[1]),
