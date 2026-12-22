@@ -39,7 +39,7 @@ def sums(root):
               PRX/"build/packed/prx100.bit", Z7/"build/hp/hp.bin.swap", Z7/"build/pc/pc.bin.swap",
               Z7/"build/desk-arm", Z7/"build/board/ao486", Z7/"build/qemu-a9/qemu-system-i386",
               Z7/"build/board/pio", Z7/"build/board/pio.rom", Z7/"build/compare.img", Z7/"build/smc.img",
-              Z7/"build/race.exe", Z7/"build/mandel.exe", Z7/"build/coop.exe", Z7/"build/burst.img", Z7/"build/move.img",
+              Z7/"build/race.exe", Z7/"build/dense.exe", Z7/"build/mandel.exe", Z7/"build/coop.exe", Z7/"build/burst.img", Z7/"build/move.img",
               Z7/"desk/mandel.json", Z7/"desk/examples/queens.c", Z7/"build/lab.cpio.gz", Z7/"build/lab-128.az7")
     if not seen.issuperset(needed):
         raise ValueError("清单里缺少位流, 启动文件或测试程序")
@@ -179,6 +179,7 @@ def performance(hz,images):
         return json.loads((root/name).read_bytes())
     bench=data("bench/runs.json")
     win=data("win95/run.json")
+    dense=data("dense/run.json")
     drawing=data("mandel/run.json")
     coop=data("coop/run.json")
     net=data("net/summary.json")
@@ -186,14 +187,19 @@ def performance(hz,images):
     if (bench["before"]!=hashes or any(win["before"]["hashes"][k]!=v for k,v in hashes.items()) or
         smc["binary"]!=hashes["tcg"] or not smc["a9"] or not win["a9"] or not win["vbe_hp"]):
         raise ValueError("板上运行的程序和发布程序不同")
-    if (win.get("mandel") or drawing.get("coop") or not coop.get("coop") or
-        len({r["before"]["hashes"]["disk"] for r in (win,drawing,coop)})!=3):
-        raise ValueError("Win95 分项, 独立和协同渲染没有分开")
-    for run in (drawing,coop):
+    if (win.get("mandel") or dense.get("coop") or drawing.get("coop") or not coop.get("coop") or
+        len({r["before"]["hashes"]["disk"] for r in (win,dense,drawing,coop)})!=4):
+        raise ValueError("Win95 分项, 逐步计算, 重复检测和协同渲染没有分开")
+    for group,run in (('dense',dense),('mandel',drawing),('coop',coop)):
         if (not run.get("mandel") or run["repeat"]<3 or
             any(run[k]!=win[k] for k in ("a9","vbe_hp","tb")) or run["hw"]["hz"]!=hz["hp"] or
             any(run["before"]["hashes"][k]!=v for k,v in hashes.items())):
             raise ValueError("Win95 分形与分项测试的程序, 硬件参数或轮数不对")
+        for cpu in ("pl","tcg"):
+            for i in range(1,run["repeat"]+1):
+                raw=(root/group/f"{cpu}-{i}/race.log").read_bytes()
+                if raw.splitlines().count(b"ORBIT 32")!=int(group=="mandel"):
+                    raise ValueError(f"{group} 第 {i} 次 {cpu} 的纯 CPU 重复检测回执不对")
     for record in ("burst.json","move.json"):
         if data(record)["before"]["binary"]!=hashes["tcg"]:
             raise ValueError(f"{record} 实板传输测试使用的程序与发布程序不同")
@@ -272,27 +278,30 @@ def performance(hz,images):
     tool(Z7/"tools/check_smc.py","--replay",root/"smc.json")
     print(tool(Z7/"tools/check_burst.py","--a9","--compare","--replay",root/"burst.json")[-1])
     print(tool(Z7/"tools/check_burst.py","--a9","--compare","--memory","--replay",root/"move.json")[-1])
-    for name,script in (("bench","compare"),("win95","compare_win95"),("mandel","compare_win95"),
+    for name,script in (("bench","compare"),("win95","compare_win95"),("dense","compare_win95"),
+                        ("mandel","compare_win95"),
                         ("coop","compare_win95"),("net","compare_net")):
-        opts=["--raw-only"] if name in ("win95","mandel","coop") else []
+        opts=["--raw-only"] if name in ("win95","dense","mandel","coop") else []
         tool(Z7/"tools"/(script+".py"),"--replay","--out",root/name,*opts)
     for cpu in ("pl","tcg"):
         b=data("bench/summary.json")[cpu]
         w=data("win95/summary.json")[cpu]
+        full=data("dense/summary.json")[cpu]
         draw=data("mandel/summary.json")[cpu]
         mix=data("coop/summary.json")[cpu]
-        if cpu=="tcg" and any(len(x["jit"])!=r["repeat"] for x,r in ((w,win),(draw,drawing),(mix,coop))):
+        if cpu=="tcg" and any(len(x["jit"])!=r["repeat"] for x,r in ((w,win),(full,dense),(draw,drawing),(mix,coop))):
             raise ValueError("没有每次启动后的翻译块统计")
         if any(net[cpu+"-"+mode]["n"]<96 for mode in ("net","www")):
             raise ValueError("Linux 或 Win95 网页样本不足")
         print(f"{cpu} 实板基准 {b['wall_s']:.3f} s, Win95 启动 {w['boot_s']:.3f} s, "
-              f"含测试 {w['ready_s']:.3f} s, 另测渲染 {draw['draw_s']:.3f} s, 从开机到画完 {draw['ready_s']:.3f} s, "
+              f"含测试 {w['ready_s']:.3f} s, 逐步渲染 {full['draw_s']:.3f} s, 重复检测 {draw['draw_s']:.3f} s, 从开机到画完 {draw['ready_s']:.3f} s, "
               f"协同 {mix['draw_s']:.3f} s, 从开机到画完 {mix['ready_s']:.3f} s")
     if images:
         for script,args in (
             ("compare_win95",["--replay","--out",root/"win95"]),
             ("compare_desktop",["--replay","--out",root/"desktop"]),
             ("check_resume",["--replay",root/"resume"]),
+            ("compare_win95",["--replay","--out",root/"dense"]),
             ("compare_win95",["--replay","--out",root/"mandel"]),
             ("compare_win95",["--replay","--out",root/"coop"]),
         ):
