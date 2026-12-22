@@ -11,10 +11,9 @@ from check_race import raw_rgb
 from race_board import DRAW_MARKS, ROW_MARKS
 
 # 主机用 sim/mandel.py 的整数除法逐像素得到, 也和单独编译的 C 版本对过.
-STEPS=(35669,101891,423595,896608,1592868,3354680,5379810,7685034,
-       10221868,13422550,16991217,20759893,24528365,28094676,31296536,33834997,
-       36139704,38164690,39927540,40622892,41096349,41421869,41488014,41523655)
-RGB='4bb5df65d5c74bff29ebe9f0799719684a166ad710f44d7dc2c0d5b29d1b947f'
+REFERENCE=json.loads((Path(__file__).resolve().parents[1]/'desk/mandel.json').read_bytes())
+STEPS=REFERENCE['steps']
+RGB=REFERENCE['rgb']
 
 
 def check_pixels(rgb,x,y):

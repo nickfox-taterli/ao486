@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """独立算出 Win95 定点渲染的颜色和步数. 对照主机 C 程序用的同一组测试向量."""
 from hashlib import sha256
+from pathlib import Path
+import json
 import subprocess
 import sys
 
@@ -41,4 +43,7 @@ if __name__=='__main__':
     proc=subprocess.run([sys.argv[1]],capture_output=True,check=True)
     if pixels!=proc.stdout or steps!=list(map(int,proc.stderr.split())):
         raise ValueError('Python 和 C 的定点图像或累计迭代步数不符')
+    result=dict(steps=steps,rgb=sha256(pixels).hexdigest())
+    if result!=json.loads((Path(__file__).resolve().parents[1]/'desk/mandel.json').read_bytes()):
+        raise ValueError('管理台的步数或颜色摘要不对')
     print('Mandelbrot',steps,sha256(pixels).hexdigest())

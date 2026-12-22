@@ -318,7 +318,7 @@ build/mandel-host: sim/mandel.c guest/mandel.h
 
 .PHONY: desk test-desk
 desk: build/desk-arm
-build/desk-arm: Makefile $(wildcard desk/*.go desk/*.js desk/*.css desk/*.html) desk/go.mod
+build/desk-arm: Makefile $(wildcard desk/*.go desk/*.js desk/*.css desk/*.html desk/*.json) desk/go.mod
 	mkdir -p build
 	cd desk && CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -buildvcs=false -ldflags="-s -w" -o ../$@ .
 
