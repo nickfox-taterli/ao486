@@ -24,6 +24,15 @@ ROOT = PRX.parents[1]
 TESTS = ROOT/"tests"
 
 
+def file_digest(path):
+    # Linux 源包比运行时大得多. 边读边算, 内存里最多留一个块.
+    value=hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda:f.read(1024*1024),b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
 def sums(root):
     # 对照压缩包自带的文件清单. 本地后来生成的文件不参与.
     seen = set()
@@ -32,7 +41,7 @@ def sums(root):
         file = (root/name).resolve()
         if not file.is_relative_to(root) or file in seen or not file.is_file():
             raise ValueError(f"文件缺失, 位置不对或清单重复, {name}")
-        if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+        if file_digest(file) != digest:
             raise ValueError(f"校验和不同, {name}")
         seen.add(file)
     needed = (ROOT/"results.html", PRX/"build/prx100.bit", PRX/"build/wire/prx100.bit", PRX/"build/wire-probe/probe.bit",
@@ -40,7 +49,11 @@ def sums(root):
               Z7/"build/desk-arm", Z7/"build/board/ao486", Z7/"build/qemu-a9/qemu-system-i386",
               Z7/"build/board/pio", Z7/"build/board/pio.rom", Z7/"build/compare.img", Z7/"build/smc.img",
               Z7/"build/race.exe", Z7/"build/dense.exe", Z7/"build/mandel.exe", Z7/"build/coop.exe", Z7/"build/burst.img", Z7/"build/move.img",
-              Z7/"desk/mandel.json", Z7/"desk/examples/queens.c", Z7/"build/lab.cpio.gz", Z7/"build/lab-128.az7")
+              Z7/"desk/mandel.json", Z7/"desk/examples/queens.c", Z7/"build/lab.cpio.gz", Z7/"build/lab-128.az7",
+              PRX/"tools/rebuild_linux.sh", PRX/"build/linux/linux-5.15.180.tar.xz",
+              PRX/"build/linux/musl-1.2.5.tar.gz", PRX/"build/linux/busybox-1.37.0.tar.bz2",
+              Z7/"build/tcg/src/qemu_10.0.13+ds.orig.tar.xz",
+              Z7/"build/lab/src/tcc_0.9.27+git20200814.62c30a4a.orig.tar.bz2")
     if not seen.issuperset(needed):
         raise ValueError("清单里缺少位流, 启动文件或测试程序")
     print(f"SHA-256 核对了 {len(seen)} 个文件")
