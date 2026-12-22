@@ -32,10 +32,10 @@ type profile struct {
 }
 
 type config struct {
-	state                   string
-	cpu, cache              int
-	windows                 string
-	snap, pair, directVideo bool
+	state                          string
+	cpu, cache                     int
+	windows                        string
+	snap, pair, directVideo, ports bool
 }
 
 func regular(name string) bool {
@@ -110,13 +110,22 @@ func (cfg config) catalog() []profile {
 				} else {
 					p.args = append(p.args, "-net", "none")
 				}
+				if web {
+					p.args = append(p.args, "-device", "z7-io,stats="+cfg.state+"/meters")
+				}
 				switch mode {
 				case "dos":
 					files = append(files, "dos.img")
 					p.args = append(p.args, "-boot", "a", "-drive", "file=dos.img,if=floppy,format=raw,snapshot=on")
-				case "linux":
-					files = append(files, "bzImage", "initramfs.cpio.gz")
-					p.args = append(p.args, "-kernel", "bzImage", "-initrd", "initramfs.cpio.gz", "-append", "console=ttyS0,115200 console=tty0 earlyprintk=serial,ttyS0,115200 noapic nolapic")
+				case "linux", "net":
+					kernel, initrd := "bzImage", "initramfs.cpio.gz"
+					boot := "console=ttyS0,115200 console=tty0 earlyprintk=serial,ttyS0,115200 noapic nolapic"
+					if mode == "net" {
+						kernel, initrd = "net/bzImage", "net/initramfs.cpio.gz"
+						boot += " ether=10,0x300,eth0"
+					}
+					files = append(files, kernel, initrd)
+					p.args = append(p.args, "-kernel", kernel, "-initrd", initrd, "-append", boot)
 				default:
 					p.args = append(p.args, "-boot", "c")
 				}
@@ -134,7 +143,7 @@ func (cfg config) catalog() []profile {
 			add("resume", "Windows 95 恢复桌面", cfg.windows, 128, false)
 		}
 		add("test", "Windows 95 性能测试", "race.img", 128, false)
-		if cpu == "pl" {
+		if cpu == "pl" || cfg.ports {
 			add("www", "Windows 95 网页服务", "net-vbe.img", 128, true)
 			add("net", "Linux 网页服务", "scratch.img", 128, true)
 		}
@@ -297,7 +306,7 @@ func (m *manager) change(id string, expected int64) error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return errors.New("板上另有客机在运行")
 	}
-	for _, name := range []string{"display", "monitor", "status", "vga", "text", "e9", "com1", "input"} {
+	for _, name := range []string{"display", "monitor", "status", "vga", "text", "e9", "com1", "input", "meters"} {
 		if err = os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -442,6 +451,9 @@ func (m *manager) status() message {
 	} else {
 		res["e9"] = tail(dir+"/e9", 1024)
 		res["cache"] = m.cfg.cache
+		if g.Web {
+			res["bridge"] = ioStatus(dir, g)
+		}
 	}
 	g.mu.Lock()
 	res["videoError"], res["error"] = g.videoErr, g.lastErr

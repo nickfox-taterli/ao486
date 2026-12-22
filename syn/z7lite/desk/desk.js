@@ -68,7 +68,14 @@ function stats(s){
       if(p.nic)lines.push(['网卡收 / 发',fmt(p.rx)+' / '+fmt(p.tx)]);
       if(s.pair)lines.push(['双机转发',fmt(s.relays)]);
       if(p.exchanges)lines.push(['PL ↔ PS',fmt(p.exchanges)]);
-    }else if(s.cache)lines.push(['翻译缓存',s.cache+' MiB'],['指令集','i486']);
+    }else if(s.cache){
+      lines.push(['翻译缓存',s.cache+' MiB'],['指令集','i486']);
+      const hw=s.bridge;
+      if(hw){
+        lines.push(['PL 端口',(hw.hz/1e6).toFixed(2)+' MHz'],['网卡收 / 发',fmt(hw.rx)+' / '+fmt(hw.tx)],['PS ↔ PL',fmt(hw.exchanges)]);
+        if(s.pair)lines.push(['双机转发',fmt(s.relays)]);
+      }
+    }
   }
   $('stats').replaceChildren(...lines.flatMap(([a,b])=>{
     const dt=document.createElement('dt'),dd=document.createElement('dd');
@@ -92,7 +99,7 @@ function update(s){
   }
   text('title',s.profile?.label||'客机画面');
   text('active',s.profile?modeName(s.profile.cpu):'尚未启动');
-  text('tag',s.pl?'PL + PS':'PS');
+  text('tag',s.pl?'PL + PS':s.bridge?'PS + PL':'PS');
   text('size',s.width?s.width+' × '+s.height+(s.pl?.vbe?' · '+s.pl.bpp+' bpp':''):'');
   text('state',s.run?'运行中':s.id?'已停止':'就绪');
   text('clock',clock(s.uptime||0));
@@ -100,7 +107,7 @@ function update(s){
   const windows=['windows','test','www','resume'].includes(s.profile?.mode);
   $('startMenu').hidden=!windows;
   $('chord').hidden=windows;
-  $('guest').hidden=!(s.run&&s.profile?.web&&s.pl?.http);
+  $('guest').hidden=!(s.run&&s.profile?.web&&(s.pl?.http||s.bridge?.http));
   $('pair').hidden=$('guest').hidden||!s.pair;
   if(!s.run){
     $('cover').hidden=false;

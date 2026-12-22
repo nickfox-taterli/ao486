@@ -260,6 +260,7 @@ func main() {
 	if !cfg.snap {
 		log.Print("TCG 桌面快照不可用, 请检查 QEMU 的 ISA VGA 和 qemu-img")
 	}
+	cfg.ports = hasPorts(cfg.state)
 	m := &manager{cfg: cfg}
 	if cfg.pair {
 		cleanup, err := m.link()

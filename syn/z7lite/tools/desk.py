@@ -29,6 +29,13 @@ def install(board,a9):
             path=BUILD.parents[1]/'prx100/build/linux/bzImage'
         if path.is_file():
             files.append(path)
+    probe=BUILD/'board/probe'
+    if probe.is_file():
+        files.append(probe)
+    net=[BUILD/'net'/name for name in ('bzImage','initramfs.cpio.gz')]
+    if all(path.is_file() for path in net):
+        board.run(f'mkdir -p {HOME}/net')
+        board.copy(*net,name='net/')
     if a9:
         path=BUILD/'qemu-a9/qemu-system-i386'
         if not path.is_file():
@@ -44,7 +51,7 @@ ln -sfnT /usr/share/qemu qemu-a9/share/qemu''')
         board.copy(path,name='qemu-a9/bin/')
         board.run(f'chmod u+x {HOME}/qemu-a9/bin/qemu-system-i386')
     board.copy(*files)
-    board.run(f'cd {HOME} && chmod u+x desk-arm ao486')
+    board.run(f'cd {HOME} && chmod u+x desk-arm ao486 probe')
 
 
 def launch(board,args):
