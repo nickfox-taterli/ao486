@@ -301,7 +301,7 @@ vbe-rom:
 win95-compare: build/race.exe build/mandel.exe build/coop.exe
 build/race.exe: guest/race.c
 build/mandel.exe build/coop.exe: guest/mandel.c guest/mandel.h
-build/coop.exe: guest/coop.h
+build/coop.exe: guest/coop.h guest/view.h guest/explore.h
 build/coop.exe: COOP_FLAGS := -DZ7_COOP
 build/race.exe build/mandel.exe build/coop.exe:
 	mkdir -p build

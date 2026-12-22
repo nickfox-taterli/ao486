@@ -4,6 +4,7 @@
 #include "mandel.h"
 #ifdef Z7_COOP
 #include "coop.h"
+#include "view.h"
 #endif
 
 static BITMAPINFO info;
@@ -28,6 +29,10 @@ static void label(HDC dc,int y,const char *s) {
     TextOutA(dc,16,y,s,lstrlenA(s));
 }
 
+#ifdef Z7_COOP
+#include "explore.h"
+#endif
+
 static LRESULT CALLBACK window(HWND w,UINT msg,WPARAM a,LPARAM b) {
     if(msg==WM_PAINT) {
         PAINTSTRUCT ps;
@@ -35,9 +40,15 @@ static LRESULT CALLBACK window(HWND w,UINT msg,WPARAM a,LPARAM b) {
         label(dc,16,title);
         for(int i=0;i<completed;i++) draw(dc,i);
         label(dc,HEIGHT+64,status);
+#ifdef Z7_COOP
+        label(dc,HEIGHT+82,"Zoom with click or Enter   Back with right click   Arrows to pan   1-3   Home");
+#endif
         EndPaint(w,&ps);
         return 0;
     }
+#ifdef Z7_COOP
+    if(editable && navigate(w,msg,a,b)) return 0;
+#endif
     if(msg==WM_KEYDOWN && a==VK_ESCAPE) { DestroyWindow(w); return 0; }
     if(msg==WM_DESTROY) { PostQuitMessage(0); return 0; }
     return DefWindowProcA(w,msg,a,b);
@@ -58,7 +69,8 @@ static int render(HWND win) {
         // 每条单独存成从下向上的 DIB. 窗口重新显示时不用再算一遍.
         for(int y=0;y<STRIP;y++)
 #ifdef Z7_COOP
-            if(!row_pixels(&pixels[i][(STRIP-1-y)*WIDTH],i*STRIP+y,&steps)) {
+            if(!row_pixels(&pixels[i][(STRIP-1-y)*WIDTH],i*STRIP+y,&steps,
+                           home.left,home.top+(i*STRIP+y)*scale[0])) {
                 ReleaseDC(win,dc);
                 return 0;
             }
@@ -136,6 +148,20 @@ void start(void) {
     mark(line);
     mark(pass?"RACE PASS\r\n":"RACE FAIL\r\n");
     MSG event;
+#ifdef Z7_COOP
+    view=home;
+    editable=pass;
+    for(;;) {
+        if(painting && !IsIconic(win) && !PeekMessageA(&event,NULL,0,0,PM_NOREMOVE)) {
+            advance(win);
+            continue;
+        }
+        if(GetMessageA(&event,NULL,0,0)<=0) break;
+        TranslateMessage(&event);
+        DispatchMessageA(&event);
+    }
+#else
     while(GetMessageA(&event,NULL,0,0)>0) { TranslateMessage(&event); DispatchMessageA(&event); }
+#endif
     ExitProcess(!pass);
 }

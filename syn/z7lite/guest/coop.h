@@ -23,8 +23,8 @@ static int connect_unit(const char *vendor) {
     return !read_port(0x4874) && !read_port(0x487c);
 }
 
-static int row_pixels(unsigned *dst,unsigned row,unsigned *steps) {
-    unsigned start=(unsigned short)-9589 | ((22u*row-4213u)<<16);
+static int row_pixels(unsigned *dst,unsigned row,unsigned *steps,int real,int imag) {
+    unsigned start=(unsigned short)real | ((unsigned)imag<<16);
     write_port(0x4870,start);
     for(unsigned i=0;;i++) {
         unsigned status=read_port(0x487c);
