@@ -95,7 +95,9 @@ function scores(s){
   const cpu=s.profile.cpu,mode=s.profile.mode,win=mode==='test',coop=mode==='coop',drawing=mode==='mandel'||coop;
   const row=drawing?[...(s.e9||s.debug||'').matchAll(/^RACE ROW(\d+) /gm)].at(-1)?.[1]:null;
   const other=cpu==='pl'?'tcg':'pl';
-  const available=profiles.some(p=>p.id===other+'-'+mode&&!p.missing);
+  const peer=profiles.find(p=>p.id===other+'-'+mode);
+  const available=!!peer&&!peer.missing;
+  const needs=!peer&&coop?'另一核心需要同时支持协同端口的位流和 QEMU.':'另一核心缺少启动文件.';
   $('other').disabled=menuBusy||!available;
   const next=cpu+(coop?'-mandel':'-coop');
   $('drawOption').hidden=!drawing;
@@ -113,7 +115,7 @@ function scores(s){
   const done=group[cpu]?.id===s.id;
   const waiting=row?(row==='384'?'正在核对整幅图…':'已完成 '+row+' / 384 行, 请保持窗口露出.'):'正在等客机完成测试…';
   text('progress',s.benchError||(!done?(s.run?waiting:'测试已中止'):
-    group[other]?'已取得两种核心的结果, 绿色标出耗时较短的一项.':available?'当前核心已通过, 可以换另一种核心继续对测.':'当前核心已通过, 另一个核心缺少启动文件.'));
+    group[other]?'已取得两种核心的结果, 绿色标出耗时较短的一项.':available?'当前核心已通过, 可以换另一种核心继续对测.':'当前核心已通过, '+needs));
   $('progress').className=s.benchError?'bad':'';
   const names=drawing?['进入测试程序','画完 96 行','画完 192 行','画完 288 行','画完 384 行','开机到完成']:win?['进入测试程序','整数运算','内存校验','文件读写','RGB 绘制','开机到完成']:
     ['进入测试程序','整数运算','2 KiB 写入校验','2 KiB 读取','256 KiB 写入校验','256 KiB 读取','开机到完成'];
