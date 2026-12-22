@@ -23,6 +23,15 @@ def block(seed):
 
 
 class Reports(unittest.TestCase):
+    def test_jit(self):
+        from compare_win95 import jit_stats
+        sample='gen code size    4194304/33554432\nTB count   834\nTB flush count  1\nTB invalidate count  45\n'
+        self.assertEqual(jit_stats(sample)['blocks'],834)
+        with self.assertRaises(ValueError):
+            jit_stats(sample.replace('4194304','42000000'))
+        with self.assertRaises(ValueError):
+            jit_stats(sample.replace('TB count','old count'))
+
     def test_desktop_files(self):
         names=compare_net.files([],'.demo.img')
         self.assertIn('.demo.img',names)

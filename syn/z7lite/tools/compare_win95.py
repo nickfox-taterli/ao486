@@ -76,6 +76,18 @@ def measure(a):
     (a.out/'run.json').write_text(json.dumps(run,indent=2)+'\n')
 
 
+def jit_stats(text):
+    fields=[re.search(rf'^{k} +([0-9]+(?:/[0-9]+)?)$',text,re.M)
+            for k in ('gen code size','TB count','TB flush count','TB invalidate count')]
+    if any(v is None for v in fields):
+        raise ValueError('缺少 QEMU 的翻译缓存计数')
+    used,limit=map(int,fields[0][1].split('/'))
+    if not 0<used<=limit or not int(fields[1][1]):
+        raise ValueError('翻译缓存大小和实际占用不符')
+    return dict(used_bytes=used,capacity=limit,blocks=int(fields[1][1]),
+                flushes=int(fields[2][1]),invalidated=int(fields[3][1]))
+
+
 def verify(out,raw_only=False):
     run=json.loads((out/'run.json').read_bytes())
     if run['before']!=run['after'] or run['before']['arch']!='armv7l':
@@ -86,6 +98,7 @@ def verify(out,raw_only=False):
     if not run['hw']['hp'] or not 1<=run['repeat']<=10:
         raise ValueError('PL 型号或测试次数不符')
     groups={'pl':[],'tcg':[]}
+    jit=[]
     for cpu,name in schedule(run['repeat']):
         folder=out/name
         data=json.loads((folder/'race.json').read_bytes())
@@ -100,12 +113,18 @@ def verify(out,raw_only=False):
         if times!=[(t,k) for k,t in data['times'].items()] or raw[-1]!='Win95 PASS':
             raise ValueError(f'{name} 缺少计时原文')
         groups[cpu].append(check(folder,raw_only))
+        if cpu=='tcg' and data.get('jit'):
+            jit.append(jit_stats(data['jit']))
     summary={}
     for cpu,rows in groups.items():
         summary[cpu]=dict(n=len(rows),
             boot_s=statistics.median(r['boot_s'] for r in rows),
             ready_s=statistics.median(r['ready_s'] for r in rows),
             ms={k:statistics.median(r['ms'][k] for r in rows) for k in STAGES})
+    if jit:
+        if len(jit)!=run['repeat'] or len({j['capacity'] for j in jit})!=1:
+            raise ValueError('翻译缓存统计缺失或大小发生变化')
+        summary['tcg']['jit']=jit
     return summary
 
 

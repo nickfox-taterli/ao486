@@ -23,13 +23,18 @@ def capture(path):
         if 'QMP' not in json.loads(stream.readline()):
             raise RuntimeError('QEMU 没有应答')
         for msg in [dict(execute='qmp_capabilities'),
-                    dict(execute='screendump', arguments=dict(filename=str(path)))]:
+                    dict(execute='screendump', arguments=dict(filename=str(path))),
+                    dict(execute='x-query-jit')]:
             s.sendall(json.dumps(msg).encode()+b'\n')
             while True:
                 reply=json.loads(stream.readline())
                 if 'return' in reply:
+                    if msg['execute']=='x-query-jit':
+                        return reply['return']['human-readable-text']
                     break
                 if 'error' in reply:
+                    if msg['execute']=='x-query-jit' and reply['error'].get('class')=='CommandNotFound':
+                        return ''
                     raise RuntimeError(reply)
 
 
@@ -92,7 +97,8 @@ def run(args):
                 raise RuntimeError(log.read_bytes()[-1600:])
             time.sleep(1)
             if args.cpu=='tcg':
-                capture(D/'race.ppm')
+                # 统计翻译块要遍历缓存, 放在 E9 结束和取图之后.
+                result['jit']=capture(D/'race.ppm')
             else:
                 result['status']=json.loads((D/'status').read_bytes())
                 if result['status']['pid']!=p.pid:
