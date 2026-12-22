@@ -4,6 +4,11 @@ import argparse
 from contextlib import closing, contextmanager, ExitStack
 import ctypes
 import http.client
+import http.server
+import io
+import json
+import re
+import threading
 import os
 from pathlib import Path
 import select
@@ -140,6 +145,33 @@ def prx(args):
                     drive.terminate()
 
 
+class Desk:
+    def __init__(self, args):
+        self.address = args.desk
+        self.session = args.desk_id
+
+    def status(self):
+        state = json.loads(check_pair.get(self.address, "/api/status", timeout=6))
+        if not state.get("pair") or not state["run"] or state["id"] != self.session:
+            raise RuntimeError("Z7 管理台的客机已经变了")
+        # QEMU 刚启动时可能还没接好 GP0. 等同一个客机报就绪, 别读上次 PL 留下的文件.
+        stats = state.get("bridge") or state.get("pl")
+        if not stats or stats["pid"] != state["pid"]:
+            return dict(run=True, nic=True, http=False)
+        return dict(stats, seconds=state["uptime"])
+
+    def frame(self):
+        from PIL import Image
+        data = check_pair.get(self.address, "/frame.png", timeout=20)
+        self.status()
+        frame = Image.open(io.BytesIO(data))
+        frame.load()
+        return frame
+
+    def close(self):
+        pass
+
+
 def z7_ready(c):
     for _ in range(1200):
         s = c.status()
@@ -154,9 +186,14 @@ def z7_ready(c):
 
 @contextmanager
 def connect(args, drive):
+    if args.desk and args.check_only:
+        yield None
+        return
     link = ROOT/"tools/pair_link.py"
-    with child([sys.executable, "-u", link, "--board", args.board,
-                "--port", str(args.port)], stdout=subprocess.PIPE) as proc:
+    cmd = [sys.executable, "-u", link, "--board", args.board,"--port",str(args.port)]
+    if args.desk:
+        cmd.append("--native")
+    with child(cmd, stdout=subprocess.PIPE) as proc:
         try:
             # 先等 ARM 确认地址和监听口都可用, 免得第一条连接跑到原来的默认路由.
             if not select.select([proc.stdout], [], [], 15)[0]:
@@ -218,20 +255,49 @@ def serve_viewer(cmd, port):
 
 
 @contextmanager
+def redirect_desk(host):
+    # 老版客机网页固定打开 127.0.0.1:7010. 让浏览器直接向板卡取画面和发送输入.
+    class Target(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = self.path.split("?",1)[0]
+            if path not in ("/","/frame"):
+                self.send_error(404)
+                return
+            self.send_response(302)
+            self.send_header("Location","http://"+host+("/frame.png" if path=="/frame" else "/"))
+            self.send_header("Cache-Control","no-store")
+            self.end_headers()
+
+        def log_message(self,*args):
+            pass
+
+    with http.server.HTTPServer(("127.0.0.1",7010),Target) as server:
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+@contextmanager
 def viewer(args):
     with ExitStack() as stack:
-        if free_port(7010):
+        if not args.desk and free_port(7010):
             cmd = [sys.executable, "-u", ROOT.parent/"z7lite/tools/view.py", "--board", args.board]
             if free_port(8086):
                 cmd.append("--http")
             stack.enter_context(serve_viewer(cmd, 7010))
-        else:
+        elif not args.desk:
             print("7010 已占用, 沿用当前的 Z7 控制台", flush=True)
         if args.device:
             cmd = [sys.executable, "-u", ROOT/"tools/view.py", "--device", args.device,
                    "--preview-port", str(args.port)]
             cmd.extend(["--client"] if args.client else ["--serial", args.serial])
             stack.enter_context(serve_viewer(cmd, 8042))
+        if args.desk:
+            stack.enter_context(redirect_desk(args.desk))
         yield
 
 
@@ -255,9 +321,20 @@ def main():
     p.add_argument("--gp", action="store_true", help="Z7 不用预留 DDR, 启动 GP0 版")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--keep-z7", action="store_true", help="沿用正在 Z7 上服务的客机")
+    mode.add_argument("--desk",metavar="HOST:PORT",help="沿用开启 --pair 的 Z7 Go 管理台, 例如 192.168.31.79:7010")
     mode.add_argument("--hdd", help="改从 Z7 上已配置好网页服务的系统盘启动")
     p.add_argument("--check-only", action="store_true", help="验收结束后关闭临时转发")
     a = p.parse_args()
+    if a.desk:
+        if not re.fullmatch(r"[a-zA-Z0-9.-]+:[0-9]{1,5}",a.desk) or not 1<=int(a.desk.split(":")[1])<=65535:
+            p.error("请用 Z7 管理地址和端口, 例如 192.168.31.79:7010")
+        if not a.check_only and not free_port(7010):
+            p.error("本机 7010 端口已占用, 无法引导浏览器前往板上控制台")
+        state=json.loads(check_pair.get(a.desk,"/api/status",timeout=6))
+        if not state.get("pair") or not state["run"] or not state["profile"]["web"]:
+            p.error("请先在板上启用 --pair, 启动带网页服务的客机")
+        a.desk_id=state["id"]
+        a.keep_z7=True
     if a.upload_nic and (not a.prx_packed or a.reuse):
         p.error("--upload-nic 和 --prx-packed 一起用, 不能同时复用 DDR")
     if a.upload_nic:
@@ -285,7 +362,7 @@ def main():
     a.local_system = "Windows 95" if a.prx_hdd or a.prx_packed else "Linux"
     a.client = bool(a.prx_hdd)
     a.com1 = a.out/"prx.com1"
-    if a.port in (7010,8086) or not free_port(a.port):
+    if not (a.desk and a.check_only) and (a.port in (7010,8086) or not free_port(a.port)):
         p.error("联调网页端口已占用, 或与 Z7 控制台冲突")
     if a.device and not a.check_only and (a.port == 8042 or not free_port(8042)):
         p.error("PRX100 控制台需要本机 8042 端口")
@@ -305,10 +382,12 @@ def main():
         z.deploy(hp=not a.gp)
         z.start("disk" if a.hdd else "net", ram=a.z7_ram,
                 hdd=a.hdd, port=8086)
-    with prx(a) as drive, closing(Console(a.board)) as c:
+    with prx(a) as drive, closing(Desk(a) if a.desk else Console(a.board)) as c:
         z7_ready(c)
         with connect(a, drive) as proc:
             check_pair.run(a)
+            if a.desk:
+                print(f"局域网访问 http://{a.desk}/pair/ , 浏览器直接连接 PS",flush=True)
             c.frame().save(a.out/"z7.png")
             with check_pair.management(a) as conn:
                 pcctl.status(conn)
