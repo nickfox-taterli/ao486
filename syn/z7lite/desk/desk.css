@@ -110,3 +110,10 @@ dialog form{justify-content:flex-end;gap:10px}
 #scores tbody tr:last-child td{font-weight:700}
 #scores td.less{color:var(--main);font-weight:650;background:#e7f6f1}
 @media(max-width:580px){#scores th,#scores td,#scores th:first-child{padding:9px 3px;font-size:12px}#scores button{font-size:12px;padding:0 8px}}
+
+#explore{padding:10px 12px;margin-top:14px;border-radius:8px;background:#eef7f6}
+#explore .bar{margin:0 0 7px;gap:5px}
+#explore b{font-size:13px;margin-right:5px;color:var(--main)}
+#explore span{display:inline-flex;gap:4px}
+#explore button{padding:0 10px}
+#explore span button{min-width:34px;font-family:system-ui;padding:0 6px}

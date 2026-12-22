@@ -22,6 +22,17 @@
       <canvas id="screen" width="640" height="480" tabindex="0" aria-label="客机屏幕, 点击后操作键盘"></canvas>
       <div id="cover" role="status"><div class="chip">486</div><strong>等待画面</strong><span>在运行设置里选择系统</span></div>
     </div>
+    <div id="explore" hidden>
+      <div class="bar" role="group" aria-label="操作 Win95 协同渲染">
+        <b>分形</b><button data-key="Digit1">主瓣</button><button data-key="Digit2">小岛</button><button data-key="Digit3">细枝</button>
+        <button data-key="Home">全图</button><button data-key="Backspace">退一级</button>
+        <span role="group" aria-label="平移">
+          <button data-key="ArrowLeft" aria-label="左移">←</button><button data-key="ArrowUp" aria-label="上移">↑</button>
+          <button data-key="ArrowDown" aria-label="下移">↓</button><button data-key="ArrowRight" aria-label="右移">→</button>
+        </span>
+      </div>
+      <div id="viewStatus" class="hint" role="status"></div>
+    </div>
     <div class="bar">
       <button data-key="Escape">Esc</button><button data-key="Enter">Enter</button>
       <button id="chord" data-key="ControlLeft Escape">Ctrl + Esc</button>

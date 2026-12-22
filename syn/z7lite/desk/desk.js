@@ -87,8 +87,26 @@ function stats(s){
     dt.textContent=a;dd.textContent=b;return [dt,dd];
   }));
 }
+let viewID=0;
+function explore(s){
+  const show=s.run&&s.profile?.mode==='coop'&&s.scores?.[s.profile.cpu]?.id===s.id;
+  $('explore').hidden=!show;
+  if(!show)return;
+  const help='保持渲染窗口在前台. 左键点击图中位置或按 Enter 放大.';
+  if(viewID!==s.id){
+    viewID=s.id;
+    text('viewStatus',help);
+  }
+  const tail=s.profile.cpu==='tcg'?s.e9:s.debug;
+  const line=[...(tail||'').matchAll(/^VIEW (A9|PL) -?\d+ -?\d+ (\d+) (\d+) (\d+) (OK|FAIL)\r?$/gm)].at(-1);
+  if(line){
+    const [,unit,step,iterations,ms,ok]=line;
+    text('viewStatus',ok==='OK'?'上次重绘由 '+unit+' 协助, '+fmt(Number(iterations))+' 次迭代, '+(ms/1000).toFixed(2)+' 秒, 放大 '+(22/step).toFixed(1)+' 倍. '+help:'重绘未完成, 可按全图重试.');
+  }
+}
 let scoreKey='';
 function scores(s){
+  explore(s);
   const group=s.scores;
   $('scores').hidden=!group;
   if(!group){scoreKey='';return;}
