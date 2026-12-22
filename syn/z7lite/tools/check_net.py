@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""通过 SSH 转发检查 486 客机里的 HTTP 服务, 在主机独立算端口结果和二进制数据."""
+"""经 SSH 转发或直连板上 Go 管理台检查客机 HTTP 服务, 在主机独立重算端口结果和数据块."""
 import argparse
 from contextlib import contextmanager
 import http.client
@@ -32,7 +32,12 @@ def tunnel(board, remote=8086):
 
 def get(port, path):
     # SSH 刚起时本地端口还没就绪. 不额外连一次, 客机是单进程的.
-    c = http.client.HTTPConnection('127.0.0.1',port,timeout=90)
+    if isinstance(port,str):
+        c = http.client.HTTPConnection(port,timeout=90)
+        if path=='/':
+            path='/guest/'
+    else:
+        c = http.client.HTTPConnection('127.0.0.1',port,timeout=90)
     try:
         for i in range(100):
             try:
@@ -49,6 +54,22 @@ def get(port, path):
         return r.read()
     finally:
         c.close()
+
+
+class Desk:
+    # 不走 SSH, 从板上同一个端口取计数和客机回复, 确认过程中没换过客机.
+    def __init__(self,host):
+        self.host=host
+        self.id=None
+
+    def status(self):
+        state=json.loads(get(self.host,'/api/status'))
+        if not state['run'] or not state['profile']['web'] or 'pl' not in state:
+            raise RuntimeError('请从管理台启动 PL 的网页服务')
+        if self.id is not None and self.id!=state['id']:
+            raise RuntimeError('检查期间客机被切换了')
+        self.id=state['id']
+        return state['pl']
 
 
 def verify_probe(row, seed, system):
@@ -120,6 +141,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--board', default=os.environ.get('Z7_BOARD','root@z7lite'))
     p.add_argument('--port', type=int, default=8086)
+    p.add_argument('--desk',metavar='HOST:PORT',help='直连 Go 管理台, 例如 z7lite:7010')
     p.add_argument('--count',type=int,default=3)
     p.add_argument('--system',choices=['Linux','Windows 95'])
     mode = p.add_mutually_exclusive_group(required=True)
@@ -135,6 +157,17 @@ def main():
     if a.count<1 or not 1<=a.port<=65535:
         p.error('次数或端口超出范围')
     a.out.mkdir(exist_ok=True,parents=True)
+    if a.desk:
+        c=Desk(a.desk)
+        for _ in range(900):
+            if c.status().get('http'):
+                break
+            time.sleep(.5)
+        else:
+            raise TimeoutError('客机 HTTP 服务还没就绪')
+        check(a.desk,c,a.out,a.count,a.system)
+        (a.out/'guest.png').write_bytes(get(a.desk,'/frame.png'))
+        return
     board = Board(a.board)
     c = Console(a.board)
     try:
