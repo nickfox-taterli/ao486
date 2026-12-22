@@ -41,8 +41,7 @@ static int row_pixels(unsigned *dst,unsigned row,unsigned *steps,int real,int im
         if(n==LIMIT) {
             dst[x]=0x091627;
         } else {
-            unsigned fraction=(q-256)*20/(q+224);
-            dst[x]=shade((n<<4)-(fraction>15?15:fraction));
+            dst[x]=color_at(n,q);
         }
     }
     return read_port(0x4874)==row+1 && read_port(0x487c)==(row+1)*WIDTH;

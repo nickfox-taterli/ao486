@@ -65,6 +65,7 @@ static int render(HWND win) {
     info.bmiHeader.biBitCount=32;
     mark("RACE DRAW\r\n");
     DWORD start=GetTickCount();
+    prepare_colors();
     for(int i=0;i<HEIGHT/STRIP;i++) {
         // 每条单独存成从下向上的 DIB. 窗口重新显示时不用再算一遍.
         for(int y=0;y<STRIP;y++)

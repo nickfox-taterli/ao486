@@ -20,6 +20,22 @@ static unsigned shade(unsigned t) {
     return rgb;
 }
 
+// 颜色绕一圈是 8 * 32 档. 把调色和整数除法挪到第一次绘图里, 两个程序都把建表算进时间.
+static unsigned palette[256];
+static unsigned char fractions[4096];
+
+static void prepare_colors(void) {
+    for(unsigned i=0;i<256;i++) palette[i]=shade(i);
+    for(unsigned q=256;q<4096;q++) {
+        unsigned f=(q-256)*20/(q+224);
+        fractions[q]=(unsigned char)(f>15 ? 15 : f);
+    }
+}
+
+static unsigned color_at(unsigned n,unsigned q) {
+    return palette[((n<<4)-fractions[q])&255];
+}
+
 #ifndef Z7_COOP
 // 走完一个像素才累计步数. 用越过边界的距离在两档颜色之间插值.
 static unsigned mandel(int col,int row,unsigned *steps) {
@@ -29,9 +45,8 @@ static unsigned mandel(int col,int row,unsigned *steps) {
         int xx=x*x, yy=y*y;
         if(xx+yy>4*4096*4096) {
             unsigned q=(unsigned)(xx+yy)>>18;
-            unsigned fraction=(q-256)*20/(q+224);
             *steps+=n;
-            return shade((n<<4)-(fraction>15?15:fraction));
+            return color_at(n,q);
         }
         y=((x*y)>>11)+b;
         x=((xx-yy)>>12)+a;

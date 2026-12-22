@@ -14,6 +14,7 @@ static int lstrcmpA(const char *a,const char *b) { return std::strcmp(a,b); }
 #include "../guest/coop.h"
 
 int main() {
+    prepare_colors();
     if(!connect_unit("GeniuneAO486")) return 1;
     View first=centered(-3046,540,4);
     const View views[]={
