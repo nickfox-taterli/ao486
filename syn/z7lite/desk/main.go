@@ -164,6 +164,18 @@ func (m *manager) routes() http.Handler {
 		}
 		reply(w, m.status())
 	})
+	mux.HandleFunc("POST /api/snapshot", func(w http.ResponseWriter, r *http.Request) {
+		var data struct{ ID int64 }
+		if !parse(w, r, &data) {
+			return
+		}
+		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(160 * time.Second))
+		if err := m.snapshot(data.ID); err != nil {
+			http.Error(w, err.Error(), 409)
+			return
+		}
+		reply(w, m.status())
+	})
 	mux.HandleFunc("POST /api/input", func(w http.ResponseWriter, r *http.Request) {
 		var data struct {
 			Events []event
@@ -178,6 +190,11 @@ func (m *manager) routes() http.Handler {
 			return
 		}
 		g.mu.Lock()
+		if g.keep || !g.running() || m.get() != g {
+			g.mu.Unlock()
+			http.Error(w, "客机已停止", 409)
+			return
+		}
 		err := g.input.events(data.Events)
 		g.mu.Unlock()
 		if err != nil {
@@ -232,6 +249,10 @@ func main() {
 		log.Fatal("同一会话里已有管理台")
 	}
 	defer lock.Close()
+	cfg.snap = snapshotCapable(cfg.state)
+	if !cfg.snap {
+		log.Print("TCG 桌面快照不可用, 请检查 QEMU 的 ISA VGA 和 qemu-img")
+	}
 	m := &manager{cfg: cfg}
 	srv := http.Server{Addr: addr, Handler: m.routes(), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 20 * time.Second}
 	quit, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
@@ -252,5 +273,5 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	srv.Shutdown(ctx)
-	m.change("stop", 0)
+	m.change("stop", -1)
 }

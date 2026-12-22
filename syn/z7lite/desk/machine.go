@@ -26,6 +26,7 @@ type profile struct {
 	Disk    string `json:"disk"`
 	Web     bool   `json:"web"`
 	Missing string `json:"missing,omitempty"`
+	CanSave bool   `json:"canSave,omitempty"`
 	args    []string
 }
 
@@ -33,6 +34,7 @@ type config struct {
 	state      string
 	cpu, cache int
 	windows    string
+	snap       bool
 }
 
 func regular(name string) bool {
@@ -48,7 +50,7 @@ func (cfg config) catalog() []profile {
 			p := profile{ID: cpu + "-" + mode, CPU: cpu, Label: label, Memory: mb, Mode: mode, Disk: disk, Web: web}
 			files := []string{disk}
 			ram := strconv.Itoa(mb)
-			windows := mode == "windows" || mode == "test" || mode == "www"
+			windows := mode == "windows" || mode == "test" || mode == "www" || mode == "resume"
 			if cpu == "pl" {
 				p.args = []string{"./ao486", "--ram", ram, "--state", cfg.state, "--hdd", disk}
 				files = append(files, "ao486", "bochs_legacy")
@@ -78,8 +80,26 @@ func (cfg config) catalog() []profile {
 				p.args = []string{"qemu-system-i386", "-M", "isapc", "-accel", accel, "-cpu", "486,-fpu", "-m", ram,
 					"-display", "none", "-vnc", "unix:" + cfg.state + "/display", "-monitor", "none", "-no-reboot",
 					"-qmp", "unix:" + cfg.state + "/monitor,server=on,wait=off", "-vga", "none", "-device", "isa-vga,vgamem_mb=8",
-					"-serial", "file:" + cfg.state + "/com1", "-debugcon", "file:" + cfg.state + "/e9",
-					"-drive", "file=" + disk + ",if=ide,format=raw,snapshot=on"}
+					"-serial", "file:" + cfg.state + "/com1", "-debugcon", "file:" + cfg.state + "/e9"}
+				drive := "file=" + disk + ",if=ide,format=raw,snapshot=on"
+				if cfg.snap && mode == "windows" {
+					p.CanSave = true
+					drive = ""
+				}
+				if mode == "resume" {
+					path := savedDisk(disk)
+					drive = "file=" + path + ",if=ide,format=qcow2"
+					if !regular(path) {
+						p.Missing = "桌面快照"
+					}
+					if !cfg.snap {
+						p.Missing = "支持 ISA 显卡快照的 QEMU 和 qemu-img"
+					}
+					p.args = append(p.args, "-loadvm", "desktop")
+				}
+				if drive != "" {
+					p.args = append(p.args, "-drive", drive)
+				}
 				if windows || web {
 					p.args = append(p.args, "-netdev", "user,id=n,restrict=on,hostfwd=tcp:127.0.0.1:8086-10.0.2.15:80",
 						"-device", "ne2k_isa,iobase=0x300,irq=10,netdev=n,mac=02:48:60:70:10:01")
@@ -106,6 +126,9 @@ func (cfg config) catalog() []profile {
 			out = append(out, p)
 		}
 		add("windows", "Windows 95", cfg.windows, 128, false)
+		if cpu == "tcg" {
+			add("resume", "Windows 95 恢复桌面", cfg.windows, 128, false)
+		}
 		add("test", "Windows 95 性能测试", "race.img", 128, false)
 		if cpu == "pl" {
 			add("www", "Windows 95 网页服务", "net-vbe.img", 128, true)
@@ -121,14 +144,16 @@ func (cfg config) catalog() []profile {
 type guest struct {
 	id int64
 	profile
-	started  time.Time
-	cmd      *exec.Cmd
-	done     chan struct{}
-	video    screen
-	input    controls
-	mu       sync.Mutex
-	videoErr string
-	lastErr  string
+	started      time.Time
+	cmd          *exec.Cmd
+	done         chan struct{}
+	video        screen
+	input        controls
+	mu           sync.Mutex
+	videoErr     string
+	lastErr      string
+	work, target string
+	keep         bool
 }
 
 func (g *guest) capture(ctx context.Context, dir string) {
@@ -136,9 +161,15 @@ func (g *guest) capture(ctx context.Context, dir string) {
 	var stamp time.Time
 	for ctx.Err() == nil {
 		var err error
+		if !g.video.active() {
+			if !wait(ctx, 70*time.Millisecond) {
+				return
+			}
+			continue
+		}
 		if g.CPU == "tcg" {
 			err = g.video.rfb(ctx, filepath.Join(dir, "display"))
-		} else if g.video.active() {
+		} else {
 			info, stat := os.Stat(file)
 			err = stat
 			if stat == nil && info.ModTime() != stamp {
@@ -207,7 +238,7 @@ func (m *manager) change(id string, expected int64) error {
 	m.gate.Lock()
 	defer m.gate.Unlock()
 	old := m.get()
-	if expected != 0 && (old == nil || old.id != expected) {
+	if expected >= 0 && (old == nil && expected != 0 || old != nil && old.id != expected) {
 		return errors.New("客机已经切换, 请刷新")
 	}
 	if id == "stop" {
@@ -227,8 +258,16 @@ func (m *manager) change(id string, expected int64) error {
 		return fmt.Errorf("缺少 %s", p.Missing)
 	}
 	if p.CPU == "pl" {
+		if exec.Command("sha256sum", "-c", "--status", filepath.Join(m.cfg.state, "loaded")).Run() != nil {
+			return errors.New("板上位流还没加载或已经换过, 请先用 run.py deploy --hp")
+		}
 		if err := exec.Command("./probe", "--info").Run(); err != nil {
 			return errors.New("读不到 PL, 先装入 7010 位流")
+		}
+	}
+	if p.Mode == "resume" && (!old.running() || old.Mode != "resume") {
+		if err := checkSaved(savedDisk(p.Disk), p.Disk); err != nil {
+			return err
 		}
 	}
 	if err := old.stop(); err != nil {
@@ -240,7 +279,12 @@ func (m *manager) change(id string, expected int64) error {
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	var retained bool
+	defer func() {
+		if !retained {
+			lock.Close()
+		}
+	}()
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return errors.New("板上另有客机在运行")
 	}
@@ -250,6 +294,20 @@ func (m *manager) change(id string, expected int64) error {
 		}
 	}
 	args := p.args
+	var work, target string
+	if p.CanSave {
+		target = savedDisk(p.Disk)
+		work, err = newDisk(p.Disk)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if !retained {
+				os.Remove(work)
+			}
+		}()
+		args = append(args, "-drive", "file="+work+",if=ide,format=qcow2")
+	}
 	if m.cfg.cpu >= 0 {
 		args = append([]string{"taskset", "-c", strconv.Itoa(m.cfg.cpu)}, args...)
 	}
@@ -269,7 +327,7 @@ func (m *manager) change(id string, expected int64) error {
 		}
 		defer serial.Close()
 		cmd.Stdout = serial
-		// C++ 进程自己持锁到退出, QEMU 那边则继承这里打开的文件描述符.
+		// C++ 进程自己持锁到退出. QEMU 可能自行关闭继承来的描述符, 这边也留一份.
 		if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
 			return err
 		}
@@ -278,21 +336,27 @@ func (m *manager) change(id string, expected int64) error {
 		cmd.Stdout = stderr
 		controller = controls{tcg: true, path: dir + "/monitor"}
 	}
-	g := &guest{id: time.Now().UnixMicro(), profile: p, started: time.Now(), cmd: cmd, input: controller, done: make(chan struct{})}
+	g := &guest{id: time.Now().UnixMicro(), profile: p, work: work, target: target, started: time.Now(), cmd: cmd, input: controller, done: make(chan struct{})}
 	if err = cmd.Start(); err != nil {
 		return err
 	}
+	retained = p.CPU == "tcg"
 	log.Printf("启动 %s, PID %d", p.ID, cmd.Process.Pid)
 	m.mu.Lock()
 	m.current = g
 	m.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
-	go g.capture(ctx, dir)
 	go func() {
 		err := cmd.Wait()
 		cancel()
 		g.mu.Lock()
 		g.input.close()
+		if g.work != "" && !g.keep {
+			os.Remove(g.work)
+		}
+		if retained {
+			lock.Close()
+		}
 		if err != nil {
 			g.lastErr = err.Error()
 		}
@@ -300,7 +364,40 @@ func (m *manager) change(id string, expected int64) error {
 		close(g.done)
 		log.Printf("结束 %s, PID %d", p.ID, cmd.Process.Pid)
 	}()
+	// QEMU 加载显卡状态时还没准备好处理 VNC. 等主循环能应答并且 CPU 真在跑, 再开放采集.
+	if p.CPU == "tcg" {
+		if err := g.awaitQEMU(); err != nil {
+			g.stop()
+			return err
+		}
+	}
+	go g.capture(ctx, dir)
 	return nil
+}
+
+func (g *guest) awaitQEMU() error {
+	until := time.Now().Add(24 * time.Second)
+	for g.running() && time.Now().Before(until) {
+		g.mu.Lock()
+		if g.input.qmp == nil {
+			g.input.qmp, _ = connect(g.input.path)
+		}
+		ready := false
+		if q := g.input.qmp; q != nil {
+			r, err := q.call("query-status", nil, 3*time.Second)
+			if err != nil {
+				g.input.close()
+			} else if status, ok := r.(message); ok {
+				ready = status["running"] == true
+			}
+		}
+		g.mu.Unlock()
+		if ready {
+			return nil
+		}
+		time.Sleep(60 * time.Millisecond)
+	}
+	return errors.New("QEMU 没有进入运行状态, 请检查调试输出")
 }
 
 func tail(path string, n int64) string {
