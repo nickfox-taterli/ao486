@@ -15,6 +15,7 @@ import tempfile
 import check_packed_runs
 import check_reports
 import check_runs
+import check_soak
 import pair_trace
 
 PRX = Path(__file__).resolve().parents[1]
@@ -332,6 +333,7 @@ if __name__ == "__main__":
     bitstreams()
     hz = clocks()
     runs(hz)
+    check_soak.check(TESTS/"packed/soak",hz["packed"],args.images)
     media()
     performance(hz,args.images)
     pairs(hz)

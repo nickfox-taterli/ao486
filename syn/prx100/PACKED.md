@@ -70,4 +70,8 @@ python3 tools/pcctl.py --serial "$SERIAL" boot --packed win.p4k --reuse
 | 首次启动和复用 | 分别导出 836 和累计 1470 页, E9h 报告逐字节吻合, 两次均核对 FAT 里的全部 16384 个字 |
 | 两块板上同时运行 Windows 95 | PRX100 32 MiB, Z7-Lite 128 MiB, 两边均为 50 MHz. 2048 轮, 2097152 次 PL/PS 交换, 4099 条 TCP 连接, 64 KiB 整块通过, 无新增丢包 |
 
+另用已安装联网程序的 1 GiB 盘做了长测. 这张盘经网线装入并校验用时 17.7259 秒, 无重试, 留有 6450 个写入页. Win95 桌面静置 7203 秒, 七个采样点的磁盘读写量不变, VGA 帧数和网卡收包数一直增加. 期间 VGA 丢帧计数保持为 1, 关机切换模式后为 5, 各点 HDMI 缺行均为 0.
+
+随后用计算器算 `486 * 7010`, 通过剪贴板粘到记事本并保存为 `C:\CALC486.TXT`. 正常关机后导出累计 858 个修改页. 从 FAT32 读回的 8 个字节是一个空格和 `3406860`. 复用 DDR 重新开机, 再次打开文件. 三次采集里七位数字的黑白像素逐个一致. 可在双机包的 `syn/prx100` 下运行 `python3 tools/check_soak.py ../../tests/packed/soak --images` 复查.
+
 `make test-packed sim-packed` 运行解码器, 控制器, 以太网加载器和整机回归. 实板可用 `python3 tools/check_packed.py --serial "$SERIAL"` 检查 4 GiB 边界, 会替换板上的盘. 压缩盘联网演示另见 [LAN.md](LAN.md).
