@@ -9,14 +9,14 @@ import sys
 PALETTE=bytes.fromhex('131941 21488f 0e91ab 6ee0d4 fff2b0 ff9950 ae365a 532579')
 
 
-def render():
+def render(left=-9589,top=-4213,step=22):
     data=bytearray()
     progress=[]
     steps=0
     for row in range(384):
-        b=row*22-4213
+        b=top+row*step
         for col in range(640):
-            a=col*22-9589
+            a=left+col*step
             x=y=0
             for n in range(768):
                 r=x*x+y*y

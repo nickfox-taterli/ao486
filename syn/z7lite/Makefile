@@ -114,7 +114,7 @@ build/memory: sim/memory.cpp ps/memory.h
 test-host:
 	PYTHONPATH=tools python3 -B sim/test_host.py
 
-test: lint test-host sim-mult sim-rows sim-mandel sim-ide sim-pio sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
+test: lint test-host sim-mult sim-rows sim-mandel sim-views sim-ide sim-pio sim-fetch sim-gp sim-hp sim-physical sim-cache sim-nic sim-memory sim-devices sim-test sim-direct
 
 .PHONY: runtime
 runtime: build/pio-arm build/pio.rom build/ao486 build/probe-arm build/probe.rom build/dos.img build/scratch.img build/ddr-arm build/ddr.rom
@@ -327,6 +327,14 @@ sim-mandel: build/mandel-host
 build/mandel-host: sim/mandel.c guest/mandel.h
 	mkdir -p build
 	$(CC) -std=c99 -Iguest -O2 -Wall -Wextra -Werror -o $@ $<
+
+.PHONY: sim-views
+sim-views: build/views
+	python3 -BS sim/views.py --native ./build/views
+
+build/views: sim/views.cpp guest/view.h guest/mandel.h guest/coop.h ps/row.h
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -Werror $< -o $@
 
 .PHONY: desk test-desk
 desk: build/desk-arm

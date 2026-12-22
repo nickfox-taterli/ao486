@@ -1,0 +1,58 @@
+[
+  {
+    "key": "Digit1",
+    "left": -3366,
+    "top": 348,
+    "step": 1,
+    "steps": 134089321,
+    "rgb": "ea59236c868c060ec03e1449aa1ab4b257a967b400d136a51f10f6775288b5fe"
+  },
+  {
+    "key": "ArrowRight",
+    "left": -3206,
+    "top": 348,
+    "step": 1,
+    "steps": 144343811,
+    "rgb": "e61623a1a58499eb1babbf53156f2185480cd42ab1c3038b7a6ce8c2580d37a3"
+  },
+  {
+    "key": "Backspace",
+    "left": -3686,
+    "top": 156,
+    "step": 2,
+    "steps": 156216858,
+    "rgb": "204f49e721ae663e9ed150236737a1a5a84fd5e916ca63ede0fd3d11bed49158"
+  },
+  {
+    "key": "Digit2",
+    "left": -7468,
+    "top": -192,
+    "step": 1,
+    "steps": 9737697,
+    "rgb": "f2c864c43b9b643ac7ed7ea3b2549ead4dce1cea889cfab9474028d1b2d48b14"
+  },
+  {
+    "key": "Digit3",
+    "left": -800,
+    "top": 3348,
+    "step": 1,
+    "steps": 54821479,
+    "rgb": "9ad2c76b808d658f5106c423fc89a474e6d3f3c04b846e100eaa077b546e7f88"
+  },
+  {
+    "key": "Home",
+    "left": -9589,
+    "top": -4213,
+    "step": 22,
+    "steps": 41523655,
+    "rgb": "4bb5df65d5c74bff29ebe9f0799719684a166ad710f44d7dc2c0d5b29d1b947f"
+  },
+  {
+    "key": "Enter",
+    "left": -6069,
+    "top": -2101,
+    "step": 11,
+    "steps": 125787551,
+    "rgb": "53728e41049c5c05374e291631db324e118e614a4e477bbe19ed57bcffdb6378"
+  }
+]
