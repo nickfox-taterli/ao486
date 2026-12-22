@@ -32,8 +32,15 @@ module escape_row(
         reg [9:0] steps;
         wire [33:0] radius = xx+yy;
         wire signed [33:0] difference = xx-yy;
-        wire finish = steps==768 || radius>34'd67108864;
-        wire [11:0] level = steps==768 ? 0 : |radius[33:30] ? 12'hfff : radius[29:18];
+        // 每列从第 0 步就记一对坐标, 之后每 32 步换一次. 连低位也相同才算走回上次记下的点.
+        // 这个循环里没越界, 沿着同一条路再走也一样. 仍按跑满 768 步回给 486.
+        reg [33:0] saved;
+        always @(posedge clk) if(run && steps[4:0]==0) saved <= {x,y};
+        wire closed = steps!=0 && saved=={x,y};
+        wire bounded = closed || steps==768;
+        wire finish = bounded || radius>34'd67108864;
+        wire [11:0] level = bounded ? 0 : |radius[33:30] ? 12'hfff : radius[29:18];
+        wire [9:0] count = closed ? 10'd768 : steps;
         assign active[i] = run;
         always @(posedge clk) begin
             if(reset) run <= 0;
@@ -65,7 +72,7 @@ module escape_row(
         (* ram_style="block" *) reg [31:0] row [0:159];
         reg [31:0] data;
         always @(posedge clk) begin
-            if(run && finish) row[column] <= {column,i[1:0],steps,level};
+            if(run && finish) row[column] <= {column,i[1:0],count,level};
             if(take) data <= row[wr_data[9:2]];
         end
         assign point[i] = data;
