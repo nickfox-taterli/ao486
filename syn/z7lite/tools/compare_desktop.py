@@ -170,6 +170,15 @@ def verify(d):
                 raise ValueError(f'{name} 第 {i+1} 轮 {key} 的帧或时间不对')
             g.setdefault(('first_' if not i else '')+key+'_ms',[]).append(step['ms'])
             last=im
+        if 'ticks' in a['board']:
+            for k in (0,1):
+                dt=b['board']['ticks'][k]-a['board']['ticks'][k]
+                idle=b['board']['idle'][k]-a['board']['idle'][k]
+                if dt<=0 or not 0<=idle<=dt:
+                    raise ValueError('A9 计数异常')
+                g.setdefault(f'cpu{k}_busy_pct',[]).append(100*(dt-idle)/dt)
+            g.setdefault('free_mib',[]).append(b['board']['availableKiB']/1024)
+            g.setdefault('move_bytes',[]).extend(x['bytes'] for x in r['steps'] if x['event']=='move')
         if cpu=='pl' and 'vbe_frames' in a['pl']:
             frames,part,n=[b['pl'][k]-a['pl'][k] for k in ('vbe_frames','vbe_partial','vbe_bytes')]
             if not (0<=part<=frames and 0<n<=frames*1024*768*4):

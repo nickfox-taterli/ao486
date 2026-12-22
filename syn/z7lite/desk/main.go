@@ -97,8 +97,8 @@ func (l *load) read() message {
 				}
 			}
 			k := i - 1
-			if d := sum - l.total[k]; d > 0 {
-				l.percent[k] = 100 - int(100*(quiet-l.idle[k])/d)
+			if sum > l.total[k] && quiet >= l.idle[k] && quiet-l.idle[k] <= sum-l.total[k] {
+				l.percent[k] = 100 - int(100*(quiet-l.idle[k])/(sum-l.total[k]))
 			}
 			l.total[k], l.idle[k] = sum, quiet
 		}
@@ -106,7 +106,9 @@ func (l *load) read() message {
 		l.freeKB, l.totalKB = available(memory)
 		l.last = time.Now()
 	}
-	return message{"load": l.percent, "arch": runtime.GOARCH, "availableKiB": l.freeKB, "totalKiB": l.totalKB}
+	// 比较整段操作时用两次原始计数算差值, 免得别的浏览器刷新状态改变了采样间隔.
+	return message{"load": l.percent, "arch": runtime.GOARCH, "ticks": l.total, "idle": l.idle,
+		"availableKiB": l.freeKB, "totalKiB": l.totalKB}
 }
 
 // 客机页和管理台共用板卡网口, 只转发演示程序提供的三个只读入口.
