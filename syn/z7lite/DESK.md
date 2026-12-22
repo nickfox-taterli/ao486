@@ -12,7 +12,7 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 
 - CPU 0 跑 `desk-arm`. 它管理客机进程, 画面, 输入, 快照和网页转发. CPU 1 跑外设服务或 QEMU. 每次只有一个客机在运行.
 - PL 档由 FPGA 上的 ao486 运行整个 x86 指令流. A9 处理外设和缺页, 客机写 0x4864 时由 A9 做旋转加法. 普通内存和可选的线性显存走 HP0.
-- PS 档用一颗 A9 跑单线程 TCG. 两个网页启动项启用 `z7-io`. 同一段客机代码的 OUT 经过 QEMU 和 GP0 到 `rtl/z7_io.v`, IN 读出硬件结果和计数. 此时 PL 上的 ao486 保持复位. 其他 PS 启动项不需要实验端口.
+- PS 档用一颗 A9 跑单线程 TCG. 两个网页启动项启用 `z7-io`. 同一段客机代码的 OUT 经过 QEMU 和 GP0 到 `rtl/z7_io.v`, IN 读出硬件结果和计数. 此时 PL 上的 ao486 保持复位. 协同渲染项还会用到 GP0 后面的乘法器和一行缓存. 其余 PS 启动项不需要实验端口.
 - 部署工具监听网口的 7010 端口, 没有账号和 TLS, 同一网络上能连到它的人都能切换客机. `--port` 可改管理端口. 回环地址的 8086 留给当前客机. 网页不开放任意文件路径, SSH 或 QMP 命令入口.
 
 从双机运行包执行 `tools/desk.py deploy` 还会把根目录的 `results.html` 一起放到板上. 点画面下的 [实板报告](http://192.168.31.79:7010/results.html) 可查看打包时的两套系统对照, 包括分项时间和现场原图. 这个入口只在板上有报告时显示. 当前管理台自己跑到的分数另外显示在画面下方. [计时方法和复测命令](PERFORMANCE.md) 说明了每项的起点和终点.
@@ -22,7 +22,7 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 1. 在运行设置里选 PL 或 PS, 再选启动项, 点启动. 缺少的文件会显示在列表里. 在新会话里按键, 旧浏览器标签页不能把上次的请求发到新客机.
 2. 点击画面后直接敲键盘. 捕获鼠标后按 Esc 释放. 手机上可以用触摸和输入文本, 文本按美式键盘逐键发送, 每次最多 512 个字符. 需要组合键时用屏幕下方的按钮.
 3. 切换前先保存需要带走的资料. 停止和切换会丢弃本次盘上的改动. 用原尺寸截图保留画面. 要写回原始盘, 在关掉控制台后另用 `tools/run.py disk --writeback`, 具体见 [Win95 自检](README.md#验证正常关机后的数据).
-4. 选择 486 基准测试, Windows 95 性能测试或分形渲染, 等实板对测显示完整成绩后, 点切换核心. 两边分别从头跑, 管理台保留每项最近一次通过校验的结果. 重启管理台清空成绩. 这些是当前操作的单次结果. 分形每画完 16 行就更新进度, 最终要核对窗口里 245760 个像素的 RGB 才能计分. 在结束前别把窗口移出屏幕或盖住.
+4. 选择 486 基准测试, Windows 95 性能测试或分形渲染, 等实板对测显示完整成绩后, 点切换核心. 两边分别从头跑, 管理台保留每项最近一次通过校验的结果. 重启管理台清空成绩. 这些是当前操作的单次结果. 分形每画完 16 行就更新进度, 最终要核对窗口里 245760 个像素的 RGB 才能计分. 在结束前别把窗口移出屏幕或盖住. 同一核心分别跑过纯 CPU 和协同渲染后, 还能对照绘图耗时和速度比.
 
 | 启动项后缀 | 内存 | 客机文件和条件 |
 | --- | ---: | --- |
@@ -33,6 +33,7 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 | `windows` | 128 MiB | `win95.img`, 可用 `--disk` 换成板上其他盘名 |
 | `test` | 128 MiB | `race.img`, 启动组自动运行真彩色和 CPU 测试 |
 | `mandel` | 128 MiB | `mandel.img`, 启动组自动运行 640 x 384 定点渲染, 桌面设为 1024 x 768 x 32 |
+| `coop` | 128 MiB | `coop.img`, PL 跑 486 时请 A9 算迭代, PS 跑 486 时请 PL 算迭代 |
 | `www` | 128 MiB | `net-vbe.img`, Win95 配好 NE2000 和 DHCP 后启动 Z7WEB |
 | `resume` | 128 MiB | 仅 PS 档, 要先保存桌面 |
 
@@ -45,16 +46,17 @@ python3 tools/desk.py deploy --a9 --vbe-hp --cache 128 --start pl-net
 ```sh
 python3 tools/prepare_win95.py win95.img race.img --compare
 python3 tools/prepare_win95.py win95.img mandel.img --mandel
+python3 tools/prepare_win95.py win95.img coop.img --coop
 python3 tools/prepare_win95.py win95.img net-vbe.img --web
-rsync -azS win95.img race.img mandel.img net-vbe.img "$Z7_BOARD:/opt/ao486/"
+rsync -azS win95.img race.img mandel.img coop.img net-vbe.img "$Z7_BOARD:/opt/ao486/"
 ```
 
-PS 档在 armhf Debian 13 上使用 `seabios`, `qemu-system-data`, `qemu-utils` 和运行库. 本次板上已经装了 `qemu-system-x86`. `--a9` 只把专用程序放进 `/opt/ao486/qemu-a9/bin`, 目录下的固件链接指向系统文件. 省略该选项则用系统 QEMU. 只有实际支持 z7-io 并检测到 GP0 端口才列出 PS 网页项, 只有 ISA VGA 支持保存状态并装有 `qemu-img` 才提供保存桌面.
+PS 档在 armhf Debian 13 上使用 `seabios`, `qemu-system-data`, `qemu-utils` 和运行库. 本次板上已经装了 `qemu-system-x86`. `--a9` 只把专用程序放进 `/opt/ao486/qemu-a9/bin`, 目录下的固件链接指向系统文件. 省略该选项则用系统 QEMU. 只有实际支持 z7-io 并检测到 GP0 端口才列出 PS 网页项, 只有 ISA VGA 支持保存状态并装有 `qemu-img` 才提供保存桌面. PS 协同项要求位流通过 GP0 报告有行计算单元, 同时 QEMU 支持 `z7-io,rows=on`. 用 `python3 tools/run.py probe --rows` 可在不启动 Windows 时先验算一整张图和边界行, 测试前先停止客机.
 
 在源码树中还需按 [构建步骤](README.md#从源码构建) 准备 HP0, 运行时和两套 Linux, 再执行如下命令. 管理台用 Go 1.22 或更新版的标准库, 不依赖 npm. 交叉构建 QEMU 用 Debian 13 的 armhf GCC, binutils, dpkg-source, pkg-config, Meson, Ninja 和 Python 3, 需要对应版本的 Debian QEMU 源包或 deb-src 索引.
 
 ```sh
-make desk test-desk build/compare.img build/smc.img win95-compare win95-test win95-net
+make desk test-desk build/compare.img build/smc.img build/burst.img win95-compare win95-test win95-net
 make tcg-a9
 ```
 
