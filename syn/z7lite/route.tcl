@@ -2,6 +2,14 @@ opt_design -directive ExploreArea
 place_design
 phys_opt_design
 route_design
+# 7010 上只差几十皮秒时, 先沿着实际布线再调整一次寄存器位置, 最后仍按两种时序验收.
+foreach mode {max min} {
+    set path [get_timing_paths -delay_type $mode -max_paths 1]
+    if {[llength $path] && [get_property SLACK $path] < 0} {
+        phys_opt_design -directive AggressiveExplore
+        break
+    }
+}
 write_checkpoint -force $dir/route.dcp
 report_timing_summary -file $dir/timing.rpt -report_unconstrained
 report_utilization -file $dir/total.rpt
